@@ -206,5 +206,4 @@ class CustomerControllerTest {
         mvc.perform(post("/api/customers").contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
             .andExpect(status().isUnauthorized());
     }
-
 }

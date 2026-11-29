@@ -1,6 +1,7 @@
 package com.wanted.chagok.domain.customer.api;
 
 import com.wanted.chagok.global.web.PageLimit;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -53,4 +54,14 @@ public interface CustomerReader {
      * 다른 정비소 고객은 shopId 조건으로 빠진다(X1). 차량은 고객마다 묶어 한 번에 읽는다.
      */
     CustomerPage search(long shopId, String q, PageLimit limit);
+
+    /**
+     * 등록일(서버 {@code Clock}의 서울 날짜, 07 1장)이 {@code from}~{@code to}(둘 다 포함)인 그 정비소 고객 수 (F-STAT-01 신규, 08 8.2).
+     */
+    long countRegistered(long shopId, LocalDate from, LocalDate to);
+
+    /**
+     * 그 정비소 차량 전부의 차량 id → 고객 id (F-STAT-01 재방문 집계에서 방문을 고객으로 묶는 재료). 차량이 없으면 빈 Map.
+     */
+    Map<Long, Long> findVehicleCustomerIds(long shopId);
 }

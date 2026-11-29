@@ -58,7 +58,7 @@ class CustomerDetailServiceTest {
     private final MaintenanceReader maintenanceReader = mock(MaintenanceReader.class);
     private final ItemStatusService itemStatusService =
         new ItemStatusService(customerReader, itemReader, maintenanceReader, CLOCK);
-    private final CustomerDetailService service = new CustomerDetailService(customerReader, itemStatusService);
+    private final CustomerDetailService service = new CustomerDetailService(customerReader, maintenanceReader, itemStatusService);
 
     private static VehicleRef vehicle(long id, String plate, String model, Integer year, Integer mileage) {
         return new VehicleRef(id, CUSTOMER, plate, model, year, mileage);
@@ -151,6 +151,10 @@ class CustomerDetailServiceTest {
         CustomerDetailResponse r = service.getCustomerDetail(SHOP, CUSTOMER);
 
         assertThat(r.vehicles()).isEmpty();
+        // 고객 지표: 방문 없음·점검 예정 없음 (08 07)
+        assertThat(r.lastVisitDate()).isNull();
+        assertThat(r.visitCount()).isZero();
+        assertThat(r.hasUpcomingCheck()).isFalse();
         verifyNoInteractions(itemReader, maintenanceReader);
     }
 

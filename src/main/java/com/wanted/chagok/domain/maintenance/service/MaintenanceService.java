@@ -422,6 +422,24 @@ public class MaintenanceService implements MaintenanceReader {
             .count();
     }
 
+    @Override
+    public Map<Long, List<LocalDate>> findVisitDates(long shopId, Collection<Long> vehicleIds) {
+        if (vehicleIds == null || vehicleIds.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> ids = vehicleIds.stream().filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, List<LocalDate>> result = new HashMap<>();
+        ids.forEach(id -> result.put(id, List.of()));
+        // 방문 판정은 countVisits와 같은 VisitGroup 한 곳: 외부 기록만 있는 방문은 세지 않는다 (05 POL-45)
+        records.findByShopIdAndVehicleIdIn(shopId, ids).stream()
+            .collect(Collectors.groupingBy(MaintenanceRecord::getVehicleId))
+            .forEach((vehicleId, rows) -> result.put(vehicleId, visitsNewestFirst(rows).stream()
+                .filter(VisitGroup::hasShopRecord)
+                .map(VisitGroup::visitDate)
+                .toList()));
+        return result;
+    }
+
     private static MaintenanceRecordRef toRecordRef(MaintenanceRecord r) {
         return new MaintenanceRecordRef(r.getId(), r.getVehicleId(), r.getServiceItemId(), r.getRecordDate(),
             r.getMileage(), r.getRecordType().name(), r.getRecordType().resetsCycle(), r.getCreatedAt(), r.getMemo(),

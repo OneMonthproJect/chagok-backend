@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.wanted.chagok.domain.customer.controller.CustomerController;
 import com.wanted.chagok.domain.customer.dto.CustomerCreateRequest;
 import com.wanted.chagok.domain.customer.dto.CustomerCreateResponse;
-import com.wanted.chagok.domain.customer.dto.CustomerSearchResponse;
 import com.wanted.chagok.domain.customer.service.CustomerService;
 import com.wanted.chagok.global.auth.TestJwts;
 import com.wanted.chagok.global.config.ClockConfig;
@@ -22,7 +21,6 @@ import com.wanted.chagok.global.config.SecurityConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.global.error.GlobalExceptionHandler;
-import com.wanted.chagok.global.web.PageLimit;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -38,7 +36,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /**
- * API 05·06 (08 4장): 실제 보안 규칙·검증·전역 처리기를 거친 요청/응답 모양. Service는 목(DB 없음).
+ * API 06 (08 4장, 05 검색은 P1부터 screen/visit {@code CustomerListControllerTest}): 실제 보안 규칙·검증·전역 처리기를 거친 요청/응답 모양. Service는 목(DB 없음).
  * 저장 정합성·격리(X1·X2)는 {@link CustomerServiceDbTest}.
  */
 @WebMvcTest(CustomerController.class)
@@ -70,78 +68,6 @@ class CustomerControllerTest {
     private static String bodyWithVehicle(String vehicleJson) {
         return """
             {"name":"정우성","phone":"010-0000-0005","consent":false,"vehicle":%s}""".formatted(vehicleJson);
-    }
-
-    // ---- 05 검색 ----
-
-    @Test
-    @DisplayName("05 검색: 토큰의 shopId로 조회하고 08 모양으로 응답")
-    void search_usesTokenShopAndReturnsSpecShape() throws Exception {
-        when(customerService.search(eq(1L), eq("0001"), any(PageLimit.class)))
-            .thenReturn(new CustomerSearchResponse(
-                List.of(new CustomerSearchResponse.Item(1, "김민수", "010-****-0001", true,
-                    List.of(new CustomerSearchResponse.VehicleItem(1, "12가0001")))), 0, 20, 1, 1));
-
-        mvc.perform(get("/api/customers").param("q", "0001").header("Authorization", token(1, "MECHANIC")))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.success").value(true))
-            .andExpect(jsonPath("$.error").isEmpty())
-            .andExpect(jsonPath("$.data.items[0].customerId").value(1))
-            .andExpect(jsonPath("$.data.items[0].phone").value("010-****-0001"))
-            .andExpect(jsonPath("$.data.items[0].consent").value(true))
-            .andExpect(jsonPath("$.data.items[0].vehicles[0].plateNumber").value("12가0001"))
-            .andExpect(jsonPath("$.data.page").value(0))
-            .andExpect(jsonPath("$.data.size").value(20))
-            .andExpect(jsonPath("$.data.totalElements").value(1))
-            .andExpect(jsonPath("$.data.totalPages").value(1));
-    }
-
-    @Test
-    @DisplayName("X8 요청 쿼리의 shopId=2는 무시하고 토큰의 shopId(1)로 처리")
-    void x8_queryShopIdIsIgnored() throws Exception {
-        when(customerService.search(anyLong(), any(), any(PageLimit.class)))
-            .thenReturn(new CustomerSearchResponse(List.of(), 0, 20, 0, 0));
-
-        mvc.perform(get("/api/customers").param("shopId", "2").header("Authorization", token(1, "OWNER")))
-            .andExpect(status().isOk());
-
-        verify(customerService).search(eq(1L), any(), any(PageLimit.class));
-    }
-
-    @Test
-    @DisplayName("쪽 크기는 최대 50으로 자른다 (size=999 → 50)")
-    void search_sizeIsCappedAt50() throws Exception {
-        when(customerService.search(anyLong(), any(), any(PageLimit.class)))
-            .thenReturn(new CustomerSearchResponse(List.of(), 0, 50, 0, 0));
-
-        mvc.perform(get("/api/customers").param("size", "999").header("Authorization", token(1, "OWNER")))
-            .andExpect(status().isOk());
-
-        ArgumentCaptor<PageLimit> limit = ArgumentCaptor.forClass(PageLimit.class);
-        verify(customerService).search(eq(1L), any(), limit.capture());
-        org.assertj.core.api.Assertions.assertThat(limit.getValue()).isEqualTo(new PageLimit(0, 50));
-    }
-
-    @Test
-    @DisplayName("쪽 번호 음수·숫자 아닌 size → 400 INVALID_INPUT")
-    void search_badPaging() throws Exception {
-        mvc.perform(get("/api/customers").param("page", "-1").header("Authorization", token(1, "OWNER")))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
-            .andExpect(jsonPath("$.error.fieldErrors[0].field").value("page"));
-        mvc.perform(get("/api/customers").param("size", "abc").header("Authorization", token(1, "OWNER")))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
-    }
-
-    @Test
-    @DisplayName("토큰 없음 401, 서비스 관리자 토큰 403 (X9·X10)")
-    void search_authRules() throws Exception {
-        mvc.perform(get("/api/customers")).andExpect(status().isUnauthorized())
-            .andExpect(jsonPath("$.error.code").value("AUTH_REQUIRED"));
-        String admin = "Bearer " + TestJwts.sign(SECRET, TestJwts.admin(1, Instant.now().plusSeconds(3_600)));
-        mvc.perform(get("/api/customers").header("Authorization", admin)).andExpect(status().isForbidden())
-            .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
     }
 
     // ---- 06 등록 ----

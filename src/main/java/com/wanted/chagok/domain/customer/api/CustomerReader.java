@@ -1,5 +1,6 @@
 package com.wanted.chagok.domain.customer.api;
 
+import com.wanted.chagok.global.web.PageLimit;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -46,4 +47,10 @@ public interface CustomerReader {
      * 규칙을 다시 만들거나, 목록이 아닌 응답(07·09·17·28)에 쓰지 않는다. 비어 있는 값은 그대로 돌려준다.
      */
     String maskPhone(String phone);
+
+    /**
+     * API 05 검색·목록 한 쪽 (08 05). {@code q}는 고객명·연락처·차량번호 일부(공백·하이픈 무시), 비우면 전체(최근 등록순).
+     * 다른 정비소 고객은 shopId 조건으로 빠진다(X1). 차량은 고객마다 묶어 한 번에 읽는다.
+     */
+    CustomerPage search(long shopId, String q, PageLimit limit);
 }

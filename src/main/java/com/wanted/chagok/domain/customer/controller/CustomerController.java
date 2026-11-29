@@ -11,6 +11,7 @@ import com.wanted.chagok.global.auth.LoginStaff;
 import com.wanted.chagok.global.response.ApiResponse;
 import com.wanted.chagok.global.web.PageLimit;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -33,7 +34,7 @@ public class CustomerController {
 
     @GetMapping
     public ApiResponse<CustomerSearchResponse> search(@CurrentStaff LoginStaff staff,
-        @RequestParam(required = false) String q,
+        @RequestParam(required = false) @Size(max = 50, message = "50자 이하로 입력해 주세요.") String q,
         @RequestParam(required = false) Integer page,
         @RequestParam(required = false) Integer size) {
         return ApiResponse.ok(customerService.search(staff.shopId(), q, PageLimit.of(page, size)));

@@ -280,4 +280,20 @@ class CustomerControllerTest {
         mvc.perform(post("/api/customers").contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
             .andExpect(status().isUnauthorized());
     }
+
+    @Test
+    @DisplayName("05 검색어 q는 50자까지, 51자는 400 INVALID_INPUT + fieldErrors q이고 service를 부르지 않음 (D-84, 08 0.1 입력 상한)")
+    void search_queryLengthLimit() throws Exception {
+        when(customerService.search(anyLong(), any(), any(PageLimit.class)))
+            .thenReturn(new CustomerSearchResponse(List.of(), 0, 20, 0, 0));
+
+        mvc.perform(get("/api/customers").param("q", "가".repeat(50)).header("Authorization", token(1, "OWNER")))
+            .andExpect(status().isOk());
+        mvc.perform(get("/api/customers").param("q", "가".repeat(51)).header("Authorization", token(1, "OWNER")))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+            .andExpect(jsonPath("$.error.fieldErrors[0].field").value("q"));
+
+        verify(customerService, org.mockito.Mockito.times(1)).search(anyLong(), any(), any(PageLimit.class));
+    }
 }

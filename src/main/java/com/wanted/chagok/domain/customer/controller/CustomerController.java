@@ -27,7 +27,6 @@ public class CustomerController {
         this.customerService = customerService;
     }
 
-
     @PatchMapping("/{customerId}")
     public ApiResponse<CustomerUpdateResponse> update(@CurrentStaff LoginStaff staff, @PathVariable long customerId,
         @Valid @RequestBody CustomerUpdateRequest request) {

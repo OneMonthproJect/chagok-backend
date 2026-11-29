@@ -35,7 +35,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * API 05 (08 05): P1부터 {@code screen/visit}이 받는다(D-80). 실제 보안 규칙·검증·전역 처리기를 거친 요청/응답 모양이고 Service는 목이다.
- * 검색·격리(X1·X2)의 저장 정합성은 {@code CustomerServiceDbTest}, 지표 계산은 {@code CustomerMetricsTest}·{@code CustomerMetricsDbTest}.
+ * 검색·격리(X1·X2)의 저장 정합성은 {@code CustomerServiceDbTest}, 지표 계산은 {@code CustomerMetricsTest}·{@code CustomerMetricsSeedHttpDbTest}.
  * (P0의 {@code CustomerControllerTest} 05 테스트를 옮겨 왔다.)
  */
 @WebMvcTest(CustomerListController.class)

@@ -220,8 +220,8 @@ public class ReservationService implements ReservationReader {
      * {@code MECHANIC_SLOT_CONFLICT}) → 저장. 예약 행과 예약 목적 행은 한 트랜잭션이다.
      * P0-나머지부터 담당은 요청의 {@code assigneeId}이고 등록한 계정({@code staffId})은 등록자로만 남는다(D-51).
      *
-     * <p>동시 요청(D-88, 04 R30·R31): 차량 소유 확인을 차량 행 잠금 읽기로 하고, 담당 검증 뒤 담당 직원 행을 잠근다(항상 차량 →
-     * 담당 순서, 교착 방지). 같은 차량·같은 담당의 요청은 줄을 서고, 늦게 온 요청은 앞 요청이 커밋한 예약을 보고 409가 된다.
+     * <p>동시 요청(D-88, 04 R30·R31): 차량 소유 확인을 차량 행 잠금 읽기로 하고, 담당 검증 뒤 담당·등록자 직원 행을 id 순으로 잠근다
+     * (항상 차량 → 직원 순서. 등록자도 잠그는 이유는 {@link #lockStaffRows}). 같은 차량·같은 담당의 요청은 줄을 서고, 늦게 온 요청은 앞 요청이 커밋한 예약을 보고 409가 된다.
      * 커밋된 예약을 보려면 잠금 뒤의 검사 조회가 최신 커밋을 읽어야 해서 이 트랜잭션은 READ COMMITTED다.
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -236,7 +236,7 @@ public class ReservationService implements ReservationReader {
         ReservationAssignee assignee = requireAssignee(shopId, request.assigneeId());
         long assigneeId = assignee.staffId();
         requireNotPastDate(reservedAt);
-        staffReader.lockForAssignment(shopId, assigneeId);
+        lockStaffRows(shopId, assigneeId, staffId);
         requireNoActiveReservation(shopId, vehicleId, null);
         requireNoSlotConflict(shopId, assigneeId, reservedAt, null);
 
@@ -372,7 +372,13 @@ public class ReservationService implements ReservationReader {
             customerWriter.getOwnedVehicleForVisit(shopId, reservation.getVehicleId());
         }
         if (reservedAt != null || newAssignee != null) {
-            staffReader.lockForAssignment(shopId, newAssignee != null ? newAssignee : reservation.getAssigneeStaffId());
+            long target = newAssignee != null ? newAssignee : reservation.getAssigneeStaffId();
+            // 재배정이면 이력 행(changed_by_staff_id FK)이 요청한 직원 행도 건드리므로 함께 잠근다
+            if (newAssignee != null) {
+                lockStaffRows(shopId, target, staff.staffId());
+            } else {
+                lockStaffRows(shopId, target, target);
+            }
         }
         if (reservedAt != null) {
             // 근거: 08 19번 — 유효 예약이 둘이 되는 길은 일시를 바꿔 지난 예약을 오늘 이후로 옮기는 것뿐이다.
@@ -407,6 +413,20 @@ public class ReservationService implements ReservationReader {
         }
         // 재배정했다면 이미 새 담당이 반영된 예약이므로 응답의 assignee는 새 담당이다 (08 19번 재배정 예시)
         return ReservationResponse.changed(reservation, assigneeOf(assigneesByStaffId(shopId), reservation));
+    }
+
+    /**
+     * 예약 등록·재배정이 쓰는 직원 행을 잠근다(D-88). 담당만 잠그면, INSERT가 등록자({@code created_by_staff_id})·재배정 이력이
+     * 요청자({@code changed_by_staff_id})의 FK를 검사하며 그 직원 행에 공유 잠금을 거는 순간 교착이 생길 수 있다(Q가 P에게 맡기는
+     * 등록과 P가 Q에게 맡기는 등록이 동시에 오면 서로의 행을 기다림). 그래서 두 행을 <b>id 오름차순</b>으로 먼저 잠가 같은 순서로 줄 세운다.
+     */
+    private void lockStaffRows(long shopId, long assigneeId, long requesterId) {
+        long first = Math.min(assigneeId, requesterId);
+        long second = Math.max(assigneeId, requesterId);
+        staffReader.lockForAssignment(shopId, first);
+        if (second != first) {
+            staffReader.lockForAssignment(shopId, second);
+        }
     }
 
     /**

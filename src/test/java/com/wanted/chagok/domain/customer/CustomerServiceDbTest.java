@@ -9,7 +9,7 @@ import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.customer.dto.CustomerCreateRequest;
 import com.wanted.chagok.domain.customer.dto.CustomerCreateRequest.VehicleInput;
 import com.wanted.chagok.domain.customer.dto.CustomerCreateResponse;
-import com.wanted.chagok.domain.customer.dto.CustomerSearchResponse;
+import com.wanted.chagok.domain.customer.api.CustomerPage;
 import com.wanted.chagok.domain.customer.service.CustomerService;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
@@ -67,7 +67,7 @@ class CustomerServiceDbTest {
         return service.register(shopId, request(name, phone, plate, 2019, null));
     }
 
-    private CustomerSearchResponse search(long shopId, String q) {
+    private CustomerPage search(long shopId, String q) {
         return service.search(shopId, q, PageLimit.of(null, null));
     }
 
@@ -158,8 +158,8 @@ class CustomerServiceDbTest {
         for (int i = 1; i <= 5; i++) {
             register(shopA, "고객" + i, "010-0000-000" + i, "1가000" + i);
         }
-        CustomerSearchResponse p0 = service.search(shopA, null, PageLimit.of(0, 2));
-        CustomerSearchResponse p2 = service.search(shopA, null, PageLimit.of(2, 2));
+        CustomerPage p0 = service.search(shopA, null, PageLimit.of(0, 2));
+        CustomerPage p2 = service.search(shopA, null, PageLimit.of(2, 2));
 
         assertThat(p0.items()).extracting("name").containsExactly("고객5", "고객4");
         assertThat(p0.totalElements()).isEqualTo(5);

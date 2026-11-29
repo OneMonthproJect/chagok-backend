@@ -120,17 +120,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<ApiResponse<Void>> handleResponseStatus(ResponseStatusException e) {
         int status = e.getStatusCode().value();
-        if (status >= 500) {
+        ErrorCode code = forHttpStatus(status);
+        if (code == ErrorCode.INTERNAL_ERROR) {
             log.error("response status {}", status, e);
-            return respond(ErrorCode.INTERNAL_ERROR, List.of(), null);
+        } else {
+            log.debug("response status {}", status);
         }
-        log.debug("response status {}", status);
-        ErrorCode code = switch (status) {
-            case 401 -> ErrorCode.AUTH_REQUIRED;
-            case 403 -> ErrorCode.FORBIDDEN;
-            case 404 -> ErrorCode.NOT_FOUND;
-            default -> ErrorCode.INVALID_INPUT;
-        };
         return respond(code, List.of(), null);
     }
 
@@ -140,8 +135,21 @@ public class GlobalExceptionHandler {
         return respond(ErrorCode.INTERNAL_ERROR, List.of(), null);
     }
 
+    /** HTTP 상태 → 공통 코드. 401·403·404는 그 코드, 그 밖 4xx는 {@code INVALID_INPUT}, 5xx는 {@code INTERNAL_ERROR}. {@code /error}도 같은 규칙을 쓴다. */
+    static ErrorCode forHttpStatus(int status) {
+        if (status >= 500) {
+            return ErrorCode.INTERNAL_ERROR;
+        }
+        return switch (status) {
+            case 401 -> ErrorCode.AUTH_REQUIRED;
+            case 403 -> ErrorCode.FORBIDDEN;
+            case 404 -> ErrorCode.NOT_FOUND;
+            default -> ErrorCode.INVALID_INPUT;
+        };
+    }
+
     private static ResponseEntity<ApiResponse<Void>> respond(ErrorCode code, List<FieldErrorDetail> fields, Object details) {
-        // Content-Type을 JSON으로 고정한다: Accept가 JSON이 아니면(406 상황) 본문을 쓰지 못해 /error로 넘어가고, 보안 필터가 403으로 바꾼다 (#17)
+        // Content-Type을 JSON으로 고정한다: Accept가 JSON이 아니어도(406 상황) 이 처리기의 JSON 본문을 그대로 쓰게 해 /error로 넘어가지 않게 한다 (#17)
         return ResponseEntity.status(code.status()).contentType(MediaType.APPLICATION_JSON).body(ApiResponse.fail(code, fields, details));
     }
 }

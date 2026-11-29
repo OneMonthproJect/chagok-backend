@@ -140,6 +140,24 @@ class MaintenanceServiceDbTest {
         assertThat(reader.findRecentVisits(shopA, vehicleA, 1)).extracting(VisitRef::visitKey).containsExactly(KEY_NEW);
     }
 
+    @Test
+    @DisplayName("findVisitDates: 방문 = 서로 다른 visit_key(같은 날 두 방문은 2), 외부 기록만 있는 방문 제외, 방문일은 외부가 아닌 기록의 날, 다른 정비소 기록은 섞이지 않음 (F-CUS-09·F-STAT-01, D-80 ①)")
+    void findVisitDates() {
+        // 10-24에 방문 하나 더(다른 visit_key) — 같은 날 두 방문
+        insertRecord(shopA, vehicleA, oil, "00000000-0000-4000-8000-000000000009", "2026-10-24", null, "INSPECT", "SHOP", staffA,
+            "2026-10-24 15:00:00", null);
+
+        Map<Long, List<LocalDate>> result = reader.findVisitDates(shopA, List.of(vehicleA, vehicleB));
+
+        // KEY_EXT(외부만)는 빠지고 KEY_OLD·KEY_NEW·새 방문 세 개, 최신순
+        assertThat(result.get(vehicleA)).containsExactly(LocalDate.of(2026, 10, 24), LocalDate.of(2026, 10, 24),
+            LocalDate.of(2026, 5, 14));
+        assertThat(result.get(vehicleA)).hasSize((int) reader.countVisits(shopA, vehicleA)); // countVisits와 같은 판정
+        // B 정비소 차량은 A의 shopId로 물으면 기록이 섞이지 않는다(I-3)
+        assertThat(result.get(vehicleB)).isEmpty();
+        assertThat(reader.findVisitDates(shopA, List.of())).isEmpty();
+    }
+
     private long insertShop(String name, String phone) {
         jdbc.update("INSERT INTO shop (name, phone, status, created_at) VALUES (?, ?, 'ACTIVE', NOW())", name, phone);
         return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);

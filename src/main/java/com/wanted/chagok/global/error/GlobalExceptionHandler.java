@@ -149,7 +149,7 @@ public class GlobalExceptionHandler {
     }
 
     private static ResponseEntity<ApiResponse<Void>> respond(ErrorCode code, List<FieldErrorDetail> fields, Object details) {
-        // Content-Type을 JSON으로 고정한다: Accept가 JSON이 아니면(406 상황) 본문을 쓰지 못해 /error로 넘어가고, 보안 필터가 403으로 바꾼다 (#17)
+        // Content-Type을 JSON으로 고정한다: Accept가 JSON이 아니어도(406 상황) 이 처리기의 JSON 본문을 그대로 쓰게 해 /error로 넘어가지 않게 한다 (#17)
         return ResponseEntity.status(code.status()).contentType(MediaType.APPLICATION_JSON).body(ApiResponse.fail(code, fields, details));
     }
 }

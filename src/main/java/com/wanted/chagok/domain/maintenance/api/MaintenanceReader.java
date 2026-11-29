@@ -1,5 +1,6 @@
 package com.wanted.chagok.domain.maintenance.api;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -27,4 +28,12 @@ public interface MaintenanceReader {
      * 예약 상세 17의 {@code totalVisitCount}.
      */
     long countVisits(long shopId, long vehicleId);
+
+    /**
+     * 차량들의 방문일 목록, 차량별로 묶어서 최신순. 방문 = 서로 다른 {@code visit_key}, <b>외부 기록만 있는 방문은 제외</b>(04 F-STAT-01,
+     * 05 POL-45), 방문일 = 그 방문에서 외부가 아닌 기록의 가장 늦은 기록일(08 11 {@code visitDate}, D-77). {@link #countVisits}와 같은
+     * 판정이다. 고객 지표(F-CUS-09, 05·07)·신규·재방문 집계(F-STAT-01)가 함께 쓴다(CONVENTIONS 4장 「방문」 행). 한 번의 조회로
+     * 가져오고, 기록이 없는 차량도 키는 있고 값은 빈 목록이다.
+     */
+    Map<Long, List<LocalDate>> findVisitDates(long shopId, Collection<Long> vehicleIds);
 }

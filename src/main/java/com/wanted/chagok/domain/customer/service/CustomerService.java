@@ -1,5 +1,6 @@
 package com.wanted.chagok.domain.customer.service;
 
+import com.wanted.chagok.domain.customer.api.CustomerPage;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.customer.api.CustomerRef;
 import com.wanted.chagok.domain.customer.api.CustomerWriter;
@@ -7,7 +8,6 @@ import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.customer.dto.CustomerCreateRequest;
 import com.wanted.chagok.domain.customer.dto.CustomerCreateResponse;
-import com.wanted.chagok.domain.customer.dto.CustomerSearchResponse;
 import com.wanted.chagok.domain.customer.dto.CustomerUpdateRequest;
 import com.wanted.chagok.domain.customer.dto.CustomerUpdateResponse;
 import com.wanted.chagok.domain.customer.dto.VehicleAddResponse;
@@ -61,7 +61,8 @@ public class CustomerService implements CustomerReader, CustomerWriter {
      * API 05. 비어 있는 {@code q}는 전체(최근 등록순). 검색어의 공백·하이픈은 무시한다. 검색은 저장된 전체 번호로 하고,
      * 응답의 {@code phone}만 마스킹한다(08 0.5, F-CUS-07).
      */
-    public CustomerSearchResponse search(long shopId, String q, PageLimit limit) {
+    @Override
+    public CustomerPage search(long shopId, String q, PageLimit limit) {
         PageRequest pageable = PageRequest.of(limit.page(), limit.size(), Sort.by(Sort.Direction.DESC, "id"));
         String keyword = q == null ? "" : q.replaceAll("[\\s-]+", "");
         Page<Customer> result = keyword.isEmpty()
@@ -69,18 +70,18 @@ public class CustomerService implements CustomerReader, CustomerWriter {
             : customers.search(shopId, likePattern(keyword), pageable);
 
         List<Long> customerIds = result.getContent().stream().map(Customer::getId).toList();
-        Map<Long, List<CustomerSearchResponse.VehicleItem>> vehiclesByCustomer = customerIds.isEmpty()
+        Map<Long, List<CustomerPage.VehicleItem>> vehiclesByCustomer = customerIds.isEmpty()
             ? Map.of()
             : vehicles.findByShopIdAndCustomerIdInOrderByIdAsc(shopId, customerIds).stream()
                 .collect(Collectors.groupingBy(Vehicle::getCustomerId,
-                    Collectors.mapping(v -> new CustomerSearchResponse.VehicleItem(v.getId(), v.getPlateNumber()),
+                    Collectors.mapping(v -> new CustomerPage.VehicleItem(v.getId(), v.getPlateNumber()),
                         Collectors.toList())));
 
-        List<CustomerSearchResponse.Item> items = result.getContent().stream()
-            .map(c -> new CustomerSearchResponse.Item(c.getId(), c.getName(), maskPhone(c.getPhone()), c.isConsent(),
+        List<CustomerPage.Item> items = result.getContent().stream()
+            .map(c -> new CustomerPage.Item(c.getId(), c.getName(), maskPhone(c.getPhone()), c.isConsent(),
                 vehiclesByCustomer.getOrDefault(c.getId(), List.of())))
             .toList();
-        return new CustomerSearchResponse(items, limit.page(), limit.size(), result.getTotalElements(),
+        return new CustomerPage(items, limit.page(), limit.size(), result.getTotalElements(),
             result.getTotalPages());
     }
 

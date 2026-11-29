@@ -1,5 +1,6 @@
 package com.wanted.chagok.screen.visit.dto;
 
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -7,6 +8,9 @@ import java.util.List;
  * 오늘(서버 {@code Clock}) 기준, 그 정비소가 쓰는 항목 중 도래·임박인 항목의 수이고 API 10을 주행거리 없이 부른 결과와 같은 기준이다.
  *
  * @param version  고객 수정(22) 요청에 그대로 보내는 번호 (07 응답. 차량 목록 {@code vehicles[]}에는 없다)
+ * @param lastVisitDate    (P1) 고객 지표, 방문이 없으면 null (F-CUS-09, 05와 같은 계산)
+ * @param visitCount       (P1) 방문 수, 없으면 0
+ * @param hasUpcomingCheck (P1) 어느 차량이든 {@code dueCount + soonCount > 0}
  * @param vehicles 차량 id 오름차순, 차량이 없으면 빈 목록
  */
 public record CustomerDetailResponse(
@@ -15,6 +19,9 @@ public record CustomerDetailResponse(
     String phone,
     boolean consent,
     int version,
+    LocalDate lastVisitDate,
+    int visitCount,
+    boolean hasUpcomingCheck,
     List<Vehicle> vehicles
 ) {
 

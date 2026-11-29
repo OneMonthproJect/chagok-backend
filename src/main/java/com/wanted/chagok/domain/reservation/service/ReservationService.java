@@ -47,6 +47,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -219,13 +220,14 @@ public class ReservationService implements ReservationReader {
      * {@code MECHANIC_SLOT_CONFLICT}) → 저장. 예약 행과 예약 목적 행은 한 트랜잭션이다.
      * P0-나머지부터 담당은 요청의 {@code assigneeId}이고 등록한 계정({@code staffId})은 등록자로만 남는다(D-51).
      *
-     * <p>LIMIT: 같은 차량 유효 예약·같은 담당 시각 확인과 저장 사이에 다른 요청이 끼어들면 둘 다 저장된다(동시 요청 잠금은 P2,
-     * changelog D-22). 같은 차량·같은 담당에 거의 동시에 등록하는 일이 실제로 문제가 될 때 잠금을 더한다.
+     * <p>동시 요청(D-88, 04 R30·R31): 차량 소유 확인을 차량 행 잠금 읽기로 하고, 담당 검증 뒤 담당 직원 행을 잠근다(항상 차량 →
+     * 담당 순서, 교착 방지). 같은 차량·같은 담당의 요청은 줄을 서고, 늦게 온 요청은 앞 요청이 커밋한 예약을 보고 409가 된다.
+     * 커밋된 예약을 보려면 잠금 뒤의 검사 조회가 최신 커밋을 읽어야 해서 이 트랜잭션은 READ COMMITTED다.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationCreateResponse create(long shopId, long staffId, ReservationCreateRequest request) {
         long vehicleId = request.vehicleId();
-        customerReader.getOwnedVehicle(shopId, vehicleId);
+        customerWriter.getOwnedVehicleForVisit(shopId, vehicleId);
 
         LocalDateTime reservedAt = request.reservedAt();
         requireHalfHour(reservedAt);
@@ -234,6 +236,7 @@ public class ReservationService implements ReservationReader {
         ReservationAssignee assignee = requireAssignee(shopId, request.assigneeId());
         long assigneeId = assignee.staffId();
         requireNotPastDate(reservedAt);
+        staffReader.lockForAssignment(shopId, assigneeId);
         requireNoActiveReservation(shopId, vehicleId, null);
         requireNoSlotConflict(shopId, assigneeId, reservedAt, null);
 
@@ -323,8 +326,11 @@ public class ReservationService implements ReservationReader {
      * <p>재배정은 예약 날짜 전날까지(사장·정비사), 당일은 사장만·사유 필수, 지난 날짜는 불가다. 마감 기준은 변경 전 예약 날짜다.
      * 담당이 지금과 같으면 바꾸는 것이 아니라서 마감 판정도 이력도 남기지 않고, 그 밖에 바뀐 것이 없으면 400이다(R14).
      * 재배정은 {@code reservation_revision}에 같은 트랜잭션으로 남긴다(조회는 API 41).
+     *
+     * <p>동시 요청(D-88, 04 R32): 일시를 바꾸면 같은 차량 유효 예약 검사 전에 차량 행을, 일시·담당이 바뀌면 담당 중복 검사 전에 담당
+     * 직원 행을 잠근다(등록과 같은 차량 → 담당 순서). 등록(16)과 같은 이유로 READ COMMITTED다.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationResponse update(LoginStaff staff, long reservationId, ReservationUpdateRequest request) {
         if (!request.hasChange()) {
             throw BusinessException.invalidField("reservedAt", "바꿀 항목을 하나 이상 보내 주세요.");
@@ -361,6 +367,12 @@ public class ReservationService implements ReservationReader {
             // 근거: 08 19번·R24 — 마감 기준은 변경 전 예약 날짜(일시를 같이 보내도 바뀌기 전 날짜)
             AssigneeChangePolicy.requireAllowed(staff.isOwner(), LocalDate.now(clock),
                 reservation.getReservedAt().toLocalDate(), request.reassignReason());
+        }
+        if (reservedAt != null) {
+            customerWriter.getOwnedVehicleForVisit(shopId, reservation.getVehicleId());
+        }
+        if (reservedAt != null || newAssignee != null) {
+            staffReader.lockForAssignment(shopId, newAssignee != null ? newAssignee : reservation.getAssigneeStaffId());
         }
         if (reservedAt != null) {
             // 근거: 08 19번 — 유효 예약이 둘이 되는 길은 일시를 바꿔 지난 예약을 오늘 이후로 옮기는 것뿐이다.

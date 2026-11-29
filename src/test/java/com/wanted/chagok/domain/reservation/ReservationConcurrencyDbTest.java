@@ -179,7 +179,86 @@ class ReservationConcurrencyDbTest {
         }
     }
 
+    @Test
+    @DisplayName("R30 (D-88) 유효 예약 없는 같은 차량에 16 두 건이 동시에: 하나만 200, 다른 하나는 409 RESERVATION_ACTIVE_EXISTS, 유효 예약 1건")
+    void concurrentCreateSameVehicleOnlyOne() throws Exception {
+        for (int round = 0; round < ROUNDS; round++) {
+            long vehicleId = newVehicle();
+            // 시각이 달라 같은 담당·시각(R15)과는 겹치지 않는다 — R3만 본다
+            LocalDateTime atA = today.plusDays(20).atTime(9, 0).plusMinutes(60L * round);
+            LocalDateTime atB = atA.plusMinutes(30);
+
+            List<Outcome> results = race(
+                () -> send(post("/api/reservations"), createBody(vehicleId, atA)),
+                () -> send(post("/api/reservations"), createBody(vehicleId, atB)));
+
+            assertThat(results).extracting(Outcome::status).as("라운드 %d", round).containsExactlyInAnyOrder(200, 409);
+            assertThat(results.stream().filter(r -> r.status() == 409).findFirst().orElseThrow().code())
+                .isEqualTo("RESERVATION_ACTIVE_EXISTS");
+            assertThat(activeCount(vehicleId)).as("라운드 %d: 유효 예약은 1건", round).isEqualTo(1);
+        }
+    }
+
+    @Test
+    @DisplayName("R31 (D-88) 같은 담당·같은 시각의 16 두 건(다른 차량)이 동시에: 하나만 200, 다른 하나는 409 MECHANIC_SLOT_CONFLICT")
+    void concurrentCreateSameSlotOnlyOne() throws Exception {
+        for (int round = 0; round < ROUNDS; round++) {
+            long vehicleA = newVehicle();
+            long vehicleB = newVehicle();
+            LocalDateTime at = today.plusDays(21).atTime(9, 0).plusMinutes(60L * round);
+
+            List<Outcome> results = race(
+                () -> send(post("/api/reservations"), createBody(vehicleA, at)),
+                () -> send(post("/api/reservations"), createBody(vehicleB, at)));
+
+            assertThat(results).extracting(Outcome::status).as("라운드 %d", round).containsExactlyInAnyOrder(200, 409);
+            assertThat(results.stream().filter(r -> r.status() == 409).findFirst().orElseThrow().code())
+                .isEqualTo("MECHANIC_SLOT_CONFLICT");
+            Integer sameSlot = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM reservation WHERE shop_id = ? AND assignee_staff_id = ? AND reserved_at = ? AND status = 'RESERVED'",
+                Integer.class, shopId, staffId, at);
+            assertThat(sameSlot).as("라운드 %d: 같은 담당·시각 예약은 1건", round).isEqualTo(1);
+        }
+    }
+
+    @Test
+    @DisplayName("R32 (D-88) 지난 예약을 오늘 이후로 옮기는 19와 같은 차량의 16이 동시에: 둘 중 하나만 성공, 진 쪽은 409 RESERVATION_ACTIVE_EXISTS, 유효 예약 1건")
+    void concurrentUpdateAndCreateSameVehicleOnlyOne() throws Exception {
+        for (int round = 0; round < ROUNDS; round++) {
+            long vehicleId = newVehicle();
+            long pastId = reservations.saveAndFlush(
+                Reservation.register(shopId, vehicleId, today.minusDays(1).atTime(10, 0), false, null, staffId)).getId();
+            LocalDateTime moveTo = today.plusDays(22).atTime(9, 0).plusMinutes(60L * round);
+            LocalDateTime createAt = moveTo.plusMinutes(30);
+
+            List<Outcome> results = race(
+                () -> send(patch("/api/reservations/" + pastId), "{\"version\":0,\"reservedAt\":\"" + moveTo + "\"}"),
+                () -> send(post("/api/reservations"), createBody(vehicleId, createAt)));
+
+            assertThat(results).extracting(Outcome::status).as("라운드 %d", round).containsExactlyInAnyOrder(200, 409);
+            assertThat(results.stream().filter(r -> r.status() == 409).findFirst().orElseThrow().code())
+                .isEqualTo("RESERVATION_ACTIVE_EXISTS");
+            assertThat(activeCount(vehicleId)).as("라운드 %d: 유효 예약은 1건", round).isEqualTo(1);
+        }
+    }
+
     // ------------------------------------------------------------------ helpers
+
+    private String createBody(long vehicleId, LocalDateTime at) {
+        return "{\"vehicleId\":" + vehicleId + ",\"reservedAt\":\"" + at + "\",\"assigneeId\":" + staffId + "}";
+    }
+
+    private long newVehicle() {
+        return insertAndGetId("INSERT INTO vehicle (shop_id, customer_id, plate_number, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            shopId, customerId, "CC" + suffix + (++vehicleSeq), LocalDateTime.now(), LocalDateTime.now());
+    }
+
+    /** 그 차량의 유효 예약(예약 상태, 날짜 ≥ 오늘) 수 (04 R3 정의). */
+    private int activeCount(long vehicleId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM reservation WHERE vehicle_id = ? AND status = 'RESERVED' AND reserved_at >= ?",
+            Integer.class, vehicleId, today.atStartOfDay());
+    }
+
 
     private record Outcome(int status, String code) {
     }

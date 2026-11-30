@@ -47,6 +47,9 @@ class AccountFlowDbTest {
     @Autowired
     private PasswordEncoder encoder;
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager em;
+
     private final String suffix = UUID.randomUUID().toString().substring(0, 8);
     private long shopA;
     private long shopB;
@@ -176,6 +179,7 @@ class AccountFlowDbTest {
         jdbc.update("UPDATE staff SET password_change_required = FALSE WHERE id = ?", ownerAId);
         String mechanic = login(mechanicLogin, TEMP);
         jdbc.update("DELETE FROM staff WHERE login_id = ?", mechanicLogin);
+        em.clear(); // MockMvc 요청은 테스트와 같은 트랜잭션·영속성 컨텍스트를 쓴다: 지운 행이 캐시에 남아 보이지 않게
 
         mvc.perform(get("/api/items").header("Authorization", mechanic))
             .andExpect(status().isUnauthorized())

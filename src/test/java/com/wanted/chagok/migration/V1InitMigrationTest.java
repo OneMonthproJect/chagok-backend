@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * V1__init.sql 검증 — chagok-docs 07 6.3 체크리스트 V1-1 ~ V1-10, V1-12, V1-13 (TEST 명세서 6.1).
- * V3(P1, chagok-backend#134)까지 적용된 DB 기준이다. V1-1·V1-2·V1-8·V1-12·V1-13은 V2·V3 기대값으로 옮겼다(아래 LIMIT).
+ * V4(D-56, chagok-backend#153)까지 적용된 DB 기준이다. V1-1·V1-2·V1-8·V1-12·V1-13은 V2·V3·V4 기대값으로 옮겼다(아래 LIMIT).
  *
  * <p>서버 검증을 거치지 않고 SQL을 직접 넣어 DB 제약이 막는지 본다. 거부는 MySQL 오류 번호까지 확인한다
  * (1452 FK, 3819 CHECK, 1062 UNIQUE, 1364 기본값 없음). 다른 이유로 실패해도 통과로 세지 않기 위해서다.
@@ -45,8 +45,9 @@ import org.springframework.transaction.annotation.Transactional;
  * V1-13(타임스탬프 칼럼 수: {@code maintenance_record.updated_at}, 이력 표 {@code created_at}).
  * V3(P1, #134)에서 옮긴 것: V1-1(테이블 13개: {@code contact_log}·{@code terms_agreement})·V1-2(복합 FK 11개,
  * 단일 FK 17개, {@code terms_agreement} UNIQUE)·V1-12({@code staff.active}, {@code contact_log}·{@code terms_agreement} 칼럼)·
- * V1-13(타임스탬프 칼럼 17개). {@code customer.status}·{@code anonymized_at}·{@code vehicle.active}(D-56)는
- * POL-46 검토가 끝날 때까지 V3에 없으므로 "없어야 할 칼럼"으로 계속 확인한다(12 6장).
+ * V1-13(타임스탬프 칼럼 17개).
+ * V4(D-56, #153)에서 옮긴 것: V1-12({@code customer.status}·{@code anonymized_at}·{@code vehicle.active}가 칼럼 목록에 들어옴,
+ * 이전의 "없어야 할 칼럼" 확인은 없앰). 새 칼럼의 기본값·CHECK는 V4 테스트가 따로 본다.
  * 명세가 바뀐 만큼만 옮기는 것이고 검증을 약하게 하는 것이 아니다(CONVENTIONS 12장).
  */
 @Tag("db")
@@ -131,10 +132,10 @@ class V1InitMigrationTest {
     }
 
     @Test
-    @DisplayName("V1-1 빈 DB에 V1→V3 적용·앱 기동(validate) 성공, 테이블 13개")
+    @DisplayName("V1-1 빈 DB에 V1→V4 적용·앱 기동(validate) 성공, 테이블 13개")
     void v1_1_appliedAndThirteenTables() {
         // 이 테스트가 실행된다는 것 자체가 Spring 컨텍스트(Flyway 적용 + ddl-auto: validate) 기동 성공이다
-        for (String version : List.of("1", "2", "3")) {
+        for (String version : List.of("1", "2", "3", "4")) {
             Map<String, Object> history = jdbc.queryForMap(
                 "SELECT version, success FROM flyway_schema_history WHERE version = ?", version);
             assertThat(history.get("success")).as("flyway V%s success", version).isIn(true, 1, (byte) 1);
@@ -416,7 +417,7 @@ class V1InitMigrationTest {
     }
 
     @Test
-    @DisplayName("V1-12 V3까지의 표·칼럼·값이 있고 D-56 칼럼(customer.status 등)은 아직 없음, 있어야 할 칼럼(assignee_staff_id 등)은 있음")
+    @DisplayName("V1-12 V4까지의 표·칼럼·값이 있고(D-56 칼럼 포함), 있어야 할 칼럼(assignee_staff_id 등)은 있음")
     void v1_12_noLaterStageColumnsOrValues() {
         Map<String, List<String>> expectedColumns = Map.ofEntries(
             Map.entry("platform_admin", List.of("id", "login_id", "password_hash", "name", "created_at")),
@@ -426,12 +427,14 @@ class V1InitMigrationTest {
             Map.entry("staff", List.of("id", "shop_id", "login_id", "password_hash", "name", "role",
                 "password_change_required", "created_at", "active")),
             // V2: customer·vehicle에 version
+            // V4 (D-56): status · anonymized_at
             Map.entry("customer", List.of("id", "shop_id", "name", "phone", "consent", "created_at", "updated_at",
-                "version")),
+                "version", "status", "anonymized_at")),
             Map.entry("service_item", List.of("id", "shop_id", "code", "name", "cycle_months", "cycle_km", "active",
                 "sort_order", "created_at")),
+            // V4 (D-56): active
             Map.entry("vehicle", List.of("id", "shop_id", "customer_id", "plate_number", "model", "model_year",
-                "latest_mileage", "created_at", "updated_at", "version")),
+                "latest_mileage", "created_at", "updated_at", "version", "active")),
             // V2: inspect_result · version · updated_at (V2 ALTER 순서)
             Map.entry("maintenance_record", List.of("id", "shop_id", "vehicle_id", "service_item_id", "visit_key",
                 "record_date", "mileage", "record_type", "source", "staff_id", "memo", "created_at",
@@ -464,12 +467,7 @@ class V1InitMigrationTest {
         mustExist.forEach((table, columns) ->
             assertThat(columnsOf(table)).as("must exist in %s", table).containsAll(columns));
 
-        // 3) 없어야 할 칼럼 (D-56, POL-46 검토 전이라 V3에도 없음) — 07 4장, 12 6장
-        Map<String, List<String>> mustNotExist = Map.of(
-            "customer", List.of("status", "anonymized_at"),
-            "vehicle", List.of("active"));
-        mustNotExist.forEach((table, columns) ->
-            assertThat(columnsOf(table)).as("must not exist in %s (POL-46)", table).doesNotContainAnyElementsOf(columns));
+        // 3) D-56 칼럼은 V4에서 들어왔다 (07 3.4·3.5, 위 칼럼 목록과 아래 V4 테스트에서 확인). 더 이후 단계의 칼럼은 아직 없다
 
         // 4) 예약 상태 CHECK: V2에서 IN_PROGRESS·NO_SHOW가 더해졌다 (같은 이름으로 다시 만듦)
         assertThat(checkClause("ck_reservation_status"))
@@ -700,6 +698,63 @@ class V1InitMigrationTest {
         assertRejected(NO_DEFAULT_VALUE,
             "INSERT INTO contact_log (shop_id, customer_id, result, contacted_at, staff_id) VALUES (?, ?, ?, ?, ?)",
             shopA, customerA, "CONTACTED", NOW, staffA);
+    }
+
+    // ---------- V4 D-56 칼럼 (chagok-backend#153) ----------
+
+    @Test
+    @DisplayName("V4 customer.status·anonymized_at: 기본값 ACTIVE·NULL, 3개 값 성공, 목록 밖 값 → 3819, NULL → 1048")
+    void v4_customerStatusAndAnonymizedAt() {
+        // setUp에서 status 없이 넣은 고객이 ACTIVE다 (기존 INSERT 코드가 깨지지 않음)
+        assertThat(jdbc.queryForObject("SELECT status FROM customer WHERE id = ?", String.class, customerA))
+            .isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForObject("SELECT anonymized_at FROM customer WHERE id = ?", Object.class, customerA))
+            .isNull();
+        assertThat(jdbc.queryForMap(
+            "SELECT is_nullable, data_type, character_maximum_length FROM information_schema.columns"
+                + " WHERE table_schema = DATABASE() AND table_name = 'customer' AND column_name = 'status'"))
+            .containsEntry("is_nullable", "NO")
+            .containsEntry("data_type", "varchar")
+            .containsEntry("character_maximum_length", 20L);
+        assertThat(jdbc.queryForMap(
+            "SELECT is_nullable, data_type FROM information_schema.columns"
+                + " WHERE table_schema = DATABASE() AND table_name = 'customer' AND column_name = 'anonymized_at'"))
+            .containsEntry("is_nullable", "YES")
+            .containsEntry("data_type", "datetime");
+
+        // 양성 대조: 3개 값이 모두 저장된다
+        for (String status : List.of("INACTIVE", "ANONYMIZED", "ACTIVE")) {
+            jdbc.update("UPDATE customer SET status = ? WHERE id = ?", status, customerA);
+            assertThat(jdbc.queryForObject("SELECT status FROM customer WHERE id = ?", String.class, customerA))
+                .isEqualTo(status);
+        }
+        jdbc.update("UPDATE customer SET anonymized_at = ? WHERE id = ?", NOW, customerA);
+        assertThat(jdbc.queryForObject("SELECT anonymized_at IS NOT NULL FROM customer WHERE id = ?",
+            Boolean.class, customerA)).isTrue();
+
+        assertRejectedBy(CHECK_VIOLATION, "ck_customer_status",
+            "UPDATE customer SET status = ? WHERE id = ?", "DELETED", customerA);
+        assertRejectedBy(CHECK_VIOLATION, "ck_customer_status",
+            "INSERT INTO customer (shop_id, name, phone, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            shopA, "검증 고객", "010-0000-0002", "BAD", NOW, NOW);
+        assertRejected(COLUMN_CANNOT_BE_NULL, "UPDATE customer SET status = NULL WHERE id = ?", customerA);
+    }
+
+    @Test
+    @DisplayName("V4 vehicle.active: 값 없이 INSERT하면 TRUE, 기존 행도 TRUE, 비활성 저장 가능, NULL → 1048")
+    void v4_vehicleActiveDefaultsToTrue() {
+        assertThat(jdbc.queryForObject("SELECT active FROM vehicle WHERE id = ?", Boolean.class, vehicleA)).isTrue();
+        assertThat(jdbc.queryForMap(
+            "SELECT is_nullable, data_type FROM information_schema.columns"
+                + " WHERE table_schema = DATABASE() AND table_name = 'vehicle' AND column_name = 'active'"))
+            .containsEntry("is_nullable", "NO")
+            .containsEntry("data_type", "tinyint");
+
+        // 양성 대조: 비활성으로 저장할 수 있다
+        jdbc.update("UPDATE vehicle SET active = FALSE WHERE id = ?", vehicleA);
+        assertThat(jdbc.queryForObject("SELECT active FROM vehicle WHERE id = ?", Boolean.class, vehicleA)).isFalse();
+
+        assertRejected(COLUMN_CANNOT_BE_NULL, "UPDATE vehicle SET active = NULL WHERE id = ?", vehicleB);
     }
 
     @Test

@@ -93,7 +93,7 @@ class ErrorDispatchSecurityTest {
     }
 
     @Test
-    @DisplayName("431(헤더가 너무 큼)은 그 밖 4xx라 400 INVALID_INPUT (08 0.3 컨테이너 오류 규칙)")
+    @DisplayName("컨테이너가 431(헤더가 너무 큼)을 /error로 넘긴 경우의 감싸기 규칙: 그 밖 4xx라 400 INVALID_INPUT (08 0.3). Tomcat이 431을 /error로 넘기는지는 이 테스트 범위 밖")
     void headerTooLargeIsInvalidInput() throws Exception {
         mvc.perform(get("/error").with(errorDispatch(431)))
             .andExpect(status().isBadRequest())

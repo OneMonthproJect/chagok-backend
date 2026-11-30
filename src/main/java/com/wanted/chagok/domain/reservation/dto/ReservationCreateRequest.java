@@ -28,11 +28,12 @@ public record ReservationCreateRequest(
         Long assigneeId) {
 
     /**
-     * @param itemIds 그 정비소의 쓰는 항목, 중복 없음 (X11). 없으면 빈 목록으로 본다
+     * @param itemIds 그 정비소의 쓰는 항목, 중복 없음 (X11), 20개 이하(08 0.1 입력 상한, D-84). 없으면 빈 목록으로 본다
      * @param other   기본 false
      * @param memo    ~200자
      */
     public record Purpose(
+            @Size(max = 20, message = "20개 이하로 넣어 주세요.")
             List<Long> itemIds,
             Boolean other,
             @Size(max = 200, message = "200자 이하로 입력해 주세요.")

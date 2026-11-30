@@ -4,7 +4,9 @@ import com.wanted.chagok.domain.account.entity.Staff;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 
 public interface StaffRepository extends JpaRepository<Staff, Long> {
 
@@ -19,4 +21,8 @@ public interface StaffRepository extends JpaRepository<Staff, Long> {
 
     /** 담당 후보·colorIndex용(API 36). 그 정비소 직원 전체를 id 순으로. 다른 정비소는 shopId 조건으로 빠진다 (07 I-3). */
     List<Staff> findByShopIdOrderByIdAsc(Long shopId);
+
+    /** 예약 담당 잠금용(account.api {@code lockForAssignment}, D-88). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Staff> findForUpdateByIdAndShopId(Long id, Long shopId);
 }

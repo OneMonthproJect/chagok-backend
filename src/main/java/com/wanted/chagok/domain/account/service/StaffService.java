@@ -48,4 +48,11 @@ public class StaffService implements StaffReader {
             .mapToObj(i -> new AssigneeRef(all.get(i).getId(), all.get(i).getName(), all.get(i).getRole(), i % COLOR_COUNT))
             .toList();
     }
+
+    /** 호출한 쪽(reservation)의 쓰기 트랜잭션에 참여해 직원 행을 잠근다(D-88). */
+    @Override
+    @Transactional
+    public void lockForAssignment(long shopId, long staffId) {
+        staffRepository.findForUpdateByIdAndShopId(staffId, shopId);
+    }
 }

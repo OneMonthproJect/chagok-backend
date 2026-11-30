@@ -295,4 +295,27 @@ class ReservationControllerTest {
             .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
             .andExpect(jsonPath("$.error.fieldErrors[0].field").value("purpose.itemIds"));
     }
+
+    @Test
+    @DisplayName("16 purpose.itemIds는 20개까지, 21개는 400 INVALID_INPUT + fieldErrors purpose.itemIds이고 service를 부르지 않음 (D-84)")
+    void createItemIdsCountLimit() throws Exception {
+        when(service.create(any(Long.class), any(Long.class), any(ReservationCreateRequest.class)))
+            .thenReturn(new ReservationCreateResponse(5L, ReservationStatus.RESERVED,
+                LocalDateTime.of(2026, 11, 27, 11, 30), 1L, 0, new ReservationAssignee(2L, "김정비", 1)));
+
+        create(withItemIds(20)).andExpect(status().isOk());
+        create(withItemIds(21))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+            .andExpect(jsonPath("$.error.fieldErrors[0].field").value("purpose.itemIds"));
+
+        verify(service, org.mockito.Mockito.times(1)).create(anyLong(), anyLong(), any());
+    }
+
+    private static String withItemIds(int count) {
+        String ids = java.util.stream.LongStream.rangeClosed(1, count).mapToObj(String::valueOf)
+            .collect(java.util.stream.Collectors.joining(","));
+        return "{\"vehicleId\":1,\"reservedAt\":\"2026-11-27T11:30:00\",\"purpose\":{\"itemIds\":[" + ids
+            + "]},\"assigneeId\":2}";
+    }
 }

@@ -3,11 +3,11 @@ package com.wanted.chagok.global.error;
 import org.springframework.http.HttpStatus;
 
 /**
- * 08 0.3 에러 코드와 1:1. 지금은 P0-핵심 11개와 P0-나머지 3개({@code MECHANIC_SLOT_CONFLICT},
- * {@code ASSIGNEE_CHANGE_CLOSED}, {@code EDIT_PERIOD_EXPIRED})를 둔다.
+ * 08 0.3 에러 코드와 1:1. P0-핵심 11개, P0-나머지 3개({@code MECHANIC_SLOT_CONFLICT},
+ * {@code ASSIGNEE_CHANGE_CLOSED}, {@code EDIT_PERIOD_EXPIRED}), P1 7개(#142)를 둔다.
  *
  * <p>P0-나머지 기능 이슈는 이 파일을 고치지 않고 여기 있는 코드를 쓴다(#45). 모자라면 #45에 추가를 요청한다.
- * P1 코드({@code SHOP_SUSPENDED}, {@code ACCOUNT_INACTIVE} 등)는 그 단계 이슈에서 08과 같은 PR로 더한다(CONVENTIONS 6장).
+ * P1 코드도 #142에서 한 번에 더했다. 08에 없는 코드가 필요하면 chagok-docs 문서 PR이 먼저다(CONVENTIONS 6장).
  * {@code message}는 화면에 그대로 보여 줄 수 있는 한국어 문장이다.
  */
 public enum ErrorCode {
@@ -30,7 +30,23 @@ public enum ErrorCode {
     /** 담당 재배정 마감(예약 날짜 전날까지)이 지났거나 지난 날짜 예약 (D-53). 진행중 예약은 INVALID_STATUS_TRANSITION. */
     ASSIGNEE_CHANGE_CLOSED(HttpStatus.CONFLICT, "지금은 담당 정비사를 바꿀 수 없습니다."),
     /** 정비사의 수정·정정 기간(3일) 초과 (D-53·D-55). */
-    EDIT_PERIOD_EXPIRED(HttpStatus.FORBIDDEN, "수정할 수 있는 기간이 지났습니다.");
+    EDIT_PERIOD_EXPIRED(HttpStatus.FORBIDDEN, "수정할 수 있는 기간이 지났습니다."),
+
+    // P1 (08 0.3, #142). 각 기능 이슈는 이 파일을 고치지 않고 여기 있는 코드를 쓴다
+    /** 정지된 정비소 계정 로그인 (F-ADM-02, L15). */
+    SHOP_SUSPENDED(HttpStatus.FORBIDDEN, "정지된 정비소입니다. 서비스 관리자에게 문의해 주세요."),
+    /** 임시 비밀번호 상태에서 08 0.6 허용 API(03·24) 밖 호출 (D-60). */
+    PASSWORD_CHANGE_REQUIRED(HttpStatus.FORBIDDEN, "비밀번호를 먼저 변경해 주세요."),
+    /** 현재 버전 이용약관에 동의하지 않은 정비소의 사장이 08 0.6 허용 API(03·24·52) 밖 호출 (D-61). */
+    TERMS_AGREEMENT_REQUIRED(HttpStatus.FORBIDDEN, "서비스 이용약관에 먼저 동의해 주세요."),
+    /** 유효 예약이 있어 비활성화·익명화·정비사 비활성화 불가 (D-56·D-57). */
+    HAS_ACTIVE_RESERVATION(HttpStatus.CONFLICT, "유효한 예약이 있어 처리할 수 없습니다. 예약을 먼저 정리해 주세요."),
+    /** 이력(정비 기록·예약)이 있어 고객 삭제 불가 — 비활성화를 쓴다 (D-56). */
+    HAS_HISTORY(HttpStatus.CONFLICT, "정비 기록이나 예약이 있어 삭제할 수 없습니다. 비활성화를 사용해 주세요."),
+    /** 보관 5년이 지나지 않아 익명화 불가 (D-56). */
+    RETENTION_NOT_REACHED(HttpStatus.CONFLICT, "보관 기간 5년이 지나지 않아 익명화할 수 없습니다."),
+    /** 비활성 정비사 계정 로그인(D-57), 비활성화 전에 받은 토큰으로 정비소 API 호출(D-62). 문구는 09 S-01. */
+    ACCOUNT_INACTIVE(HttpStatus.FORBIDDEN, "사용할 수 없는 계정입니다. 사장에게 문의해 주세요.");
 
     private final HttpStatus status;
     private final String message;

@@ -144,7 +144,7 @@ class AuthServiceTest {
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.ACCOUNT_INACTIVE));
         assertLoginFailed(() -> service.login(new LoginRequest("mech_a", "wrong")));
 
-        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", true)));
+        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", "02-000-0000", true)));
         assertThatThrownBy(() -> service.login(new LoginRequest("mech_a", "1234")))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.SHOP_SUSPENDED));
     }

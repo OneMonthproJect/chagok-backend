@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.wanted.chagok.domain.contact.api.ContactReader;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.cycle.api.ItemStatus;
@@ -62,8 +63,11 @@ class TargetServiceTest {
     @Mock
     private ReservationReader reservationReader;
 
+    @Mock
+    private ContactReader contactReader;
+
     private TargetService service() {
-        return new TargetService(customerReader, maintenanceReader, itemReader, reservationReader, clock);
+        return new TargetService(customerReader, maintenanceReader, itemReader, reservationReader, contactReader, clock);
     }
 
     private static VehicleSummary vehicle(long id, String plate, String customerName) {
@@ -268,5 +272,29 @@ class TargetServiceTest {
         verify(itemReader).findActiveItems(SHOP);
         verify(maintenanceReader).findRecordsByVehicle(SHOP, List.of(1L, 2L));
         verify(reservationReader).findActiveByVehicleIds(SHOP, List.of(1L, 2L));
+    }
+
+    @Test
+    @DisplayName("contactedAt: 연락 기록이 있는 고객의 모든 차량 줄에 같은 날짜가 붙고, 없는 고객은 null — 고객 id 묶음으로 한 번만 조회한다 (F-CON-02)")
+    void contactedAtIsPerCustomer() {
+        // 차량 1·2는 같은 고객(10), 차량 3은 다른 고객(30). 셋 다 엔진오일 도래
+        List<VehicleSummary> vehicles = List.of(
+            new VehicleSummary(1, "12가0001", 10, "김민수", "010-0000-0001", true),
+            new VehicleSummary(2, "12가0002", 10, "김민수", "010-0000-0001", true),
+            vehicle(3, "56다0003", "박철수"));
+        stub(vehicles, Map.of(
+            1L, List.of(record(1, 1, ENGINE_OIL, LocalDate.of(2026, 5, 14))),
+            2L, List.of(record(2, 2, ENGINE_OIL, LocalDate.of(2026, 5, 15))),
+            3L, List.of(record(3, 3, ENGINE_OIL, LocalDate.of(2026, 5, 16)))), Map.of());
+        when(contactReader.findRecentContactDates(SHOP, List.of(10L, 30L)))
+            .thenReturn(Map.of(10L, LocalDate.of(2026, 11, 20)));
+
+        TargetListResponse response = service().getTargets(SHOP);
+
+        assertThat(response.items()).extracting(TargetListResponse.Item::plateNumber)
+            .containsExactly("12가0001", "12가0002", "56다0003");
+        assertThat(response.items()).extracting(TargetListResponse.Item::contactedAt)
+            .containsExactly(LocalDate.of(2026, 11, 20), LocalDate.of(2026, 11, 20), null);
+        verify(contactReader).findRecentContactDates(SHOP, List.of(10L, 30L)); // 고객 둘을 한 번에, 차량마다 부르지 않는다
     }
 }

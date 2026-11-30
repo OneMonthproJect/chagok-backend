@@ -22,6 +22,9 @@ public class Shop {
     @Column(name = "name", nullable = false, length = 50)
     private String name;
 
+    @Column(name = "phone", nullable = false, length = 20)
+    private String phone;
+
     protected Shop() {
     }
 
@@ -31,5 +34,9 @@ public class Shop {
 
     public String getName() {
         return name;
+    }
+
+    public String getPhone() {
+        return phone;
     }
 }

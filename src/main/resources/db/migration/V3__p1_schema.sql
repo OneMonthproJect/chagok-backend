@@ -1,5 +1,5 @@
 -- =====================================================================
--- V3__p1_staff_active_contact_log_terms.sql — P1 스키마 (chagok-backend#134)
+-- V3__p1_schema.sql — P1 스키마 (chagok-backend#134)
 -- 원본: chagok-docs docs/07_data_ERD_DB설계서.md (3.3, 4.3, 4.4, 5.1, 6장, 6.1 이름 규칙)
 --
 -- 이 파일에 넣는 것

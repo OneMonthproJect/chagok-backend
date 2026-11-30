@@ -236,6 +236,7 @@ class StaffDeactivateDbTest {
     }
 
     private boolean active(long staffId) {
+        em.flush(); // 같은 트랜잭션이라 영속성 컨텍스트의 변경을 먼저 DB로 내보낸 뒤 JDBC로 읽는다
         return Boolean.TRUE.equals(jdbc.queryForObject("SELECT active FROM staff WHERE id = ?", Boolean.class, staffId));
     }
 

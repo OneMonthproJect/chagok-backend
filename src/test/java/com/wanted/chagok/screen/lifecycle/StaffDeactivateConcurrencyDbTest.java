@@ -158,6 +158,7 @@ class StaffDeactivateConcurrencyDbTest {
             // 3) 잠금 뒤 재확인은 오래된 엔티티가 아니라 DB의 지금 값을 읽어야 한다
             assertThatThrownBy(() -> staffReader.requireActiveAssignee(fixture.shopId(), mechanic))
                 .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT));
+            status.setRollbackOnly(); // 요청이 거절되며 트랜잭션이 rollback-only가 됐으니 정리도 롤백으로 끝낸다
         });
     }
 

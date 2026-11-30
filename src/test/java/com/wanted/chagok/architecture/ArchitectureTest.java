@@ -46,6 +46,7 @@ class ArchitectureTest {
         "item", new String[] {},
         "maintenance", new String[] {"customer", "item", "account"},
         "reservation", new String[] {"customer", "item", "account"}, // account.api: 담당 정비사 검증 (CONVENTIONS 3장, D-51, #35)
+        "contact", new String[] {"customer"}, // customer.api: 고객 소속 확인 (chagok-docs#263 결정 (a), #138)
         "cycle", new String[] {}
     );
 
@@ -90,7 +91,7 @@ class ArchitectureTest {
 
     // cycle도 api(값 타입·ItemCycleCalculator)로만 부른다. cycle이 다른 것을 import하지 않는 쪽은 cycle은_순수_계산이다()가 따로 검사한다
     @ParameterizedTest(name = "{0} 도메인은 {0}.api로만 접근한다")
-    @ValueSource(strings = {"shop", "account", "customer", "item", "maintenance", "reservation", "cycle"})
+    @ValueSource(strings = {"shop", "account", "customer", "item", "maintenance", "reservation", "contact", "cycle"})
     void 다른_도메인은_api로만(String domain) {
         String base = "..domain." + domain;
         requireClassesIn(base + "..");
@@ -101,7 +102,7 @@ class ArchitectureTest {
     }
 
     @ParameterizedTest(name = "{0} 도메인은 허용된 방향으로만 의존한다")
-    @ValueSource(strings = {"shop", "account", "customer", "item", "maintenance", "reservation", "cycle"})
+    @ValueSource(strings = {"shop", "account", "customer", "item", "maintenance", "reservation", "contact", "cycle"})
     void 도메인_의존_방향(String domain) {
         String base = "..domain." + domain;
         requireClassesIn(base + "..");

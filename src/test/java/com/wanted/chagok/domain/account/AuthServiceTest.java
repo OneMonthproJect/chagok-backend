@@ -67,7 +67,7 @@ class AuthServiceTest {
     @BeforeEach
     void setUp() {
         service = new AuthService(staffRepository, adminRepository, shopReader, encoder, new JwtIssuer(secret, clock));
-        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터")));
+        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", "02-000-0000")));
     }
 
     private Staff staff(long id, long shopId, String loginId, String rawPassword, String name, StaffRole role) {

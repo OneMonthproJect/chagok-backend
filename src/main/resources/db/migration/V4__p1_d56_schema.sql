@@ -16,8 +16,8 @@
 -- 규칙
 --   - 기존 행은 기본값으로 채워진다 (고객 'ACTIVE', 차량 TRUE, anonymized_at NULL). 데이터 변환 없음.
 --   - 값을 쓰지 않는 기존 INSERT 코드·Entity 도 깨지지 않는다 (NOT NULL DEFAULT / NULL).
---   - 제약 이름: ck_{테이블}_{칼럼} (07 6.1), 64자 이하. 두 칼럼을 묶는 CHECK 는 칼럼 이름을 이어 쓴다
---     (07 6.1 예외 ③, V2 의 ck_maintenance_record_inspect_result_record_type 과 같은 방식).
+--   - 제약 이름: ck_{테이블}_{칼럼} (07 6.1), 64자 이하. 칼럼이 여럿이면 `_` 로 잇는다
+--     (07 6.1 보충, V2 의 ck_maintenance_record_inspect_result_record_type 과 같은 방식).
 --   - 이 파일은 develop 머지 후 고치지 않는다. 바꿀 것은 새 버전 파일로.
 -- =====================================================================
 

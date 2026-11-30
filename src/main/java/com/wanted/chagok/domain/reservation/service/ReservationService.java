@@ -44,8 +44,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -108,6 +110,21 @@ public class ReservationService implements ReservationReader {
             active.putIfAbsent(r.getVehicleId(), new ReservationRef(r.getId(), r.getVehicleId(), r.getReservedAt()));
         }
         return active;
+    }
+
+    /** 담당 정비사의 유효 예약 중 가장 이른 것(API 50 K10). 유효 예약의 정의는 {@link #activeCandidates}와 같다. */
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ReservationRef> findEarliestActiveByAssignee(long shopId, long assigneeId) {
+        Optional<Reservation> reserved = reservationRepository
+            .findFirstByShopIdAndAssigneeStaffIdAndStatusAndReservedAtGreaterThanEqualOrderByReservedAtAscIdAsc(
+                shopId, assigneeId, ReservationStatus.RESERVED, LocalDate.now(clock).atStartOfDay());
+        Optional<Reservation> inProgress = reservationRepository
+            .findFirstByShopIdAndAssigneeStaffIdAndStatusOrderByReservedAtAscIdAsc(shopId, assigneeId, ReservationStatus.IN_PROGRESS);
+        return Stream.of(reserved, inProgress)
+            .flatMap(Optional::stream)
+            .min(Comparator.comparing(Reservation::getReservedAt).thenComparing(Reservation::getId))
+            .map(r -> new ReservationRef(r.getId(), r.getVehicleId(), r.getReservedAt()));
     }
 
     /**
@@ -237,6 +254,7 @@ public class ReservationService implements ReservationReader {
         long assigneeId = assignee.staffId();
         requireNotPastDate(reservedAt);
         lockStaffRows(shopId, assigneeId, staffId);
+        requireActiveAssigneeLocked(shopId, assigneeId);
         requireNoActiveReservation(shopId, vehicleId, null);
         requireNoSlotConflict(shopId, assigneeId, reservedAt, null);
 
@@ -376,8 +394,10 @@ public class ReservationService implements ReservationReader {
             // 재배정이면 이력 행(changed_by_staff_id FK)이 요청한 직원 행도 건드리므로 함께 잠근다
             if (newAssignee != null) {
                 lockStaffRows(shopId, target, staff.staffId());
+                requireActiveAssigneeLocked(shopId, target);
             } else {
                 lockStaffRows(shopId, target, target);
+                requireActiveAssigneeLocked(shopId, target); // reservedAt은 오늘 이후로만 바꿀 수 있어 유효 예약이 된다(K10)
             }
         }
         if (reservedAt != null) {
@@ -430,10 +450,18 @@ public class ReservationService implements ReservationReader {
     }
 
     /**
+     * 담당으로 맡는 직원이 활성인지 행을 잠근 뒤 잠금 읽기로 다시 본다: 정비사 비활성화(API 50)가 먼저 커밋됐다면 400이다(D-62·D-88). 등록·재배정,
+     * 그리고 일시를 오늘 이후로 바꾸는 변경(지난 예약이 다시 유효 예약이 되므로, K10)이 쓴다. 메모·항목만 바꾸는 변경은 보지 않는다 —
+     * 비활성이 된 정비사의 지난 예약을 고칠 수 있어야 한다.
+     */
+    private void requireActiveAssigneeLocked(long shopId, long assigneeId) {
+        staffReader.requireActiveAssignee(shopId, assigneeId);
+    }
+
+    /**
      * 08 16번 입력 검증의 담당: 요청의 {@code assigneeId}가 그 정비소의 사장·정비사여야 한다. 없음·없는 id·다른 정비소 직원은
      * 400 {@code INVALID_INPUT}(필드 {@code assigneeId}, R19·R20·X13). 담당 후보는 {@code account.api}의 한 곳에서 가져온다.
      */
-    // LIMIT: staff.active는 P1(V3)이라 지금은 모든 직원이 활성이다(08 8행). P1에서 비활성 직원은 후보에서 빠져 여기서도 거절된다
     private ReservationAssignee requireAssignee(long shopId, Long assigneeId) {
         if (assigneeId == null) {
             throw BusinessException.invalidField("assigneeId", "필수 입력입니다.");
@@ -449,11 +477,8 @@ public class ReservationService implements ReservationReader {
      * 응답의 {@code assignee}(08 15·17·04·16·19번)를 만드는 재료: 그 정비소의 담당 후보를 staffId로 찾게 모은다. 이름과
      * {@code colorIndex}는 {@code account.api}(API 36)와 같은 값이라 계산은 account 한 곳이고 여기서는 옮겨 담는다.
      */
-    // LIMIT: staff.active는 P1(V3)이라 지금은 모든 직원이 담당 후보다. P1에서 비활성이 된 정비사의 과거 예약은 후보 목록에 없어
-    // 이 조회로는 이름을 못 찾아 assigneeOf가 IllegalStateException(500)을 내고, 그 예약이 한 건만 있어도 15·04·17·19 응답 전체로 번진다
-    // — 그때(P1 착수 전) 비활성 직원도 id로 조회하는 account.api 메서드를 더해야 한다(colorIndex는 비활성 포함 순번, 08 7.1)
     private Map<Long, ReservationAssignee> assigneesByStaffId(long shopId) {
-        return staffReader.findAssignees(shopId).stream()
+        return staffReader.findAssigneesIncludingInactive(shopId).stream()
             .collect(Collectors.toMap(AssigneeRef::staffId, ReservationService::toAssignee));
     }
 

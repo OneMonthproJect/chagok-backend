@@ -134,6 +134,22 @@ class AuthServiceTest {
     }
 
     @Test
+    @DisplayName("01 비활성 정비사: 비밀번호가 맞으면 403 ACCOUNT_INACTIVE, 틀리면 LOGIN_FAILED, 정지 정비소가 먼저다")
+    void inactiveStaffCannotLogIn() {
+        Staff inactive = staff(2, 1, "mech_a", "1234", "김정비", StaffRole.MECHANIC);
+        ReflectionTestUtils.setField(inactive, "active", false);
+        when(staffRepository.findByLoginId("mech_a")).thenReturn(Optional.of(inactive));
+
+        assertThatThrownBy(() -> service.login(new LoginRequest("mech_a", "1234")))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.ACCOUNT_INACTIVE));
+        assertLoginFailed(() -> service.login(new LoginRequest("mech_a", "wrong")));
+
+        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", true)));
+        assertThatThrownBy(() -> service.login(new LoginRequest("mech_a", "1234")))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.SHOP_SUSPENDED));
+    }
+
+    @Test
     @DisplayName("01·03 임시 비밀번호 계정: passwordChangeRequired=true, 약관은 사장이고 동의 전일 때만 termsAgreementRequired·termsVersion")
     void loginCarriesAccountStatusFlags() {
         Staff temp = staff(1, 1, "owner_a", "1234", "박사장", StaffRole.OWNER);

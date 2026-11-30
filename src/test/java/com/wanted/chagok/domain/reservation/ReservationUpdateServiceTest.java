@@ -85,6 +85,7 @@ class ReservationUpdateServiceTest {
     private ReservationService service() {
         // 이 정비소의 담당 후보는 예약 자료의 담당(7번 사장) 한 명. 응답의 assignee를 채우려고 읽는다
         lenient().when(staffReader.findAssignees(SHOP)).thenReturn(List.of(new AssigneeRef(7L, "박사장", StaffRole.OWNER, 0)));
+        lenient().when(staffReader.findAssigneesIncludingInactive(SHOP)).thenReturn(List.of(new AssigneeRef(7L, "박사장", StaffRole.OWNER, 0)));
         return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, clock);
     }
 
@@ -138,6 +139,30 @@ class ReservationUpdateServiceTest {
         assertThat(r.isPurposeOther()).isFalse();
         verify(repository).saveAndFlush(r);
         verifyNoInteractions(itemRepository, itemReader);
+    }
+
+    @Test
+    @DisplayName("K10: 일시를 바꾸면(지난 예약이 오늘 이후의 유효 예약이 되므로) 담당이 비활성일 때 400 INVALID_INPUT(assigneeId)이고 저장하지 않는다")
+    void changeTimeWithInactiveAssignee() {
+        Reservation r = existing();
+        org.mockito.Mockito.doThrow(BusinessException.invalidField("assigneeId", "그 정비소의 사장·정비사를 선택해 주세요."))
+            .when(staffReader).requireActiveAssignee(SHOP, r.getAssigneeStaffId());
+
+        assertInvalidInput(() -> service().update(ReservationTestStaff.owner(SHOP), RES_ID,
+            request(0, LocalDateTime.of(2026, 11, 28, 9, 0), null, null, null)), "assigneeId");
+
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("메모만 바꾸는 변경은 담당 활성 여부를 보지 않는다 — 비활성이 된 정비사의 지난 예약도 고칠 수 있다")
+    void changeMemoDoesNotCheckAssigneeActive() {
+        Reservation r = existing();
+
+        service().update(ReservationTestStaff.owner(SHOP), RES_ID, request(0, null, null, null, "메모만"));
+
+        verify(staffReader, never()).requireActiveAssignee(anyLong(), anyLong());
+        assertThat(r.getPurposeMemo()).isEqualTo("메모만");
     }
 
     @Test

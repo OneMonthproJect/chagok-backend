@@ -79,6 +79,10 @@ class ReservationReassignServiceTest {
             new AssigneeRef(OWNER_ID, "박사장", StaffRole.OWNER, 0),
             new AssigneeRef(MECHANIC_ID, "김정비", StaffRole.MECHANIC, 1),
             new AssigneeRef(THIRD_ID, "이정비", StaffRole.MECHANIC, 2)));
+        when(staffReader.findAssigneesIncludingInactive(SHOP)).thenReturn(List.of(
+            new AssigneeRef(OWNER_ID, "박사장", StaffRole.OWNER, 0),
+            new AssigneeRef(MECHANIC_ID, "김정비", StaffRole.MECHANIC, 1),
+            new AssigneeRef(THIRD_ID, "이정비", StaffRole.MECHANIC, 2)));
         return r;
     }
 

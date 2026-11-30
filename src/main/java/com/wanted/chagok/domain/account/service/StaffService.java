@@ -1,9 +1,13 @@
 package com.wanted.chagok.domain.account.service;
 
 import com.wanted.chagok.domain.account.api.AssigneeRef;
+import com.wanted.chagok.domain.account.api.StaffAccountManager;
 import com.wanted.chagok.domain.account.api.StaffReader;
 import com.wanted.chagok.domain.account.entity.Staff;
 import com.wanted.chagok.domain.account.repository.StaffRepository;
+import com.wanted.chagok.global.auth.StaffRole;
+import com.wanted.chagok.global.error.BusinessException;
+import com.wanted.chagok.global.error.ErrorCode;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -15,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Transactional(readOnly = true)
-public class StaffService implements StaffReader {
+public class StaffService implements StaffReader, StaffAccountManager {
 
     private final StaffRepository staffRepository;
 
@@ -41,10 +45,19 @@ public class StaffService implements StaffReader {
      */
     @Override
     public List<AssigneeRef> findAssignees(long shopId) {
-        // LIMIT: staff.active는 P1(V3)이라 지금은 컬럼이 없고 모든 직원이 활성이다(08 8행). P1에서 비활성 직원은
-        // 반환 목록에서만 빼고, 순번(colorIndex)은 전체 기준을 그대로 둔다(08 7.1).
+        // 비활성 직원(staff.active = false, F-STF-01)은 반환 목록에서만 빼고, 순번(colorIndex)은 비활성 포함 전체 기준을 그대로 둔다(08 7.1·36)
+        return assignees(shopId, true);
+    }
+
+    @Override
+    public List<AssigneeRef> findAssigneesIncludingInactive(long shopId) {
+        return assignees(shopId, false);
+    }
+
+    private List<AssigneeRef> assignees(long shopId, boolean activeOnly) {
         List<Staff> all = staffRepository.findByShopIdOrderByIdAsc(shopId);
         return IntStream.range(0, all.size())
+            .filter(i -> !activeOnly || all.get(i).isActive())
             .mapToObj(i -> new AssigneeRef(all.get(i).getId(), all.get(i).getName(), all.get(i).getRole(), i % COLOR_COUNT))
             .toList();
     }
@@ -54,5 +67,34 @@ public class StaffService implements StaffReader {
     @Transactional
     public void lockForAssignment(long shopId, long staffId) {
         staffRepository.findForUpdateByIdAndShopId(staffId, shopId);
+    }
+
+    @Override
+    @Transactional
+    public void requireActiveAssignee(long shopId, long staffId) {
+        // 스칼라 잠금 읽기: 앞서 일반 조회로 영속성 컨텍스트에 올라온 Staff의 오래된 active를 보지 않고 DB의 지금 값을 읽는다(50과의 직렬화, D-88)
+        boolean active = staffRepository.findActiveForUpdate(staffId, shopId).orElse(false);
+        if (!active) {
+            throw BusinessException.invalidField("assigneeId", "그 정비소의 사장·정비사를 선택해 주세요.");
+        }
+    }
+
+    @Override
+    @Transactional
+    public StaffTarget lockForDeactivation(long shopId, long staffId) {
+        Staff staff = staffRepository.findForUpdateByIdAndShopId(staffId, shopId)
+            .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (staff.getRole() == StaffRole.OWNER) {
+            throw BusinessException.invalidField("staffId", "사장 계정은 비활성화할 수 없습니다.");
+        }
+        return new StaffTarget(staff.getId(), staff.isActive());
+    }
+
+    @Override
+    @Transactional
+    public void deactivate(long shopId, long staffId) {
+        staffRepository.findForUpdateByIdAndShopId(staffId, shopId)
+            .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND))
+            .deactivate();
     }
 }

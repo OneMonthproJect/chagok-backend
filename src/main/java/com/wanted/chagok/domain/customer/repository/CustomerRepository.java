@@ -15,6 +15,10 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
 
     Page<Customer> findByShopId(long shopId, Pageable pageable);
 
+    /** 신규 고객 수(F-STAT-01): {@code created_at}이 [start, end) 안. */
+    long countByShopIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(long shopId, java.time.LocalDateTime start,
+                                                                       java.time.LocalDateTime end);
+
     /**
      * 고객명·연락처·차량번호 일부 검색 (08 05). {@code pattern}은 서비스가 만든 {@code %…%}
      * (공백·하이픈을 뺀 검색어, LIKE 특수문자는 {@code !}로 이스케이프). 저장값 쪽도 공백·하이픈을 빼고 비교한다.

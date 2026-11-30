@@ -85,6 +85,19 @@ public class CustomerService implements CustomerReader, CustomerWriter {
             result.getTotalPages());
     }
 
+    @Override
+    public long countRegistered(long shopId, LocalDate from, LocalDate to) {
+        return customers.countByShopIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(shopId, from.atStartOfDay(),
+            to.plusDays(1).atStartOfDay());
+    }
+
+    // LIMIT: 정비소당 차량 수백~수천 대 가정(전부 읽음). 넘으면 기간 안 방문 차량만 읽는 집계 쿼리로 바꾼다
+    @Override
+    public Map<Long, Long> findVehicleCustomerIds(long shopId) {
+        return vehicles.findByShopId(shopId).stream()
+            .collect(Collectors.toMap(Vehicle::getId, Vehicle::getCustomerId));
+    }
+
     /** API 06. 고객과 첫 차량을 한 트랜잭션으로 저장한다. 차량번호 중복은 막지 않는다 (04 F-CUS-02). */
     @Transactional
     public CustomerCreateResponse register(long shopId, CustomerCreateRequest request) {

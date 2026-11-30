@@ -69,9 +69,9 @@ class DemoSeedTest {
 
         // 7.1 (V2): 시연 정비소의 사업자등록번호·주소는 시연용 가짜 값 (숫자 10자리, 실제 번호·주소 아님)
         assertThat(jdbc.queryForList("SELECT CONCAT_WS('|', name, brn, shop_address) FROM shop ORDER BY id", String.class))
-            .containsExactly("차곡카센터|000-00-00001|서울특별시 시연구 차곡로 1 (시연용)",
-                "바른카센터|000-00-00002|서울특별시 시연구 바른로 2 (시연용)");
-        assertThat(jdbc.queryForList("SELECT REPLACE(brn, '-', '') FROM shop", String.class)).allMatch(b -> b.matches("\\d{10}"));
+            .containsExactly("차곡카센터|0000000001|서울특별시 시연구 차곡로 1 (시연용)",
+                "바른카센터|0000000002|서울특별시 시연구 바른로 2 (시연용)");
+        assertThat(jdbc.queryForList("SELECT brn FROM shop", String.class)).allMatch(b -> b.matches("\\d{10}"));
 
         // 7.5: A 정비소 고객 10명·차량 11대, B는 1·1
         assertThat(count(jdbc, "SELECT COUNT(*) FROM customer WHERE shop_id = ?", shopA)).isEqualTo(10);

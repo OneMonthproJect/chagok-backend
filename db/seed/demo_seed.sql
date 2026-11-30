@@ -51,10 +51,10 @@ VALUES ('admin', @pw, '운영관리자', @created_shop);
 -- 시드 정비소는 created_by_admin_id 가 NULL (07 3.2)
 -- brn(사업자등록번호)·shop_address(주소)는 시연용 가짜 값이다. 실제 번호·주소를 쓰지 않는다 (V2, 07 3.2·7.1)
 INSERT INTO shop (name, phone, brn, shop_address, status, created_by_admin_id, created_at)
-VALUES ('차곡카센터', '02-0000-0001', '000-00-00001', '서울특별시 시연구 차곡로 1 (시연용)', 'ACTIVE', NULL, @created_shop);
+VALUES ('차곡카센터', '02-0000-0001', '0000000001', '서울특별시 시연구 차곡로 1 (시연용)', 'ACTIVE', NULL, @created_shop);
 SET @shop_a = LAST_INSERT_ID();
 INSERT INTO shop (name, phone, brn, shop_address, status, created_by_admin_id, created_at)
-VALUES ('바른카센터', '02-0000-0002', '000-00-00002', '서울특별시 시연구 바른로 2 (시연용)', 'ACTIVE', NULL, @created_shop);
+VALUES ('바른카센터', '02-0000-0002', '0000000002', '서울특별시 시연구 바른로 2 (시연용)', 'ACTIVE', NULL, @created_shop);
 SET @shop_b = LAST_INSERT_ID();
 
 INSERT INTO staff (shop_id, login_id, password_hash, name, role, password_change_required, created_at)

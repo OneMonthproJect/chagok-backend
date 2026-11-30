@@ -637,14 +637,14 @@ class V1InitMigrationTest {
 
         String sql = "INSERT INTO shop (name, phone, brn, shop_address, created_at) VALUES (?, ?, ?, ?, ?)";
         // 양성 대조: 값을 주면 그대로 저장된다
-        long shop = insert(sql, "V2 검증 C", "02-0000-0003", "123-45-67890", "서울시 어딘가 1", NOW);
+        long shop = insert(sql, "V2 검증 C", "02-0000-0003", "1234567890", "서울시 어딘가 1", NOW);
         assertThat(jdbc.queryForMap("SELECT brn, shop_address FROM shop WHERE id = ?", shop))
-            .containsEntry("brn", "123-45-67890")
+            .containsEntry("brn", "1234567890")
             .containsEntry("shop_address", "서울시 어딘가 1");
 
         // NULL은 막는다 (값이 실제로 있는지·형식은 서버 검증이 본다)
         assertRejected(COLUMN_CANNOT_BE_NULL, sql, "V2 검증 D", "02-0000-0004", null, "서울시 어딘가 2", NOW);
-        assertRejected(COLUMN_CANNOT_BE_NULL, sql, "V2 검증 E", "02-0000-0005", "123-45-67890", null, NOW);
+        assertRejected(COLUMN_CANNOT_BE_NULL, sql, "V2 검증 E", "02-0000-0005", "1234567890", null, NOW);
     }
 
     // ---------- V3 새 제약의 거부 사례 (chagok-backend#134) ----------

@@ -47,7 +47,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 단일 FK 17개, {@code terms_agreement} UNIQUE)·V1-12({@code staff.active}, {@code contact_log}·{@code terms_agreement} 칼럼)·
  * V1-13(타임스탬프 칼럼 17개).
  * V4(D-56, #153)에서 옮긴 것: V1-12({@code customer.status}·{@code anonymized_at}·{@code vehicle.active}가 칼럼 목록에 들어옴,
- * 이전의 "없어야 할 칼럼" 확인은 없앰). 새 칼럼의 기본값·CHECK는 V4 테스트가 따로 본다.
+ * 이전의 "없어야 할 칼럼" 확인은 없앰). V1-12는 CHECK 이름 2개({@code ck_customer_status}·{@code ck_customer_status_anonymized_at})도 본다.
+ * 새 칼럼의 기본값·CHECK 거부·묶음 CHECK(07 3.4)는 V4 테스트가 따로 본다.
  * 명세가 바뀐 만큼만 옮기는 것이고 검증을 약하게 하는 것이 아니다(CONVENTIONS 12장).
  */
 @Tag("db")
@@ -481,6 +482,10 @@ class V1InitMigrationTest {
         // 6) V3 CHECK: 연락 결과 6개 값
         assertThat(checkClause("ck_contact_log_result"))
             .contains("RESERVED", "ABSENT", "ALREADY_DONE", "CONTACTED", "WRONG_NUMBER", "REFUSED");
+
+        // 7) V4 CHECK (07 3.4): 고객 상태 3개 값, 익명화 상태와 익명화 시각을 묶는 CHECK
+        assertThat(checkClause("ck_customer_status")).contains("ACTIVE", "INACTIVE", "ANONYMIZED");
+        assertThat(checkClause("ck_customer_status_anonymized_at")).contains("ANONYMIZED", "anonymized_at");
     }
 
     @Test
@@ -722,13 +727,15 @@ class V1InitMigrationTest {
             .containsEntry("is_nullable", "YES")
             .containsEntry("data_type", "datetime");
 
-        // 양성 대조: 3개 값이 모두 저장된다
-        for (String status : List.of("INACTIVE", "ANONYMIZED", "ACTIVE")) {
+        // 양성 대조: 3개 값이 모두 저장된다. ANONYMIZED는 anonymized_at과 함께 바뀐다(묶음 CHECK)
+        for (String status : List.of("INACTIVE", "ACTIVE")) {
             jdbc.update("UPDATE customer SET status = ? WHERE id = ?", status, customerA);
             assertThat(jdbc.queryForObject("SELECT status FROM customer WHERE id = ?", String.class, customerA))
                 .isEqualTo(status);
         }
-        jdbc.update("UPDATE customer SET anonymized_at = ? WHERE id = ?", NOW, customerA);
+        jdbc.update("UPDATE customer SET status = 'ANONYMIZED', anonymized_at = ? WHERE id = ?", NOW, customerA);
+        assertThat(jdbc.queryForObject("SELECT status FROM customer WHERE id = ?", String.class, customerA))
+            .isEqualTo("ANONYMIZED");
         assertThat(jdbc.queryForObject("SELECT anonymized_at IS NOT NULL FROM customer WHERE id = ?",
             Boolean.class, customerA)).isTrue();
 
@@ -738,6 +745,30 @@ class V1InitMigrationTest {
             "INSERT INTO customer (shop_id, name, phone, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
             shopA, "검증 고객", "010-0000-0002", "BAD", NOW, NOW);
         assertRejected(COLUMN_CANNOT_BE_NULL, "UPDATE customer SET status = NULL WHERE id = ?", customerA);
+    }
+
+    @Test
+    @DisplayName("V4 ck_customer_status_anonymized_at: ANONYMIZED이면 anonymized_at 필수, 아니면 NULL이어야 함 → 3819")
+    void v4_anonymizedStatusAndTimestampMoveTogether() {
+        String customerSql =
+            "INSERT INTO customer (shop_id, name, phone, status, anonymized_at, created_at, updated_at)"
+                + " VALUES (?, ?, ?, ?, ?, ?, ?)";
+        // 양성 대조: 짝이 맞는 3가지는 저장된다
+        insert(customerSql, shopA, "검증 고객", "010-0000-0003", "ACTIVE", null, NOW, NOW);
+        insert(customerSql, shopA, "검증 고객", "010-0000-0004", "INACTIVE", null, NOW, NOW);
+        insert(customerSql, shopA, "(삭제된 고객)", "", "ANONYMIZED", NOW, NOW, NOW);
+
+        // 짝이 어긋나면 막힌다 (한쪽만 바꾸는 UPDATE 포함)
+        assertRejectedBy(CHECK_VIOLATION, "ck_customer_status_anonymized_at", customerSql,
+            shopA, "검증 고객", "010-0000-0005", "ANONYMIZED", null, NOW, NOW);
+        assertRejectedBy(CHECK_VIOLATION, "ck_customer_status_anonymized_at", customerSql,
+            shopA, "검증 고객", "010-0000-0006", "ACTIVE", NOW, NOW, NOW);
+        assertRejectedBy(CHECK_VIOLATION, "ck_customer_status_anonymized_at", customerSql,
+            shopA, "검증 고객", "010-0000-0007", "INACTIVE", NOW, NOW, NOW);
+        assertRejectedBy(CHECK_VIOLATION, "ck_customer_status_anonymized_at",
+            "UPDATE customer SET status = 'ANONYMIZED' WHERE id = ?", customerA);
+        assertRejectedBy(CHECK_VIOLATION, "ck_customer_status_anonymized_at",
+            "UPDATE customer SET anonymized_at = ? WHERE id = ?", NOW, customerA);
     }
 
     @Test

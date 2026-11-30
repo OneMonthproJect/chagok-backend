@@ -60,6 +60,7 @@ class VehicleSeedHttpDbTest {
         jdbc = new JdbcTemplate(dataSource);
         Connection connection = DataSourceUtils.getConnection(dataSource);
         ScriptUtils.executeSqlScript(connection, new EncodedResource(SEED, StandardCharsets.UTF_8));
+        com.wanted.chagok.global.auth.TestTermsAgreement.agreeAllOwners(jdbc);
 
         shopA = jdbc.queryForObject("SELECT id FROM shop WHERE name = '차곡카센터'", Long.class);
         shopB = jdbc.queryForObject("SELECT id FROM shop WHERE name = '바른카센터'", Long.class);

@@ -14,6 +14,7 @@ import com.wanted.chagok.domain.cycle.api.ItemStatus;
 import com.wanted.chagok.global.auth.TestJwts;
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.config.JacksonConfig;
+import com.wanted.chagok.global.auth.TestAccountStatusConfig;
 import com.wanted.chagok.global.config.SecurityConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
@@ -36,7 +37,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /** API 10 (08 10): 실제 보안 규칙·검증·전역 처리기를 거친 요청/응답 모양. Service는 목(DB 없음). */
 @WebMvcTest(ItemStatusController.class)
-@Import({SecurityConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, TestAccountStatusConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class})
 @TestPropertySource(properties = "chagok.jwt.secret=" + ItemStatusControllerTest.SECRET)
 class ItemStatusControllerTest {
 

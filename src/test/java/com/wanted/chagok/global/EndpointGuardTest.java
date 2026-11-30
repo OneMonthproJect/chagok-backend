@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.wanted.chagok.global.auth.TestJwts;
 import java.time.Instant;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -17,7 +18,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.annotation.Transactional;
+import com.wanted.chagok.global.auth.TestAccountFixture;
 
 /**
  * 실제 보안 필터 체인·actuator로 URL 권한을 확인한다 (12 9장 ①~⑤, TEST E1~E5, 08 X9·X10, 06 5장).
@@ -28,6 +32,7 @@ import org.springframework.test.web.servlet.ResultActions;
 @Tag("db")
 @SpringBootTest
 @AutoConfigureMockMvc
+@Transactional
 class EndpointGuardTest {
 
     @Autowired
@@ -38,12 +43,23 @@ class EndpointGuardTest {
 
     private final Instant later = Instant.now().plusSeconds(3_600);
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    private TestAccountFixture fixture;
+
+    /** 08 0.6 1번: 토큰의 계정 행이 있어야 하므로 정비소·사장·정비사를 넣는다(트랜잭션 롤백). */
+    @BeforeEach
+    void insertAccounts() {
+        fixture = TestAccountFixture.create(jdbc);
+    }
+
     private String ownerToken() {
-        return "Bearer " + TestJwts.sign(secret, TestJwts.staff(1, 1, "OWNER", later));
+        return "Bearer " + TestJwts.sign(secret, TestJwts.staff(fixture.ownerId(), fixture.shopId(), "OWNER", later));
     }
 
     private String mechanicToken() {
-        return "Bearer " + TestJwts.sign(secret, TestJwts.staff(2, 1, "MECHANIC", later));
+        return "Bearer " + TestJwts.sign(secret, TestJwts.staff(fixture.mechanicId(), fixture.shopId(), "MECHANIC", later));
     }
 
     private String adminToken() {

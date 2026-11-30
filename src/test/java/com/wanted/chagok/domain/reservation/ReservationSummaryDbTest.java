@@ -72,6 +72,7 @@ class ReservationSummaryDbTest {
         long customerB = insertCustomer(shopB, "박지영", "010-0000-0009");
         vehicleA = insertVehicle(shopA, customerA, "12가0001");
         vehicleB = insertVehicle(shopB, customerB, "99나0009");
+        com.wanted.chagok.global.auth.TestTermsAgreement.agreeAllOwners(jdbc);
     }
 
     private String token(long staffId, long shopId, String role) {

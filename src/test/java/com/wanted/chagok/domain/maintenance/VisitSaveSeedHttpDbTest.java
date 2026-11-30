@@ -67,6 +67,7 @@ class VisitSaveSeedHttpDbTest {
         jdbc = new JdbcTemplate(dataSource);
         Connection connection = DataSourceUtils.getConnection(dataSource);
         ScriptUtils.executeSqlScript(connection, new EncodedResource(SEED, StandardCharsets.UTF_8));
+        com.wanted.chagok.global.auth.TestTermsAgreement.agreeAllOwners(jdbc);
 
         LocalDate seedToday = LocalDate.parse(jdbc.queryForObject("SELECT DATE_FORMAT(@today, '%Y-%m-%d')", String.class));
         today = LocalDate.now(ClockConfig.SEOUL);

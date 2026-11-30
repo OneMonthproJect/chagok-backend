@@ -89,6 +89,7 @@ class CustomerStatsHttpDbTest {
         long otherReturning = vehicle(shopB, customer(shopB, at(2025, 1, 2, 9)));
         visit(shopB, staffB, itemB, otherReturning, LocalDate.of(2025, 10, 1), "REPLACE", "SHOP");
         visit(shopB, staffB, itemB, otherReturning, LocalDate.of(2025, 11, 1), "REPLACE", "SHOP");
+        com.wanted.chagok.global.auth.TestTermsAgreement.agreeAllOwners(jdbc);
     }
 
     @Test

@@ -19,6 +19,7 @@ import com.wanted.chagok.global.auth.LoginStaff;
 import com.wanted.chagok.global.auth.StaffRole;
 import com.wanted.chagok.global.auth.TestJwts;
 import com.wanted.chagok.global.config.ClockConfig;
+import com.wanted.chagok.global.auth.TestAccountStatusConfig;
 import com.wanted.chagok.global.config.SecurityConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
@@ -41,7 +42,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * {@code EndpointGuardTest}(dbTest)다.
  */
 @WebMvcTest(AuthController.class)
-@Import({SecurityConfig.class, ClockConfig.class})
+@Import({SecurityConfig.class, TestAccountStatusConfig.class, ClockConfig.class})
 class LoginSecurityRulesTest {
 
     private static final String SECRET = TestJwts.randomSecret();
@@ -129,7 +130,7 @@ class LoginSecurityRulesTest {
     @DisplayName("03 /api/me: 토큰 없이 401(X10), 서비스 관리자 토큰은 403(X9), 사장 토큰이면 토큰의 계정으로 서비스를 부른다")
     void meRequiresShopAccountToken() throws Exception {
         when(authService.me(new LoginStaff(1, 1, StaffRole.OWNER)))
-            .thenReturn(new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터"));
+            .thenReturn(new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터", false, false, null));
 
         expectError(mvc.perform(get("/api/me")), 401, "AUTH_REQUIRED");
         expectError(mvc.perform(get("/api/me").header("Authorization", adminToken())), 403, "FORBIDDEN");

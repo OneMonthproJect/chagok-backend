@@ -13,6 +13,7 @@ import com.wanted.chagok.domain.item.service.ItemService;
 import com.wanted.chagok.global.auth.TestJwts;
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.config.JacksonConfig;
+import com.wanted.chagok.global.auth.TestAccountStatusConfig;
 import com.wanted.chagok.global.config.SecurityConfig;
 import com.wanted.chagok.global.error.GlobalExceptionHandler;
 import java.time.Instant;
@@ -31,7 +32,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * 정렬·정비소 격리 쿼리(X7)는 {@link ItemServiceDbTest}.
  */
 @WebMvcTest(ItemController.class)
-@Import({SecurityConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, TestAccountStatusConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class})
 @TestPropertySource(properties = "chagok.jwt.secret=" + ItemControllerTest.SECRET)
 class ItemControllerTest {
 

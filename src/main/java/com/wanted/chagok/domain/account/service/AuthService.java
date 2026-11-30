@@ -10,6 +10,7 @@ import com.wanted.chagok.domain.account.entity.Staff;
 import com.wanted.chagok.domain.account.repository.PlatformAdminRepository;
 import com.wanted.chagok.domain.account.repository.StaffRepository;
 import com.wanted.chagok.domain.shop.api.ShopReader;
+import com.wanted.chagok.domain.shop.api.ShopRef;
 import com.wanted.chagok.global.auth.JwtIssuer;
 import com.wanted.chagok.global.auth.JwtIssuer.IssuedToken;
 import com.wanted.chagok.global.auth.LoginStaff;
@@ -39,16 +40,21 @@ public class AuthService {
     private final ShopReader shopReader;
     private final PasswordEncoder passwordEncoder;
     private final JwtIssuer jwtIssuer;
+    private final AccountStatusService accountStatusService;
+    private final TermsPolicy termsPolicy;
     /** 없는 아이디일 때도 같은 비용의 비교를 하려고 쓰는 가짜 해시. 어떤 계정과도 맞지 않는다. */
     private final String dummyHash;
 
     public AuthService(StaffRepository staffRepository, PlatformAdminRepository platformAdminRepository,
-        ShopReader shopReader, PasswordEncoder passwordEncoder, JwtIssuer jwtIssuer) {
+        ShopReader shopReader, PasswordEncoder passwordEncoder, JwtIssuer jwtIssuer,
+        AccountStatusService accountStatusService, TermsPolicy termsPolicy) {
         this.staffRepository = staffRepository;
         this.platformAdminRepository = platformAdminRepository;
         this.shopReader = shopReader;
         this.passwordEncoder = passwordEncoder;
         this.jwtIssuer = jwtIssuer;
+        this.accountStatusService = accountStatusService;
+        this.termsPolicy = termsPolicy;
         this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
@@ -58,8 +64,13 @@ public class AuthService {
         if (!passwordMatches(request.password(), staff == null ? null : staff.getPasswordHash())) {
             throw new BusinessException(ErrorCode.LOGIN_FAILED);
         }
+        ShopRef shop = shopOf(staff);
+        // 정지된 정비소의 새 로그인은 막는다(비밀번호가 맞은 뒤에만 알려 준다 — 계정 존재 여부를 응답으로 구분하지 못하게). 이미 받은 토큰은 P2 (08 0.6, POL-15)
+        if (shop.suspended()) {
+            throw new BusinessException(ErrorCode.SHOP_SUSPENDED);
+        }
         IssuedToken token = jwtIssuer.issueForStaff(staff.getId(), staff.getShopId(), staff.getRole());
-        return new LoginResponse(token.accessToken(), LoginResponse.BEARER, token.expiresInSeconds(), toMe(staff));
+        return new LoginResponse(token.accessToken(), LoginResponse.BEARER, token.expiresInSeconds(), toMe(staff, shop));
     }
 
     /** API 02. 토큰에 shopId가 없다 (07 I-5). */
@@ -81,15 +92,19 @@ public class AuthService {
     public MeResponse me(LoginStaff login) {
         Staff staff = staffRepository.findByIdAndShopId(login.staffId(), login.shopId())
             .orElseThrow(() -> new BusinessException(ErrorCode.AUTH_REQUIRED));
-        return toMe(staff);
+        return toMe(staff, shopOf(staff));
     }
 
-    private MeResponse toMe(Staff staff) {
-        // staff.shop_id는 shop을 가리키는 FK라 정비소가 없을 수 없다. 없다면 데이터 이상이므로 서버 오류다.
-        String shopName = shopReader.findById(staff.getShopId())
-            .orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_ERROR))
-            .name();
-        return new MeResponse(staff.getId(), staff.getName(), staff.getRole(), staff.getShopId(), shopName);
+    /** staff.shop_id는 shop을 가리키는 FK라 정비소가 없을 수 없다. 없다면 데이터 이상이므로 서버 오류다. */
+    private ShopRef shopOf(Staff staff) {
+        return shopReader.findById(staff.getShopId()).orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_ERROR));
+    }
+
+    /** 01·03이 같은 모양이다. P1 계정 상태 필드는 판정을 {@link AccountStatusService} 한 곳에서 가져온다 (08 03, 0.6). */
+    private MeResponse toMe(Staff staff, ShopRef shop) {
+        boolean termsRequired = accountStatusService.termsAgreementRequired(staff);
+        return new MeResponse(staff.getId(), staff.getName(), staff.getRole(), staff.getShopId(), shop.name(),
+            staff.isPasswordChangeRequired(), termsRequired, termsRequired ? termsPolicy.currentVersion() : null);
     }
 
     private boolean passwordMatches(String rawPassword, String storedHash) {

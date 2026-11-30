@@ -145,7 +145,7 @@ class AccountServiceTest {
     @Test
     void 사장_비밀번호를_재발급하면_해시가_바뀌고_임시_상태가_된다() {
         Staff owner = staff(5, 2, StaffRole.OWNER, "OldPass#1", false);
-        when(shopReader.findById(2L)).thenReturn(Optional.of(new ShopRef(2L, "B카센터", false)));
+        when(shopReader.findById(2L)).thenReturn(Optional.of(new ShopRef(2L, "B카센터", "02-000-0000", false)));
         when(staffRepository.findFirstByShopIdAndRoleOrderByIdAsc(2L, StaffRole.OWNER)).thenReturn(Optional.of(owner));
 
         service.resetOwnerPassword(2L, new OwnerPasswordResetRequest("Temp#5678"));
@@ -163,7 +163,7 @@ class AccountServiceTest {
 
     @Test
     void 사장_계정이_없는_정비소는_404() {
-        when(shopReader.findById(2L)).thenReturn(Optional.of(new ShopRef(2L, "B카센터", false)));
+        when(shopReader.findById(2L)).thenReturn(Optional.of(new ShopRef(2L, "B카센터", "02-000-0000", false)));
         when(staffRepository.findFirstByShopIdAndRoleOrderByIdAsc(2L, StaffRole.OWNER)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.resetOwnerPassword(2L, new OwnerPasswordResetRequest("Temp#5678")))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));

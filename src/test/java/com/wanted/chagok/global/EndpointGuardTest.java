@@ -115,6 +115,9 @@ class EndpointGuardTest {
         expectError(mvc.perform(get("/api/customers").header("Authorization", adminToken())), 403, "FORBIDDEN");
         expectError(mvc.perform(get("/api/home").header("Authorization", adminToken())), 403, "FORBIDDEN");
         expectError(mvc.perform(get("/api/targets").header("Authorization", adminToken())), 403, "FORBIDDEN");
+        // P1 연락·문자 초안(28·29): 새 경로도 /api/** 규칙으로 서비스 관리자 토큰을 막는다 (chagok-backend#138)
+        expectError(mvc.perform(get("/api/targets/1/message-draft").header("Authorization", adminToken())), 403, "FORBIDDEN");
+        expectError(postJson("/api/contacts", "{\"customerId\":1,\"result\":\"ABSENT\"}", adminToken()), 403, "FORBIDDEN");
     }
 
     @Test

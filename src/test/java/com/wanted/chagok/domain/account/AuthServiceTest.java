@@ -72,7 +72,7 @@ class AuthServiceTest {
     void setUp() {
         service = new AuthService(staffRepository, adminRepository, shopReader, encoder, new JwtIssuer(secret, clock),
             accountStatusService, new TermsPolicy(TERMS_VERSION));
-        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", false)));
+        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", "02-000-0000", false)));
     }
 
     private Staff staff(long id, long shopId, String loginId, String rawPassword, String name, StaffRole role) {
@@ -126,7 +126,7 @@ class AuthServiceTest {
     @DisplayName("01 정지된 정비소: 비밀번호가 맞아도 403 SHOP_SUSPENDED, 비밀번호가 틀리면 LOGIN_FAILED (정지 여부를 알려 주지 않는다)")
     void suspendedShopBlocksLoginOnlyAfterPasswordCheck() {
         givenOwner();
-        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", true)));
+        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", "02-000-0000", true)));
 
         assertThatThrownBy(() -> service.login(new LoginRequest("owner_a", "1234")))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.SHOP_SUSPENDED));

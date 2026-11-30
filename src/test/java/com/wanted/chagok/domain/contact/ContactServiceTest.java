@@ -1,0 +1,169 @@
+package com.wanted.chagok.domain.contact;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.wanted.chagok.domain.contact.dto.ContactCreateRequest;
+import com.wanted.chagok.domain.contact.dto.ContactCreateResponse;
+import com.wanted.chagok.domain.contact.entity.ContactLog;
+import com.wanted.chagok.domain.contact.entity.ContactResult;
+import com.wanted.chagok.domain.contact.repository.ContactLogRepository;
+import com.wanted.chagok.domain.contact.service.ContactService;
+import com.wanted.chagok.domain.customer.api.CustomerReader;
+import com.wanted.chagok.global.config.ClockConfig;
+import com.wanted.chagok.global.error.BusinessException;
+import com.wanted.chagok.global.error.ErrorCode;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
+
+/**
+ * API 29 연락 결과 기록과 "연락함(날짜)" 꼬리표 값 조회 (04 F-CON-02, 07 4.3, D-59). Repository·customer는 가짜(DB 없음).
+ * 실제 표 저장·30일 경계·정비소 격리는 {@code ContactDbTest}가 본다.
+ */
+class ContactServiceTest {
+
+    private static final long SHOP = 3L;
+    private static final long STAFF = 7L;
+    private static final long CUSTOMER = 40L;
+
+    // 2026-11-24 15:00 (Asia/Seoul)
+    private final Clock clock = Clock.fixed(Instant.parse("2026-11-24T06:00:00Z"), ClockConfig.SEOUL);
+
+    private final ContactLogRepository repository = mock(ContactLogRepository.class);
+    private final CustomerReader customerReader = mock(CustomerReader.class);
+    private final ContactService service = new ContactService(repository, customerReader, clock);
+
+    private void saveAssignsId() {
+        when(repository.save(any(ContactLog.class))).thenAnswer(inv -> {
+            ContactLog log = inv.getArgument(0);
+            ReflectionTestUtils.setField(log, "id", 15L);
+            return log;
+        });
+    }
+
+    @Test
+    @DisplayName("기록: 소유 확인 → 저장. 정비소·기록한 계정은 토큰의 값, contacted_at은 Clock, 응답은 {contactId}")
+    void record() {
+        saveAssignsId();
+
+        ContactCreateResponse response = service.record(SHOP, STAFF, new ContactCreateRequest(CUSTOMER, ContactResult.CONTACTED, "다음 주 방문 예정"));
+
+        assertThat(response.contactId()).isEqualTo(15L);
+        verify(customerReader).getOwnedCustomer(SHOP, CUSTOMER);
+        ArgumentCaptor<ContactLog> saved = ArgumentCaptor.forClass(ContactLog.class);
+        verify(repository).save(saved.capture());
+        ContactLog log = saved.getValue();
+        assertThat(log.getShopId()).isEqualTo(SHOP);
+        assertThat(log.getCustomerId()).isEqualTo(CUSTOMER);
+        assertThat(log.getStaffId()).isEqualTo(STAFF);
+        assertThat(log.getResult()).isEqualTo(ContactResult.CONTACTED);
+        assertThat(log.getMemo()).isEqualTo("다음 주 방문 예정");
+        assertThat(log.getContactedAt()).isEqualTo(LocalDateTime.of(2026, 11, 24, 15, 0));
+    }
+
+    @Test
+    @DisplayName("결과 6개 값을 모두 기록할 수 있고 연락 거부도 기록만 한다 (자동 동의 해제 없음 — customer 쓰기 호출 없음)")
+    void allSixResults() {
+        saveAssignsId();
+
+        for (ContactResult result : ContactResult.values()) {
+            service.record(SHOP, STAFF, new ContactCreateRequest(CUSTOMER, result, null));
+        }
+
+        ArgumentCaptor<ContactLog> saved = ArgumentCaptor.forClass(ContactLog.class);
+        verify(repository, org.mockito.Mockito.times(6)).save(saved.capture());
+        assertThat(saved.getAllValues()).extracting(ContactLog::getResult)
+            .containsExactly(ContactResult.RESERVED, ContactResult.ABSENT, ContactResult.ALREADY_DONE,
+                ContactResult.CONTACTED, ContactResult.WRONG_NUMBER, ContactResult.REFUSED);
+        verify(customerReader, org.mockito.Mockito.times(6)).getOwnedCustomer(SHOP, CUSTOMER);
+        org.mockito.Mockito.verifyNoMoreInteractions(customerReader); // 동의 해제(22)는 화면이 따로 부른다
+    }
+
+    @Test
+    @DisplayName("N5 메모: 없음·null·빈 문자열·공백만이면 null, 그 밖에는 앞뒤 공백을 뺀 값, 200자는 그대로")
+    void memoNormalization() {
+        saveAssignsId();
+        String max = "가".repeat(200);
+
+        for (String memo : new String[] {null, "", "   ", "  저녁 연락  ", max}) {
+            service.record(SHOP, STAFF, new ContactCreateRequest(CUSTOMER, ContactResult.ABSENT, memo));
+        }
+
+        ArgumentCaptor<ContactLog> saved = ArgumentCaptor.forClass(ContactLog.class);
+        verify(repository, org.mockito.Mockito.times(5)).save(saved.capture());
+        assertThat(saved.getAllValues()).extracting(ContactLog::getMemo).containsExactly(null, null, null, "저녁 연락", max);
+    }
+
+    @Test
+    @DisplayName("메모가 없거나 공백뿐이면 null로 저장한다")
+    void blankMemoIsNull() {
+        saveAssignsId();
+
+        service.record(SHOP, STAFF, new ContactCreateRequest(CUSTOMER, ContactResult.ABSENT, "   "));
+        service.record(SHOP, STAFF, new ContactCreateRequest(CUSTOMER, ContactResult.ABSENT, null));
+
+        ArgumentCaptor<ContactLog> saved = ArgumentCaptor.forClass(ContactLog.class);
+        verify(repository, org.mockito.Mockito.times(2)).save(saved.capture());
+        assertThat(saved.getAllValues()).extracting(ContactLog::getMemo).containsOnlyNulls();
+    }
+
+    @Test
+    @DisplayName("X 격리: 다른 정비소·없는 고객이면 customer의 404가 그대로 나가고 저장하지 않는다")
+    void otherShopsCustomer() {
+        when(customerReader.getOwnedCustomer(SHOP, CUSTOMER)).thenThrow(new BusinessException(ErrorCode.NOT_FOUND));
+
+        assertThatThrownBy(() -> service.record(SHOP, STAFF, new ContactCreateRequest(CUSTOMER, ContactResult.CONTACTED, null)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("꼬리표 값: 기록일 D부터 D+29일까지(오늘 - 29일의 0시 이후) 기록을 고객 id 묶음으로 한 번에 읽고, 가장 늦은 기록의 날짜(날짜만)를 준다")
+    void recentContactDates() {
+        LocalDateTime since = LocalDate.of(2026, 10, 26).atStartOfDay(); // 기록일 D부터 D+29일까지 값 — 오늘 2026-11-24는 D+29인 10-26부터 포함
+        ContactLogRepository.LatestContact row = latest(CUSTOMER, LocalDateTime.of(2026, 11, 20, 9, 30));
+        when(repository.findLatestContactedAtSince(SHOP, List.of(CUSTOMER, 41L), since)).thenReturn(List.of(row));
+
+        Map<Long, LocalDate> dates = service.findRecentContactDates(SHOP, List.of(CUSTOMER, 41L));
+
+        assertThat(dates).containsExactly(Map.entry(CUSTOMER, LocalDate.of(2026, 11, 20)));
+        verify(repository).findLatestContactedAtSince(SHOP, List.of(CUSTOMER, 41L), since);
+    }
+
+    @Test
+    @DisplayName("고객이 없으면 빈 Map이고 조회하지 않는다")
+    void noCustomers() {
+        assertThat(service.findRecentContactDates(SHOP, List.of())).isEmpty();
+
+        verifyNoInteractions(repository);
+    }
+
+    private static ContactLogRepository.LatestContact latest(long customerId, LocalDateTime contactedAt) {
+        return new ContactLogRepository.LatestContact() {
+            @Override
+            public Long getCustomerId() {
+                return customerId;
+            }
+
+            @Override
+            public LocalDateTime getContactedAt() {
+                return contactedAt;
+            }
+        };
+    }
+}

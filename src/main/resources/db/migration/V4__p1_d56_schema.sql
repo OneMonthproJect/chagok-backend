@@ -1,5 +1,5 @@
 -- =====================================================================
--- V4__d56_customer_vehicle_status.sql — D-56 칼럼 (chagok-backend#153)
+-- V4__p1_d56_schema.sql — D-56 칼럼 (chagok-backend#153)
 -- 원본: chagok-docs docs/07_data_ERD_DB설계서.md (3.4, 3.5, 6장, 6.1 이름 규칙)
 --
 -- 이 파일에 넣는 것

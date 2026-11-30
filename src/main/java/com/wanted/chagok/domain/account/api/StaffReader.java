@@ -28,4 +28,11 @@ public interface StaffReader {
      * 이 값을 그대로 쓴다(#89).
      */
     List<AssigneeRef> findAssignees(long shopId);
+
+    /**
+     * 그 정비소 직원 행을 잠근다(호출한 쪽 트랜잭션이 끝날 때까지). 예약 등록·변경(16·19)이 같은 담당·같은 시각 검사(R15) 전에
+     * 불러 같은 담당의 요청을 줄 세운다(D-88). 없거나 다른 정비소 직원이면 아무것도 하지 않는다 — 담당 검증은 이 호출 전에
+     * {@link #findAssignees}로 끝나 있어야 한다.
+     */
+    void lockForAssignment(long shopId, long staffId);
 }

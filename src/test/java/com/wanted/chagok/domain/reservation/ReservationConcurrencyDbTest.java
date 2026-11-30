@@ -76,6 +76,7 @@ class ReservationConcurrencyDbTest {
 
     private long shopId;
     private long staffId;
+    private long staff2;
     private long customerId;
     private long itemOld;
     private long itemX;
@@ -87,6 +88,8 @@ class ReservationConcurrencyDbTest {
         shopId = insertAndGetId("INSERT INTO shop (name, phone, created_at) VALUES (?, ?, ?)", "동시성테스트" + suffix, "02-000-0000", LocalDateTime.now());
         staffId = insertAndGetId("INSERT INTO staff (shop_id, login_id, password_hash, name, role, created_at) VALUES (?, ?, ?, ?, ?, ?)",
             shopId, "t_cc_" + suffix, "x", "직원", "OWNER", LocalDateTime.now());
+        staff2 = insertAndGetId("INSERT INTO staff (shop_id, login_id, password_hash, name, role, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            shopId, "t_cc2_" + suffix, "x", "정비사", "MECHANIC", LocalDateTime.now());
         customerId = insertAndGetId("INSERT INTO customer (shop_id, name, phone, consent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
             shopId, "동시성고객", "010-0000-0000", true, LocalDateTime.now(), LocalDateTime.now());
         itemOld = insertItem("OLD_ITEM", 1);
@@ -179,7 +182,105 @@ class ReservationConcurrencyDbTest {
         }
     }
 
+    @Test
+    @DisplayName("R30 (D-88) 유효 예약 없는 같은 차량에 16 두 건이 동시에: 하나만 200, 다른 하나는 409 RESERVATION_ACTIVE_EXISTS, 유효 예약 1건")
+    void concurrentCreateSameVehicleOnlyOne() throws Exception {
+        for (int round = 0; round < ROUNDS; round++) {
+            long vehicleId = newVehicle();
+            // 요청자·담당이 서로 달라 직원 행 잠금으로는 줄을 서지 않는다 — 차량 잠금만이 R3를 지킨다(시각도 달라 R15와 무관)
+            LocalDateTime atA = today.plusDays(20).atTime(9, 0).plusMinutes(60L * round);
+            LocalDateTime atB = atA.plusMinutes(30);
+
+            List<Outcome> results = race(
+                () -> sendAs(staffId, "OWNER", post("/api/reservations"), createBody(vehicleId, atA, staffId)),
+                () -> sendAs(staff2, "MECHANIC", post("/api/reservations"), createBody(vehicleId, atB, staff2)));
+
+            assertThat(results).extracting(Outcome::status).as("라운드 %d", round).containsExactlyInAnyOrder(200, 409);
+            assertThat(results.stream().filter(r -> r.status() == 409).findFirst().orElseThrow().code())
+                .isEqualTo("RESERVATION_ACTIVE_EXISTS");
+            assertThat(activeCount(vehicleId)).as("라운드 %d: 유효 예약은 1건", round).isEqualTo(1);
+        }
+    }
+
+    @Test
+    @DisplayName("R31 (D-88) 같은 담당·같은 시각의 16 두 건(다른 차량)이 동시에: 하나만 200, 다른 하나는 409 MECHANIC_SLOT_CONFLICT")
+    void concurrentCreateSameSlotOnlyOne() throws Exception {
+        for (int round = 0; round < ROUNDS; round++) {
+            long vehicleA = newVehicle();
+            long vehicleB = newVehicle();
+            LocalDateTime at = today.plusDays(21).atTime(9, 0).plusMinutes(60L * round);
+
+            List<Outcome> results = race(
+                () -> send(post("/api/reservations"), createBody(vehicleA, at, staffId)),
+                () -> send(post("/api/reservations"), createBody(vehicleB, at, staffId)));
+
+            assertThat(results).extracting(Outcome::status).as("라운드 %d", round).containsExactlyInAnyOrder(200, 409);
+            assertThat(results.stream().filter(r -> r.status() == 409).findFirst().orElseThrow().code())
+                .isEqualTo("MECHANIC_SLOT_CONFLICT");
+            Integer sameSlot = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM reservation WHERE shop_id = ? AND assignee_staff_id = ? AND reserved_at = ? AND status = 'RESERVED'",
+                Integer.class, shopId, staffId, at);
+            assertThat(sameSlot).as("라운드 %d: 같은 담당·시각 예약은 1건", round).isEqualTo(1);
+        }
+    }
+
+    @Test
+    @DisplayName("R32 (D-88) 지난 예약을 오늘 이후로 옮기는 19와 같은 차량의 16이 동시에: 둘 중 하나만 성공, 진 쪽은 409 RESERVATION_ACTIVE_EXISTS, 유효 예약 1건")
+    void concurrentUpdateAndCreateSameVehicleOnlyOne() throws Exception {
+        for (int round = 0; round < ROUNDS; round++) {
+            long vehicleId = newVehicle();
+            long pastId = reservations.saveAndFlush(
+                Reservation.register(shopId, vehicleId, today.minusDays(1).atTime(10, 0), false, null, staffId)).getId();
+            LocalDateTime moveTo = today.plusDays(22).atTime(9, 0).plusMinutes(60L * round);
+            LocalDateTime createAt = moveTo.plusMinutes(30);
+
+            List<Outcome> results = race(
+                () -> send(patch("/api/reservations/" + pastId), "{\"version\":0,\"reservedAt\":\"" + moveTo + "\"}"),
+                // 등록은 다른 직원이 자기를 담당으로 — 변경(사장, 담당 사장)과 직원 행이 겹치지 않아 차량 잠금만이 R3를 지킨다
+                () -> sendAs(staff2, "MECHANIC", post("/api/reservations"), createBody(vehicleId, createAt, staff2)));
+
+            assertThat(results).extracting(Outcome::status).as("라운드 %d", round).containsExactlyInAnyOrder(200, 409);
+            assertThat(results.stream().filter(r -> r.status() == 409).findFirst().orElseThrow().code())
+                .isEqualTo("RESERVATION_ACTIVE_EXISTS");
+            assertThat(activeCount(vehicleId)).as("라운드 %d: 유효 예약은 1건", round).isEqualTo(1);
+        }
+    }
+
+    @Test
+    @DisplayName("D-88 교착 없음: 사장이 정비사에게, 정비사가 사장에게 맡기는 등록(다른 차량)이 동시에 와도 둘 다 200 (등록자 FK 잠금까지 직원 행을 id 순으로 잠금)")
+    void crossAssignmentDoesNotDeadlock() throws Exception {
+        for (int round = 0; round < ROUNDS; round++) {
+            long vehicleA = newVehicle();
+            long vehicleB = newVehicle();
+            LocalDateTime atA = today.plusDays(23).atTime(9, 0).plusMinutes(60L * round);
+            LocalDateTime atB = atA.plusMinutes(30);
+
+            List<Outcome> results = race(
+                () -> sendAs(staffId, "OWNER", post("/api/reservations"), createBody(vehicleA, atA, staff2)),
+                () -> sendAs(staff2, "MECHANIC", post("/api/reservations"), createBody(vehicleB, atB, staffId)));
+
+            assertThat(results).extracting(Outcome::status).as("라운드 %d: 교착으로 500이 나면 안 된다", round)
+                .containsExactly(200, 200);
+        }
+    }
+
     // ------------------------------------------------------------------ helpers
+
+    private String createBody(long vehicleId, LocalDateTime at, long assigneeId) {
+        return "{\"vehicleId\":" + vehicleId + ",\"reservedAt\":\"" + at + "\",\"assigneeId\":" + assigneeId + "}";
+    }
+
+    private long newVehicle() {
+        return insertAndGetId("INSERT INTO vehicle (shop_id, customer_id, plate_number, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            shopId, customerId, "CC" + suffix + (++vehicleSeq), LocalDateTime.now(), LocalDateTime.now());
+    }
+
+    /** 그 차량의 유효 예약(예약 상태, 날짜 ≥ 오늘) 수 (04 R3 정의). */
+    private int activeCount(long vehicleId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM reservation WHERE vehicle_id = ? AND status = 'RESERVED' AND reserved_at >= ?",
+            Integer.class, vehicleId, today.atStartOfDay());
+    }
+
 
     private record Outcome(int status, String code) {
     }
@@ -211,7 +312,13 @@ class ReservationConcurrencyDbTest {
 
     private Outcome send(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request, String body)
             throws Exception {
-        String token = "Bearer " + TestJwts.sign(secret, TestJwts.staff(staffId, shopId, "OWNER", Instant.now().plusSeconds(3600)));
+        return sendAs(staffId, "OWNER", request, body);
+    }
+
+    private Outcome sendAs(long asStaffId, String role,
+                           org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request, String body)
+            throws Exception {
+        String token = "Bearer " + TestJwts.sign(secret, TestJwts.staff(asStaffId, shopId, role, Instant.now().plusSeconds(3600)));
         var response = mvc.perform(request.header("Authorization", token).contentType(MediaType.APPLICATION_JSON).content(body))
             .andReturn().getResponse();
         String json = response.getContentAsString(StandardCharsets.UTF_8);

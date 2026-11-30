@@ -156,7 +156,8 @@ class ReservationListCreateServiceTest {
         assertThat(items.getValue()).extracting(ReservationItem::getReservationId).containsOnly(10L);
         assertThat(items.getValue()).extracting(ReservationItem::getServiceItemId).containsExactly(1L, 4L);
         assertThat(items.getValue()).extracting(ReservationItem::getShopId).containsOnly(SHOP);
-        verify(customerReader).getOwnedVehicle(SHOP, VEHICLE);
+        verify(customerWriter).getOwnedVehicleForVisit(SHOP, VEHICLE); // 차량 행 잠금 읽기 (D-88)
+        verify(staffReader).lockForAssignment(SHOP, STAFF); // 담당 행 잠금 (D-88)
         verify(itemReader).requireActiveItems(SHOP, List.of(1L, 4L), "purpose.itemIds");
     }
 
@@ -182,7 +183,7 @@ class ReservationListCreateServiceTest {
         assertInvalidInput(() -> service().create(SHOP, STAFF,
             request(LocalDateTime.of(2026, 11, 27, 10, 15), List.of(), false, null)), "reservedAt");
 
-        verify(customerReader).getOwnedVehicle(SHOP, VEHICLE);
+        verify(customerWriter).getOwnedVehicleForVisit(SHOP, VEHICLE);
         verify(repository, never()).save(any());
     }
 
@@ -251,7 +252,7 @@ class ReservationListCreateServiceTest {
     @Test
     @DisplayName("X4 다른 정비소 차량 → customer 계약의 404 NOT_FOUND가 그대로 나가고, 항목 확인·저장은 하지 않는다")
     void otherShopsVehicle() {
-        when(customerReader.getOwnedVehicle(SHOP, VEHICLE)).thenThrow(new BusinessException(ErrorCode.NOT_FOUND));
+        when(customerWriter.getOwnedVehicleForVisit(SHOP, VEHICLE)).thenThrow(new BusinessException(ErrorCode.NOT_FOUND));
 
         assertCode(() -> service().create(SHOP, STAFF,
             request(LocalDateTime.of(2026, 11, 27, 10, 0), List.of(1L), false, null)), ErrorCode.NOT_FOUND);

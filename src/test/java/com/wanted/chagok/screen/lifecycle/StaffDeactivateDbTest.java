@@ -132,8 +132,8 @@ class StaffDeactivateDbTest {
             .andExpect(jsonPath("$.error.code").value("ACCOUNT_INACTIVE"));
         mvc.perform(get("/api/staff/assignees").header("Authorization", owner))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data.length()").value(2))
-            .andExpect(jsonPath("$.data[?(@.staffId==" + mechanicA + ")]").isEmpty());
+            .andExpect(jsonPath("$.data.items.length()").value(2))
+            .andExpect(jsonPath("$.data.items[?(@.staffId==" + mechanicA + ")]").isEmpty());
         mvc.perform(post("/api/staff/" + mechanicA + "/deactivate").header("Authorization", owner))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.active").value(false));

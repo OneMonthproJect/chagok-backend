@@ -58,13 +58,24 @@ class ApiResponseJsonTest {
     }
 
     @Test
-    @DisplayName("ErrorCode = 08 0.3 P0-핵심 11개 + P0-나머지 3개, HTTP 상태 1:1 (P1 코드는 아직 없다)")
+    @DisplayName("ErrorCode = 08 0.3 P0-핵심 11개 + P0-나머지 3개 + P1 7개(#142), HTTP 상태 1:1")
     void errorCodesMatchSpec() {
         assertThat(ErrorCode.values()).extracting(c -> c.name() + ":" + c.status().value()).containsExactly(
             "AUTH_REQUIRED:401", "LOGIN_FAILED:401", "FORBIDDEN:403", "NOT_FOUND:404", "INVALID_INPUT:400",
             "RESERVATION_PAST_DATE:400", "RESERVATION_ACTIVE_EXISTS:409", "INVALID_STATUS_TRANSITION:409",
             "CONFLICT:409", "CONCURRENT_MODIFICATION:409", "INTERNAL_ERROR:500",
-            "MECHANIC_SLOT_CONFLICT:409", "ASSIGNEE_CHANGE_CLOSED:409", "EDIT_PERIOD_EXPIRED:403");
+            "MECHANIC_SLOT_CONFLICT:409", "ASSIGNEE_CHANGE_CLOSED:409", "EDIT_PERIOD_EXPIRED:403",
+            "SHOP_SUSPENDED:403", "PASSWORD_CHANGE_REQUIRED:403", "TERMS_AGREEMENT_REQUIRED:403",
+            "HAS_ACTIVE_RESERVATION:409", "HAS_HISTORY:409", "RETENTION_NOT_REACHED:409", "ACCOUNT_INACTIVE:403");
+    }
+
+    @Test
+    @DisplayName("P1 코드의 문구: ACCOUNT_INACTIVE는 09 S-01 문구, 나머지는 08에 문구가 없어 정한 안 (#142)")
+    void p1CodesMessage() {
+        assertThat(ErrorCode.ACCOUNT_INACTIVE.message()).isEqualTo("사용할 수 없는 계정입니다. 사장에게 문의해 주세요.");
+        assertThat(List.of(ErrorCode.SHOP_SUSPENDED, ErrorCode.PASSWORD_CHANGE_REQUIRED, ErrorCode.TERMS_AGREEMENT_REQUIRED,
+                ErrorCode.HAS_ACTIVE_RESERVATION, ErrorCode.HAS_HISTORY, ErrorCode.RETENTION_NOT_REACHED))
+            .allSatisfy(code -> assertThat(code.message()).isNotBlank().endsWith("."));
     }
 
     @Test

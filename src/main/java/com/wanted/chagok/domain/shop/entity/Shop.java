@@ -4,18 +4,22 @@ import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.LocalDateTime;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 /**
- * shop 표 (07 3.2, V1). 읽기·정지·재개에 필요한 칼럼만 매핑한다. 개설(API 32)에서 나머지 칼럼을 더한다.
+ * shop 표 (07 3.2, V1·V2). 읽기·개설(API 32)·정지·재개에 필요한 칼럼을 매핑한다.
  * setter는 두지 않는다 (CONVENTIONS 5장). 상태 전이는 이 Entity가 한다.
  */
 @Entity
 @Table(name = "shop")
+@EntityListeners(AuditingEntityListener.class)
 public class Shop {
 
     @Id
@@ -32,11 +36,37 @@ public class Shop {
     @Column(name = "status", nullable = false, length = 20)
     private String status;
 
-    // 읽기만 한다(API 31). 값은 개설(API 32)이 넣는다
+    // 사업자등록번호: 하이픈을 뺀 숫자 10자리로 저장한다(08 8.1 32, D-73, V2). UNIQUE 없음
+    @Column(name = "brn", nullable = false, length = 20)
+    private String brn;
+
+    @Column(name = "shop_address", nullable = false, length = 200)
+    private String shopAddress;
+
+    // 이 정비소를 만든 서비스 관리자(07 3.2). V2 이전의 시드 정비소는 NULL
+    @Column(name = "created_by_admin_id", updatable = false)
+    private Long createdByAdminId;
+
+    @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
     protected Shop() {
+    }
+
+    /**
+     * 정비소 개설 (API 32): {@code ACTIVE}로 만든다. 형식 검증(이름·연락처·사업자등록번호·주소)은 호출하는 쪽이 먼저 했다는 전제이고,
+     * 사업자등록번호는 하이픈을 뺀 숫자만 저장한다. {@code created_at}은 감사 필드(Clock)가 채운다.
+     */
+    public static Shop open(String name, String phone, String brn, String shopAddress, long createdByAdminId) {
+        Shop shop = new Shop();
+        shop.name = name;
+        shop.phone = phone;
+        shop.status = "ACTIVE";
+        shop.brn = brn.replace("-", "");
+        shop.shopAddress = shopAddress;
+        shop.createdByAdminId = createdByAdminId;
+        return shop;
     }
 
     public Long getId() {

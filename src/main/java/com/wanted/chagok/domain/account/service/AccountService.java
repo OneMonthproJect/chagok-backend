@@ -11,6 +11,7 @@ import com.wanted.chagok.domain.account.entity.Staff;
 import com.wanted.chagok.domain.account.entity.TermsAgreement;
 import com.wanted.chagok.domain.account.repository.StaffRepository;
 import com.wanted.chagok.domain.account.repository.TermsAgreementRepository;
+import com.wanted.chagok.domain.account.api.OwnerAccountRegistrar;
 import com.wanted.chagok.domain.shop.api.ShopReader;
 import com.wanted.chagok.global.auth.LoginStaff;
 import com.wanted.chagok.global.auth.StaffRole;
@@ -31,7 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional
-public class AccountService {
+public class AccountService implements OwnerAccountRegistrar {
 
     private static final String LOGIN_ID_UNIQUE = "uk_staff_login_id";
 
@@ -106,13 +107,24 @@ public class AccountService {
      * 다른 제약 위반은 409로 바꾸지 않는다.
      */
     public StaffCreateResponse registerMechanic(LoginStaff owner, StaffCreateRequest request) {
-        if (staffRepository.existsByLoginId(request.loginId())) {
+        Staff saved = saveNewStaff(Staff.registerMechanic(
+            owner.shopId(), request.loginId(), passwordEncoder.encode(request.temporaryPassword()), request.name()));
+        return new StaffCreateResponse(saved.getId());
+    }
+
+    /** API 32 정비소 개설의 사장 계정 발급 ({@link OwnerAccountRegistrar}). 아이디 중복 처리는 정비사 발급(26)과 같은 곳을 쓴다. */
+    @Override
+    public long registerOwner(long shopId, String loginId, String name, String temporaryPassword) {
+        return saveNewStaff(Staff.registerOwner(shopId, loginId, passwordEncoder.encode(temporaryPassword), name)).getId();
+    }
+
+    /** 아이디 중복이면 409 {@code CONFLICT}(사전 확인 + 동시 요청이 유니크 제약에 걸린 경우), 그 밖의 제약 위반은 그대로 던진다. */
+    private Staff saveNewStaff(Staff staff) {
+        if (staffRepository.existsByLoginId(staff.getLoginId())) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
         try {
-            Staff saved = staffRepository.saveAndFlush(Staff.registerMechanic(
-                owner.shopId(), request.loginId(), passwordEncoder.encode(request.temporaryPassword()), request.name()));
-            return new StaffCreateResponse(saved.getId());
+            return staffRepository.saveAndFlush(staff);
         } catch (DataIntegrityViolationException e) {
             if (isLoginIdDuplicate(e)) {
                 throw new BusinessException(ErrorCode.CONFLICT);

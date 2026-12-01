@@ -78,6 +78,16 @@ public class Staff {
         return new Staff(shopId, loginId, passwordHash, name, StaffRole.MECHANIC);
     }
 
+    /**
+     * 사장 계정 발급 (API 32 정비소 개설): 역할은 {@code OWNER}이고 임시 비밀번호 상태({@code password_change_required = true})로 만든다.
+     * 활성이다. 아이디 형식·중복·비밀번호 규칙은 호출하는 쪽이 먼저 확인했다는 전제다.
+     *
+     * @param passwordHash 이미 인코딩한 BCrypt 해시(원문은 Entity에 오지 않는다)
+     */
+    public static Staff registerOwner(long shopId, String loginId, String passwordHash, String name) {
+        return new Staff(shopId, loginId, passwordHash, name, StaffRole.OWNER);
+    }
+
     public Long getId() {
         return id;
     }

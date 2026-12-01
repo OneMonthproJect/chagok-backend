@@ -142,7 +142,7 @@ class ReservationUpdateServiceTest {
     }
 
     @Test
-    @DisplayName("일시만 바꾸는 변경은 담당이 비활성이어도 막지 않는다(08 8.1 50 「막지 않는다」) — 담당 활성 확인을 하지 않고 저장한다")
+    @DisplayName("일시만 바꾸는 변경은 담당이 비활성이어도 200이다(08 8.1 50 「막지 않는다」) — 담당 행은 잠그되 활성 확인은 하지 않고 저장한다")
     void changeTimeWithInactiveAssignee() {
         Reservation r = existing();
         when(repository.findByVehiclesAndStatusFrom(anyLong(), anyCollection(), any(), any())).thenReturn(List.of(r));
@@ -150,6 +150,7 @@ class ReservationUpdateServiceTest {
         service().update(ReservationTestStaff.owner(SHOP), RES_ID,
             request(0, LocalDateTime.of(2026, 11, 28, 9, 0), null, null, null));
 
+        verify(staffReader).lockForAssignment(SHOP, r.getAssigneeStaffId());
         verify(staffReader, never()).requireActiveAssignee(anyLong(), anyLong());
         verify(repository).saveAndFlush(r);
     }

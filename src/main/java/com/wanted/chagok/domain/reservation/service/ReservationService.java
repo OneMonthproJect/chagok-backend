@@ -391,10 +391,16 @@ public class ReservationService implements ReservationReader {
         }
         // 담당 활성 확인은 assigneeId를 보내 재배정할 때만 한다(08 8.1 50 「막지 않는다」, chagok-docs#216 PM 답).
         // 일시·목적만 바꾸는 변경은 담당이 비활성이어도 막지 않는다 — 비활성 정비사가 담당인 지난 예약은 사장이 재배정으로 정리한다.
-        if (newAssignee != null) {
+        if (reservedAt != null || newAssignee != null) {
+            long target = newAssignee != null ? newAssignee : reservation.getAssigneeStaffId();
             // 재배정이면 이력 행(changed_by_staff_id FK)이 요청한 직원 행도 건드리므로 함께 잠근다
-            lockStaffRows(shopId, newAssignee, staff.staffId());
-            requireActiveAssigneeLocked(shopId, newAssignee);
+            if (newAssignee != null) {
+                lockStaffRows(shopId, target, staff.staffId());
+                requireActiveAssigneeLocked(shopId, target);
+            } else {
+                // 일시만 바꾸는 변경: 행은 같은 순서로 잠그되 활성 확인은 하지 않는다(담당이 비활성이어도 200)
+                lockStaffRows(shopId, target, target);
+            }
         }
         if (reservedAt != null) {
             // 근거: 08 19번 — 유효 예약이 둘이 되는 길은 일시를 바꿔 지난 예약을 오늘 이후로 옮기는 것뿐이다.

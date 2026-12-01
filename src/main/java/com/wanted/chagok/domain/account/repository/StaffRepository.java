@@ -25,6 +25,12 @@ public interface StaffRepository extends JpaRepository<Staff, Long> {
     /** 담당 후보·colorIndex용(API 36). 그 정비소 직원 전체를 id 순으로. 다른 정비소는 shopId 조건으로 빠진다 (07 I-3). */
     List<Staff> findByShopIdOrderByIdAsc(Long shopId);
 
+    /** API 26: 신규 아이디 중복 확인. 아이디는 정비소와 관계없이 전체에서 유일하다(uk_staff_login_id, 07 3.3). */
+    boolean existsByLoginId(String loginId);
+
+    /** API 25: 그 정비소의 활성 계정(사장·정비사)을 id 순으로. 다른 정비소는 shopId 조건으로 빠진다 (07 I-3). */
+    List<Staff> findByShopIdAndActiveTrueOrderByIdAsc(Long shopId);
+
     /** API 35: 그 정비소의 사장 계정(정비소마다 사장은 한 명). 정비소 데이터이므로 shopId 조건과 함께만 조회한다 (07 I-3). */
     Optional<Staff> findFirstByShopIdAndRoleOrderByIdAsc(Long shopId, StaffRole role);
 

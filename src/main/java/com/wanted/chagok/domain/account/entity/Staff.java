@@ -2,6 +2,7 @@ package com.wanted.chagok.domain.account.entity;
 
 import com.wanted.chagok.global.auth.StaffRole;
 import jakarta.persistence.Column;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -9,6 +10,9 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.LocalDateTime;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 /**
  * staff 표 — 사장·정비사 계정 (07 3.3, V1). 로그인 확인과 계정 상태 확인에 필요한 칼럼을 매핑한다. 계정 발급·비활성화(P1)에서
@@ -16,6 +20,7 @@ import jakarta.persistence.Table;
  */
 @Entity
 @Table(name = "staff")
+@EntityListeners(AuditingEntityListener.class)
 public class Staff {
 
     @Id
@@ -46,7 +51,31 @@ public class Staff {
     @Column(name = "active", nullable = false)
     private boolean active = true;
 
+    // 감사 필드: JPA로 계정을 만드는 API 26의 insert가 NOT NULL을 채우기 위한 것이다(읽는 곳 없음)
+    @CreatedDate
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
+
     protected Staff() {
+    }
+
+    private Staff(long shopId, String loginId, String passwordHash, String name, StaffRole role) {
+        this.shopId = shopId;
+        this.loginId = loginId;
+        this.passwordHash = passwordHash;
+        this.name = name;
+        this.role = role;
+        this.passwordChangeRequired = true;
+    }
+
+    /**
+     * 정비사 계정 발급 (API 26): 역할은 {@code MECHANIC} 고정이고 임시 비밀번호 상태({@code password_change_required = true})로 만든다.
+     * 활성({@code active = true})이다. 아이디 형식·중복·비밀번호 규칙은 호출하는 쪽이 먼저 확인했다는 전제다.
+     *
+     * @param passwordHash 이미 인코딩한 BCrypt 해시(원문은 Entity에 오지 않는다)
+     */
+    public static Staff registerMechanic(long shopId, String loginId, String passwordHash, String name) {
+        return new Staff(shopId, loginId, passwordHash, name, StaffRole.MECHANIC);
     }
 
     public Long getId() {

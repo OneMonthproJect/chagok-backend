@@ -10,6 +10,9 @@ import static org.mockito.Mockito.when;
 
 import com.wanted.chagok.domain.account.dto.OwnerPasswordResetRequest;
 import com.wanted.chagok.domain.account.dto.PasswordChangeRequest;
+import com.wanted.chagok.domain.account.dto.StaffCreateRequest;
+import com.wanted.chagok.domain.account.dto.StaffCreateResponse;
+import com.wanted.chagok.domain.account.dto.StaffPasswordResetRequest;
 import com.wanted.chagok.domain.account.dto.TermsAgreementRequest;
 import com.wanted.chagok.domain.account.dto.TermsAgreementResponse;
 import com.wanted.chagok.domain.account.entity.Staff;
@@ -167,5 +170,102 @@ class AccountServiceTest {
         when(staffRepository.findFirstByShopIdAndRoleOrderByIdAsc(2L, StaffRole.OWNER)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.resetOwnerPassword(2L, new OwnerPasswordResetRequest("Temp#5678")))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+    }
+
+    // ---- API 26 ----
+
+    @Test
+    void 정비사_발급은_정비소_역할_임시상태로_만들고_해시만_저장한다() {
+        when(staffRepository.existsByLoginId("mech_kim01")).thenReturn(false);
+        when(staffRepository.saveAndFlush(any(Staff.class))).thenAnswer(i -> {
+            Staff s = i.getArgument(0);
+            ReflectionTestUtils.setField(s, "id", 4L);
+            return s;
+        });
+
+        StaffCreateResponse response = service.registerMechanic(new LoginStaff(1, 7, StaffRole.OWNER),
+            new StaffCreateRequest("mech_kim01", "이정비", "Temp#1234"));
+
+        assertThat(response.staffId()).isEqualTo(4L);
+        org.mockito.ArgumentCaptor<Staff> saved = org.mockito.ArgumentCaptor.forClass(Staff.class);
+        verify(staffRepository).saveAndFlush(saved.capture());
+        Staff staff = saved.getValue();
+        assertThat(staff.getShopId()).isEqualTo(7L);
+        assertThat(staff.getRole()).isEqualTo(StaffRole.MECHANIC);
+        assertThat(staff.getLoginId()).isEqualTo("mech_kim01");
+        assertThat(staff.isPasswordChangeRequired()).isTrue();
+        assertThat(staff.isActive()).isTrue();
+        assertThat(encoder.matches("Temp#1234", staff.getPasswordHash())).isTrue();
+        assertThat(staff.getPasswordHash()).doesNotContain("Temp#1234");
+    }
+
+    @Test
+    void 아이디가_이미_있으면_다른_정비소여도_409_CONFLICT이고_만들지_않는다() {
+        when(staffRepository.existsByLoginId("mech_kim01")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.registerMechanic(new LoginStaff(1, 7, StaffRole.OWNER),
+            new StaffCreateRequest("mech_kim01", "이정비", "Temp#1234")))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.CONFLICT));
+        verify(staffRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void 동시에_같은_아이디가_오면_유니크_위반도_409로_바꾼다() {
+        when(staffRepository.existsByLoginId("mech_kim01")).thenReturn(false);
+        when(staffRepository.saveAndFlush(any(Staff.class)))
+            .thenThrow(new org.springframework.dao.DataIntegrityViolationException("uk_staff_login_id"));
+
+        assertThatThrownBy(() -> service.registerMechanic(new LoginStaff(1, 7, StaffRole.OWNER),
+            new StaffCreateRequest("mech_kim01", "이정비", "Temp#1234")))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.CONFLICT));
+    }
+
+    @Test
+    void 아이디_중복이_아닌_제약_위반은_409로_바꾸지_않는다() {
+        when(staffRepository.existsByLoginId("mech_kim01")).thenReturn(false);
+        when(staffRepository.saveAndFlush(any(Staff.class)))
+            .thenThrow(new org.springframework.dao.DataIntegrityViolationException("fk_staff_shop"));
+
+        assertThatThrownBy(() -> service.registerMechanic(new LoginStaff(1, 7, StaffRole.OWNER),
+            new StaffCreateRequest("mech_kim01", "이정비", "Temp#1234")))
+            .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    // ---- API 51 ----
+
+    @Test
+    void 정비사_재발급은_해시를_바꾸고_임시_상태로_하며_그_정비소_조건으로만_찾는다() {
+        Staff mechanic = staff(2, 7, StaffRole.MECHANIC, "OldPass#1", false);
+        when(staffRepository.findByIdAndShopId(2L, 7L)).thenReturn(Optional.of(mechanic));
+
+        service.resetMechanicPassword(new LoginStaff(1, 7, StaffRole.OWNER), 2L, new StaffPasswordResetRequest("Temp#5678"));
+
+        assertThat(mechanic.isPasswordChangeRequired()).isTrue();
+        assertThat(encoder.matches("Temp#5678", mechanic.getPasswordHash())).isTrue();
+        verify(staffRepository).findByIdAndShopId(2L, 7L);
+    }
+
+    @Test
+    void 없는_계정_남의_정비소_계정은_404_사장_계정과_비활성_계정은_400() {
+        Staff owner = staff(1, 7, StaffRole.OWNER, "OldPass#1", false);
+        Staff inactive = staff(3, 7, StaffRole.MECHANIC, "OldPass#1", false);
+        ReflectionTestUtils.setField(inactive, "active", false);
+        when(staffRepository.findByIdAndShopId(9L, 7L)).thenReturn(Optional.empty());
+        when(staffRepository.findByIdAndShopId(1L, 7L)).thenReturn(Optional.of(owner));
+        when(staffRepository.findByIdAndShopId(3L, 7L)).thenReturn(Optional.of(inactive));
+        LoginStaff login = new LoginStaff(1, 7, StaffRole.OWNER);
+        StaffPasswordResetRequest request = new StaffPasswordResetRequest("Temp#5678");
+
+        assertThatThrownBy(() -> service.resetMechanicPassword(login, 9L, request))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+        for (long id : new long[] {1L, 3L}) {
+            assertThatThrownBy(() -> service.resetMechanicPassword(login, id, request))
+                .isInstanceOfSatisfying(BusinessException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT);
+                    assertThat(e.fieldErrors()).extracting("field").containsExactly("staffId");
+                });
+        }
+        assertThat(owner.isPasswordChangeRequired()).isFalse();
+        assertThat(inactive.isPasswordChangeRequired()).isFalse();
     }
 }

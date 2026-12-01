@@ -3,6 +3,7 @@ package com.wanted.chagok.domain.account.service;
 import com.wanted.chagok.domain.account.api.AssigneeRef;
 import com.wanted.chagok.domain.account.api.StaffAccountManager;
 import com.wanted.chagok.domain.account.api.StaffReader;
+import com.wanted.chagok.domain.account.dto.StaffListItem;
 import com.wanted.chagok.domain.account.entity.Staff;
 import com.wanted.chagok.domain.account.repository.StaffRepository;
 import com.wanted.chagok.global.auth.StaffRole;
@@ -34,6 +35,13 @@ public class StaffService implements StaffReader, StaffAccountManager {
         }
         return staffRepository.findByShopIdAndIdIn(shopId, new HashSet<>(staffIds)).stream()
             .collect(Collectors.toMap(Staff::getId, Staff::getName, (a, b) -> a));
+    }
+
+    /**
+     * API 25 정비사 계정 목록 (08 25): 그 정비소의 활성 계정(사장·정비사)을 id 순으로. 비활성화한 계정은 목록에서 빠진다(08 8장 25). 정비소는 토큰의 값만 쓴다(07 I-3).
+     */
+    public List<StaffListItem> findStaff(long shopId) {
+        return staffRepository.findByShopIdAndActiveTrueOrderByIdAsc(shopId).stream().map(StaffListItem::from).toList();
     }
 
     /** 담당 색 팔레트 크기 (08 7.1: 8색 순환). */

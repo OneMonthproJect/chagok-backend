@@ -22,9 +22,18 @@ public interface VehicleRepository extends JpaRepository<Vehicle, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Vehicle> findForUpdateByIdAndShopId(Long id, long shopId);
 
-    /** 고객 비활성화·삭제 때 그 고객의 차량을 id 오름차순으로 잠가 읽는다(잠금 순서: 차량 → 고객). */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    List<Vehicle> findForUpdateByShopIdAndCustomerIdOrderByIdAsc(long shopId, long customerId);
+    /**
+     * 고객 비활성화·삭제 때 그 고객의 차량을 id 오름차순으로 잠가 읽는다(잠금 순서: 차량 → 고객).
+     * 인덱스를 {@code idx_vehicle_shop_id_customer_id}로 고정한다. MySQL이 {@code uk_vehicle_shop_id_id}를 고르면 그 인덱스 행을 먼저 잡고
+     * PRIMARY 행을 기다리는데, 예약 등록(16)은 PRIMARY 행을 먼저 잡고 예약 insert의 외래키 검사로 {@code uk_vehicle_shop_id_id}를 기다려
+     * 서로 막혀 데드락(500)이 났다. 이 쿼리는 uk를 잡지 않으므로 그 순환이 없다.
+     */
+    @Query(value = """
+        select * from vehicle force index (idx_vehicle_shop_id_customer_id)
+        where shop_id = :shopId and customer_id = :customerId
+        order by id for update
+        """, nativeQuery = true)
+    List<Vehicle> findForUpdateByShopIdAndCustomerIdOrderByIdAsc(@Param("shopId") long shopId, @Param("customerId") long customerId);
 
     List<Vehicle> findByShopIdAndCustomerIdInOrderByIdAsc(long shopId, Collection<Long> customerIds);
 

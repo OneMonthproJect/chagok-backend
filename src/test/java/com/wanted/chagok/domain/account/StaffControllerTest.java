@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.wanted.chagok.domain.account.api.AssigneeRef;
 import com.wanted.chagok.domain.account.controller.StaffController;
+import com.wanted.chagok.domain.account.service.AccountService;
 import com.wanted.chagok.domain.account.service.StaffService;
 import com.wanted.chagok.global.auth.LoginStaff;
 import com.wanted.chagok.global.auth.StaffRole;
@@ -28,7 +29,7 @@ class StaffControllerTest {
 
     private final StaffService staffService = mock(StaffService.class);
 
-    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new StaffController(staffService))
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new StaffController(staffService, mock(AccountService.class)))
         .setControllerAdvice(new GlobalExceptionHandler())
         .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
         .build();

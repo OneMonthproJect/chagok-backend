@@ -101,4 +101,15 @@ class StaffDeactivationServiceTest {
         assertThat(target.isActive()).isFalse();
         assertThat(target.getName()).isEqualTo("직원2");
     }
+
+    @Test
+    @DisplayName("25: 그 정비소의 활성 계정만 id 순으로, 필요한 4개 값만 담는다")
+    void findStaffListsActiveAccounts() {
+        when(repository.findByShopIdAndActiveTrueOrderByIdAsc(1L)).thenReturn(List.of(
+            staff(1, StaffRole.OWNER, true), staff(3, StaffRole.MECHANIC, true)));
+
+        assertThat(service.findStaff(1L)).containsExactly(
+            new com.wanted.chagok.domain.account.dto.StaffListItem(1, null, "직원1", StaffRole.OWNER),
+            new com.wanted.chagok.domain.account.dto.StaffListItem(3, null, "직원3", StaffRole.MECHANIC));
+    }
 }

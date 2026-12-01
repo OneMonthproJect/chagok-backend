@@ -2,12 +2,15 @@ package com.wanted.chagok.domain.customer.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.EntityListeners;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import com.wanted.chagok.domain.customer.api.CustomerStatus;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import java.time.LocalDateTime;
@@ -36,6 +39,11 @@ public class Customer {
 
     @Column(nullable = false)
     private boolean consent;
+
+    /** 고객 상태 (07 3.4, V4). 익명화({@code anonymized_at})는 F-CUS-11 몫이라 여기서 매핑하지 않는다. */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private CustomerStatus status = CustomerStatus.ACTIVE;
 
     /** 동시 수정 확인용 번호 (07 4장, POL-124). 0에서 시작하고, 값이 바뀌어 저장될 때마다 JPA가 1 올린다. */
     @Version
@@ -88,6 +96,39 @@ public class Customer {
         }
     }
 
+    /**
+     * 비활성화 (F-CUS-10, API 43). 이미 비활성이거나 익명화된 고객이면 409 {@code INVALID_STATUS_TRANSITION}(멱등 아님).
+     * 유효 예약 확인 같은 업무 조건은 호출하는 쪽이 한다.
+     */
+    public void deactivate() {
+        requireStatus(CustomerStatus.ACTIVE);
+        this.status = CustomerStatus.INACTIVE;
+    }
+
+    /** 활성화 (API 44). 이미 활성이거나 익명화된 고객이면 409 {@code INVALID_STATUS_TRANSITION}. */
+    public void activate() {
+        requireStatus(CustomerStatus.INACTIVE);
+        this.status = CustomerStatus.ACTIVE;
+    }
+
+    /** 삭제(API 45) 전 상태 확인. 익명화된 고객이면 409 {@code INVALID_STATUS_TRANSITION}. */
+    public void requireDeletable() {
+        if (status == CustomerStatus.ANONYMIZED) {
+            throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION);
+        }
+    }
+
+    /** 새 예약·방문 접수·정비 기록·차량 추가는 활성 고객에만 한다 (04 F-CUS-10). 아니면 409 {@code INVALID_STATUS_TRANSITION}. */
+    public void requireActive() {
+        requireStatus(CustomerStatus.ACTIVE);
+    }
+
+    private void requireStatus(CustomerStatus expected) {
+        if (status != expected) {
+            throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION);
+        }
+    }
+
     public Long getId() {
         return id;
     }
@@ -106,6 +147,10 @@ public class Customer {
 
     public boolean isConsent() {
         return consent;
+    }
+
+    public CustomerStatus getStatus() {
+        return status;
     }
 
     public Integer getVersion() {

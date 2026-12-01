@@ -97,9 +97,9 @@ class CustomerDetailServiceTest {
         assertThat(r.phone()).isEqualTo("010-0000-0010");
         assertThat(r.consent()).isTrue();
         assertThat(r.vehicles()).containsExactly(
-            new CustomerDetailResponse.Vehicle(10, "55차0010", "쏘나타", 2018, 97_000, 1, 1),
-            new CustomerDetailResponse.Vehicle(11, "66카0011", "K3", null, null, 0, 0),
-            new CustomerDetailResponse.Vehicle(12, "77하0012", "아반떼", 2020, 1_000, 0, 0));
+            new CustomerDetailResponse.Vehicle(10, "55차0010", "쏘나타", 2018, 97_000, true, 1, 1),
+            new CustomerDetailResponse.Vehicle(11, "66카0011", "K3", null, null, true, 0, 0),
+            new CustomerDetailResponse.Vehicle(12, "77하0012", "아반떼", 2020, 1_000, true, 0, 0));
     }
 
     @Test
@@ -178,5 +178,21 @@ class CustomerDetailServiceTest {
         assertThat(service.getCustomerDetail(SHOP, CUSTOMER).vehicles())
             .extracting(CustomerDetailResponse.Vehicle::dueCount, CustomerDetailResponse.Vehicle::soonCount)
             .containsExactly(tuple(0, 0));
+    }
+
+    @Test
+    @DisplayName("K16 07: 비활성 고객도 상세가 나오고 status와 차량 자신의 active를 그대로 싣는다 (고객이 꺼져도 차량 값은 바뀌지 않음)")
+    void carriesStatusAndVehicleActive() {
+        when(customerReader.getOwnedCustomer(SHOP, CUSTOMER)).thenReturn(new CustomerRef(CUSTOMER, "오세훈",
+            "010-0000-0010", true, List.of(
+                new VehicleRef(10, CUSTOMER, "55차0010", "쏘나타", 2018, 97_000, true),
+                new VehicleRef(11, CUSTOMER, "66카0011", "K3", null, null, false)), 0,
+            com.wanted.chagok.domain.customer.api.CustomerStatus.INACTIVE));
+        givenItemsAndRecords();
+
+        CustomerDetailResponse r = service.getCustomerDetail(SHOP, CUSTOMER);
+
+        assertThat(r.status()).isEqualTo(com.wanted.chagok.domain.customer.api.CustomerStatus.INACTIVE);
+        assertThat(r.vehicles()).extracting(CustomerDetailResponse.Vehicle::active).containsExactly(true, false);
     }
 }

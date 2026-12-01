@@ -1,0 +1,206 @@
+package com.wanted.chagok.domain.shop;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import com.wanted.chagok.global.auth.TestTermsAgreement;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * API 31·33·34를 실제 보안 필터·MySQL로 이어서 본다 (08 8.1, F-ADM-01·02, X18, 04 L15). 서비스 관리자만 부를 수 있고(사장·정비사 403),
+ * 정지하면 새 로그인만 403 {@code SHOP_SUSPENDED}이며 이미 받은 토큰은 그대로 동작하고, 재개하면 다시 로그인된다. 앱 전체가 뜨므로 MySQL이
+ * 필요하다({@code ./gradlew dbTest}). 정비소·계정은 이 테스트가 직접 넣고(시드 의존 없음) 트랜잭션이 롤백한다.
+ */
+@Tag("db")
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+class ShopAdminDbTest {
+
+    private static final String TEMP = "Temp#1234";
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private PasswordEncoder encoder;
+
+    private final String suffix = UUID.randomUUID().toString().substring(0, 8);
+    private long shopA;
+    private long shopB;
+    private String ownerALogin;
+    private String mechanicALogin;
+    private String ownerBLogin;
+
+    @BeforeEach
+    void data() {
+        shopA = insertShop("A정비소" + suffix);
+        shopB = insertShop("B정비소" + suffix);
+        ownerALogin = "own_" + suffix;
+        mechanicALogin = "mec_" + suffix;
+        ownerBLogin = "ownb_" + suffix;
+        insertStaff(shopA, ownerALogin, "OWNER");
+        insertStaff(shopA, mechanicALogin, "MECHANIC");
+        insertStaff(shopB, ownerBLogin, "OWNER");
+        // 시드 사장 외에 이 테스트가 넣은 사장도 약관 확인에 걸리지 않게 한다(정비소 API를 부르는 흐름이 있어서)
+        TestTermsAgreement.agreeAllOwners(jdbc);
+    }
+
+    @Test
+    @DisplayName("31: 정지한 정비소도 목록에 나오고 shopId 오름차순, 연락처·계정 값은 싣지 않는다")
+    void listIncludesSuspendedInIdOrder() throws Exception {
+        jdbc.update("UPDATE shop SET status = 'SUSPENDED' WHERE id = ?", shopB);
+
+        String body = mvc.perform(get("/api/admin/shops").header("Authorization", adminToken()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.success").value(true))
+            .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        List<Integer> ids = JsonPath.read(body, "$.data[*].shopId");
+        assertThat(ids).isSorted().contains((int) shopA, (int) shopB);
+        assertThat(JsonPath.<String>read(body, "$.data[?(@.shopId==" + shopA + ")].status[0]")).isEqualTo("ACTIVE");
+        assertThat(JsonPath.<String>read(body, "$.data[?(@.shopId==" + shopB + ")].status[0]")).isEqualTo("SUSPENDED");
+        assertThat(JsonPath.<String>read(body, "$.data[?(@.shopId==" + shopA + ")].createdAt[0]")).isNotBlank();
+        assertThat(body).doesNotContain("phone").doesNotContain("loginId");
+    }
+
+    @Test
+    @DisplayName("33·34: 정지하면 새 로그인 403 SHOP_SUSPENDED이고 이미 받은 토큰은 그대로, 재개하면 다시 로그인된다 (L15)")
+    void suspendBlocksNewLoginResumeRestores() throws Exception {
+        String admin = adminToken();
+        String ownerToken = login(ownerALogin);
+
+        mvc.perform(post("/api/admin/shops/" + shopA + "/suspend").header("Authorization", admin))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.shopId").value(shopA))
+            .andExpect(jsonPath("$.data.status").value("SUSPENDED"));
+        assertThat(jdbc.queryForObject("SELECT status FROM shop WHERE id = ?", String.class, shopA)).isEqualTo("SUSPENDED");
+
+        // 새 로그인은 막힌다 (사장·정비사 모두)
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"loginId\":\"" + ownerALogin + "\",\"password\":\"" + TEMP + "\"}"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("SHOP_SUSPENDED"));
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"loginId\":\"" + mechanicALogin + "\",\"password\":\"" + TEMP + "\"}"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("SHOP_SUSPENDED"));
+        // 이미 받은 토큰은 만료까지 그대로 (즉시 차단은 P2, POL-15)
+        mvc.perform(get("/api/me").header("Authorization", ownerToken)).andExpect(status().isOk());
+        // 데이터·계정은 그대로
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM staff WHERE shop_id = ?", Long.class, shopA)).isEqualTo(2L);
+
+        mvc.perform(post("/api/admin/shops/" + shopA + "/resume").header("Authorization", admin))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value("ACTIVE"));
+        login(ownerALogin);
+    }
+
+    @Test
+    @DisplayName("33·34: 이미 그 상태면 409 INVALID_STATUS_TRANSITION, 없는 정비소 404, 경로 id 형식 오류 400, 상태는 그대로")
+    void repeatMissingAndMalformed() throws Exception {
+        String admin = adminToken();
+
+        mvc.perform(post("/api/admin/shops/" + shopA + "/resume").header("Authorization", admin))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
+        mvc.perform(post("/api/admin/shops/" + shopA + "/suspend").header("Authorization", admin)).andExpect(status().isOk());
+        mvc.perform(post("/api/admin/shops/" + shopA + "/suspend").header("Authorization", admin))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
+        assertThat(jdbc.queryForObject("SELECT status FROM shop WHERE id = ?", String.class, shopA)).isEqualTo("SUSPENDED");
+
+        mvc.perform(post("/api/admin/shops/999999999/suspend").header("Authorization", admin))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+        mvc.perform(post("/api/admin/shops/abc/suspend").header("Authorization", admin))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
+    }
+
+    @Test
+    @DisplayName("33: 다른 정비소는 영향 없다 — A를 정지해도 B 사장은 로그인된다")
+    void suspendOnlyAffectsThatShop() throws Exception {
+        mvc.perform(post("/api/admin/shops/" + shopA + "/suspend").header("Authorization", adminToken())).andExpect(status().isOk());
+
+        login(ownerBLogin);
+        assertThat(jdbc.queryForObject("SELECT status FROM shop WHERE id = ?", String.class, shopB)).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    @DisplayName("X18: 사장·정비사 토큰으로 31·33·34 → 403 FORBIDDEN, 상태는 그대로, 토큰 없음 401")
+    void ownerAndMechanicTokensAreForbidden() throws Exception {
+        for (String token : List.of(login(ownerALogin), login(mechanicALogin))) {
+            mvc.perform(get("/api/admin/shops").header("Authorization", token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+            mvc.perform(post("/api/admin/shops/" + shopB + "/suspend").header("Authorization", token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+            mvc.perform(post("/api/admin/shops/" + shopB + "/resume").header("Authorization", token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+        }
+        assertThat(jdbc.queryForObject("SELECT status FROM shop WHERE id = ?", String.class, shopB)).isEqualTo("ACTIVE");
+
+        mvc.perform(get("/api/admin/shops")).andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.error.code").value("AUTH_REQUIRED"));
+        mvc.perform(post("/api/admin/shops/" + shopB + "/suspend")).andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.error.code").value("AUTH_REQUIRED"));
+    }
+
+    // ---- helpers ----
+
+    private String login(String loginId) throws Exception {
+        String body = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"loginId\":\"" + loginId + "\",\"password\":\"" + TEMP + "\"}"))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return "Bearer " + JsonPath.<String>read(body, "$.data.accessToken");
+    }
+
+    private String adminToken() throws Exception {
+        String adminLogin = "adm_" + suffix;
+        jdbc.update("INSERT INTO platform_admin (login_id, password_hash, name, created_at) VALUES (?, ?, ?, ?)",
+            adminLogin, encoder.encode(TEMP), "관리자", LocalDateTime.now());
+        String body = mvc.perform(post("/api/admin/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"loginId\":\"" + adminLogin + "\",\"password\":\"" + TEMP + "\"}"))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return "Bearer " + JsonPath.<String>read(body, "$.data.accessToken");
+    }
+
+    private long insertShop(String name) {
+        jdbc.update("INSERT INTO shop (name, phone, created_at) VALUES (?, ?, ?)", name, "02-000-0000", LocalDateTime.now());
+        return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    }
+
+    private void insertStaff(long shop, String loginId, String role) {
+        jdbc.update("""
+            INSERT INTO staff (shop_id, login_id, password_hash, name, role, password_change_required, created_at)
+            VALUES (?, ?, ?, ?, ?, FALSE, ?)
+            """, shop, loginId, encoder.encode(TEMP), loginId, role, LocalDateTime.now());
+    }
+}

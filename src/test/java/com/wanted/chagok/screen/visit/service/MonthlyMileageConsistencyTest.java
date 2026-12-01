@@ -40,7 +40,7 @@ import org.junit.jupiter.api.Test;
  * <p>오늘은 2026-11-24. 차량 하나, 엔진오일(6개월/10,000km)과 에어클리너(12개월/20,000km). 에어클리너를 2026-06-01 54,000km에,
  * 엔진오일을 2026-08-01 60,000km에 교체했다 — 서로 다른 항목의 기록이 한 차량의 월평균(61일에 6,000km)을 만든다(T21과 같은 방식).
  * 기간 기준으로는 엔진오일 2027-02-01, 에어클리너 2027-06-01이라 둘 다 여유지만, 월평균을 쓰면 엔진오일은 예상일 2026-11-10으로 도래,
- * 에어클리너는 예상일 2026-12-22로 임박이다.
+ * 에어클리너는 예상일 2026-12-21로 임박이다.
  */
 class MonthlyMileageConsistencyTest {
 
@@ -124,6 +124,27 @@ class MonthlyMileageConsistencyTest {
             .containsExactlyElementsOf(targetItems.stream().map(TargetListResponse.TargetItem::status).toList());
         assertThat(panel.itemStatuses()).extracting(PanelResponse.ItemStatusBlock::nextDueDate)
             .containsExactlyElementsOf(targetItems.stream().map(TargetListResponse.TargetItem::nextDueDate).toList());
+    }
+
+    @Test
+    @DisplayName("사용하지 않는(비활성) 항목의 기록도 월평균 점이 된다: 쓰는 항목은 엔진오일 하나뿐이어도 꺼 둔 항목의 기록이 10·07·14·17에 반영된다 (04 F-CYC-03)")
+    void inactiveItemRecordsStillCount() {
+        long inactiveItemId = 99L; // findActiveItems에는 없는 항목(꺼 둔 항목)이지만 그 차량의 기록은 findRecordsByVehicle에 온다
+        givenVehicleWithTwoItems(replace(1, inactiveItemId, AIR_BASE, 54_000), replace(2, OIL.itemId(), OIL_BASE, 60_000));
+        when(itemReader.findActiveItems(SHOP)).thenReturn(List.of(OIL));
+
+        ItemStatusResponse.Item oil = itemStatusService().getItemStatus(SHOP, VEHICLE, null).items().get(0);
+        assertThat(oil.nextDueDate()).isEqualTo(OIL_ESTIMATED);
+        assertThat(oil.status()).isEqualTo(ItemStatus.DUE);
+
+        assertThat(itemStatusService().countStatuses(SHOP, List.of(VEHICLE)).get(VEHICLE))
+            .isEqualTo(new ItemStatusService.StatusCount(1, 0));
+        assertThat(new TargetService(customerReader, maintenanceReader, itemReader, reservationReader, contactReader, CLOCK)
+            .getTargets(SHOP).items().get(0).targetItems())
+            .extracting(TargetListResponse.TargetItem::nextDueDate).containsExactly(OIL_ESTIMATED);
+        assertThat(new PanelService(reservationReader, customerReader, maintenanceReader, itemReader, CLOCK)
+            .getPanel(SHOP, RESERVATION).itemStatuses())
+            .extracting(PanelResponse.ItemStatusBlock::nextDueDate).containsExactly(OIL_ESTIMATED);
     }
 
     @Test

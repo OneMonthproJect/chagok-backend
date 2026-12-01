@@ -134,7 +134,7 @@ class ItemCycleCalculatorMonthlyMileageTest {
     // ---------- 먼저 오는 날과 판정 ----------
 
     @Test
-    void 예상일이_기간_기준보다_늦으면_기간_기준을_쓴다() {
+    void T22_예상일이_기간_기준보다_늦으면_기간_기준을_쓴다() {
         CycleRecord first = replace("2026-01-01", 40_000);
         CycleRecord base = replace("2026-03-01", 40_500); // 59일에 500km → 10,000km는 1,180일 뒤
 

@@ -1,5 +1,6 @@
 package com.wanted.chagok.screen.visit.dto;
 
+import com.wanted.chagok.domain.customer.api.CustomerStatus;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -21,9 +22,10 @@ public record CustomerListResponse(
      * @param lastVisitDate    방문이 없으면 null
      * @param visitCount       방문이 없으면 0
      * @param hasUpcomingCheck 차량이 없거나 모두 여유·미확인이면 false
+     * @param status           (P1, D-56) 고객 상태 ACTIVE·INACTIVE (익명화 고객은 목록에 나오지 않는다)
      */
     public record Item(long customerId, String name, String phone, boolean consent, List<VehicleItem> vehicles,
-                       LocalDate lastVisitDate, int visitCount, boolean hasUpcomingCheck) {
+                       LocalDate lastVisitDate, int visitCount, boolean hasUpcomingCheck, CustomerStatus status) {
     }
 
     public record VehicleItem(long vehicleId, String plateNumber) {

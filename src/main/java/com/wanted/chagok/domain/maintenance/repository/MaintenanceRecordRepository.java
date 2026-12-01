@@ -17,6 +17,9 @@ public interface MaintenanceRecordRepository extends JpaRepository<MaintenanceRe
     /** 차량 여러 대의 기록을 한 번에 (MaintenanceReader.findRecordsByVehicle, N+1 방지). */
     List<MaintenanceRecord> findByShopIdAndVehicleIdIn(long shopId, Collection<Long> vehicleIds);
 
+    /** 차량들의 기록이 하나라도 있는지 (MaintenanceReader.existsAnyRecord). */
+    boolean existsByShopIdAndVehicleIdIn(long shopId, Collection<Long> vehicleIds);
+
     /** API 37·38: 정비소 소유 기록 한 건. 없거나 남의 정비소 기록이면 비어 있다(404, X14). */
     Optional<MaintenanceRecord> findByShopIdAndId(long shopId, long id);
 

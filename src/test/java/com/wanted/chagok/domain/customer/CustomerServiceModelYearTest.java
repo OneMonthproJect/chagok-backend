@@ -105,7 +105,7 @@ class CustomerServiceModelYearTest {
     void addVehicleUpperBound() {
         Customer owned = Customer.register(SHOP, "홍길동", "010-1234-5678", true);
         ReflectionTestUtils.setField(owned, "id", CUSTOMER);
-        when(customers.findByIdAndShopId(CUSTOMER, SHOP)).thenReturn(Optional.of(owned));
+        when(customers.findForUpdateByIdAndShopId(CUSTOMER, SHOP)).thenReturn(Optional.of(owned));
         when(vehicles.save(any(Vehicle.class))).thenAnswer(inv -> {
             Vehicle v = inv.getArgument(0);
             ReflectionTestUtils.setField(v, "id", 12L);
@@ -121,7 +121,7 @@ class CustomerServiceModelYearTest {
     @Test
     @DisplayName("X17 08 차량 추가: 없거나 남의 정비소 고객이면 연식이 틀려도 404가 먼저이고 차량을 저장하지 않는다")
     void addVehicleNotOwnedCustomerIsNotFoundFirst() {
-        when(customers.findByIdAndShopId(CUSTOMER, SHOP)).thenReturn(Optional.empty());
+        when(customers.findForUpdateByIdAndShopId(CUSTOMER, SHOP)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service().addVehicle(SHOP, CUSTOMER, vehicle(2099)))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));

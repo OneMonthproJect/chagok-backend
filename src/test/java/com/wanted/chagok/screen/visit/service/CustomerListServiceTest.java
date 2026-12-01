@@ -40,7 +40,7 @@ class CustomerListServiceTest {
     @DisplayName("고객 3명·차량 4대 쪽: 방문일·도래 수를 각 1회 묶음 조회, 고객마다 제 차량 값으로 지표를 만든다")
     void batchesOncePerPage() {
         PageLimit limit = PageLimit.of(0, 20);
-        when(customerReader.search(SHOP, null, limit)).thenReturn(new CustomerPage(List.of(
+        when(customerReader.search(SHOP, null, limit, false)).thenReturn(new CustomerPage(List.of(
             new CustomerPage.Item(1, "김민수", "010-****-0001", true,
                 List.of(new CustomerPage.VehicleItem(11, "12가0001"), new CustomerPage.VehicleItem(12, "34나0002"))),
             new CustomerPage.Item(2, "이영희", "010-****-0002", false, List.of(new CustomerPage.VehicleItem(21, "56다0003"))),
@@ -52,7 +52,7 @@ class CustomerListServiceTest {
         when(itemStatusService.countStatuses(eq(SHOP), anyCollection())).thenReturn(Map.of(
             11L, new StatusCount(0, 0), 12L, new StatusCount(1, 0), 21L, new StatusCount(0, 0), 31L, new StatusCount(0, 0)));
 
-        CustomerListResponse r = service.search(SHOP, null, limit);
+        CustomerListResponse r = service.search(SHOP, null, limit, false);
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<java.util.Collection<Long>> ids = ArgumentCaptor.forClass(java.util.Collection.class);
@@ -69,12 +69,27 @@ class CustomerListServiceTest {
     }
 
     @Test
+    @DisplayName("includeInactive를 customer에 그대로 넘기고, 고객 status를 응답 항목에 싣는다")
+    void passesIncludeInactiveAndStatus() {
+        PageLimit limit = PageLimit.of(0, 20);
+        when(customerReader.search(SHOP, null, limit, true)).thenReturn(new CustomerPage(List.of(
+            new CustomerPage.Item(2, "이영희", "010-****-0002", false, List.of(),
+                com.wanted.chagok.domain.customer.api.CustomerStatus.INACTIVE)), 0, 20, 1, 1));
+
+        CustomerListResponse r = service.search(SHOP, null, limit, true);
+
+        assertThat(r.items()).extracting(CustomerListResponse.Item::status)
+            .containsExactly(com.wanted.chagok.domain.customer.api.CustomerStatus.INACTIVE);
+        verify(customerReader).search(SHOP, null, limit, true);
+    }
+
+    @Test
     @DisplayName("결과가 없는 쪽(차량 없음)은 maintenance를 부르지 않는다")
     void emptyPageSkipsMaintenance() {
         PageLimit limit = PageLimit.of(0, 20);
-        when(customerReader.search(SHOP, "없음", limit)).thenReturn(new CustomerPage(List.of(), 0, 20, 0, 0));
+        when(customerReader.search(SHOP, "없음", limit, false)).thenReturn(new CustomerPage(List.of(), 0, 20, 0, 0));
 
-        assertThat(service.search(SHOP, "없음", limit).items()).isEmpty();
+        assertThat(service.search(SHOP, "없음", limit, false).items()).isEmpty();
         verify(maintenanceReader, never()).findVisitDates(anyLong(), anyCollection());
     }
 }

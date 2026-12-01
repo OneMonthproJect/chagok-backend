@@ -38,8 +38,7 @@ public class StaffService implements StaffReader, StaffAccountManager {
     }
 
     /**
-     * API 25 정비사 계정 목록 (08 25): 그 정비소의 활성 계정(사장·정비사)을 id 순으로. 비활성화한 계정은 목록에서 빠진다(❓ 08에 정해져 있지
-     * 않음 — chagok-docs#216 제안). 정비소는 토큰의 값만 쓴다(07 I-3).
+     * API 25 정비사 계정 목록 (08 25): 그 정비소의 활성 계정(사장·정비사)을 id 순으로. 비활성화한 계정은 목록에서 빠진다(08 8장 25). 정비소는 토큰의 값만 쓴다(07 I-3).
      */
     public List<StaffListItem> findStaff(long shopId) {
         return staffRepository.findByShopIdAndActiveTrueOrderByIdAsc(shopId).stream().map(StaffListItem::from).toList();

@@ -33,6 +33,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class AccountService {
 
+    private static final String LOGIN_ID_UNIQUE = "uk_staff_login_id";
+
     private final StaffRepository staffRepository;
     private final TermsAgreementRepository termsAgreementRepository;
     private final ShopReader shopReader;
@@ -101,6 +103,7 @@ public class AccountService {
      * 유일해 다른 정비소와 같아도 409 {@code CONFLICT}이고 계정은 만들지 않는다. 형식은 {@code @Pattern}·{@code @PasswordRule}이 이미 봤다.
      *
      * <p>LIMIT: 같은 아이디가 거의 동시에 오면 확인을 지나친 둘째가 {@code uk_staff_login_id} 위반으로 실패하는데, 그것도 409로 바꿔 준다.
+     * 다른 제약 위반은 409로 바꾸지 않는다.
      */
     public StaffCreateResponse registerMechanic(LoginStaff owner, StaffCreateRequest request) {
         if (staffRepository.existsByLoginId(request.loginId())) {
@@ -111,8 +114,22 @@ public class AccountService {
                 owner.shopId(), request.loginId(), passwordEncoder.encode(request.temporaryPassword()), request.name()));
             return new StaffCreateResponse(saved.getId());
         } catch (DataIntegrityViolationException e) {
-            throw new BusinessException(ErrorCode.CONFLICT);
+            if (isLoginIdDuplicate(e)) {
+                throw new BusinessException(ErrorCode.CONFLICT);
+            }
+            throw e;
         }
+    }
+
+    /** 아이디 중복({@code uk_staff_login_id})만 409다. 다른 제약 위반은 아이디 중복이 아니므로 그대로 던진다(08 0.3). */
+    private static boolean isLoginIdDuplicate(DataIntegrityViolationException e) {
+        for (Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            String message = t.getMessage();
+            if (message != null && message.contains(LOGIN_ID_UNIQUE)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -120,8 +137,8 @@ public class AccountService {
      * 400(사장 본인은 24, 사장 재발급은 서비스 관리자 35). 해시를 바꾸고 {@code password_change_required = true}라 그 정비사가 이미 받은 토큰도
      * 다음 요청부터 403 {@code PASSWORD_CHANGE_REQUIRED}다(0.6). 계정·기록·담당 예약은 그대로다.
      *
-     * <p>❓ 08 10장 ❓7: 비활성 정비사가 대상이면 400(필드 {@code staffId})으로 거절한다 — 로그인할 수 없는 계정이라 재발급이 의미가 없고 0.6에서
-     * 비활성이 먼저 막힌다. 문서에 정해지면 그에 맞춘다(chagok-docs#216 제안).
+     * <p>비활성 정비사가 대상이면 400(필드 {@code staffId})으로 거절한다(08 8.1 51, 10장 7번) — 로그인할 수 없는 계정이라 재발급이 의미가 없고
+     * 0.6에서 비활성이 먼저 막힌다.
      */
     public void resetMechanicPassword(LoginStaff owner, long staffId, StaffPasswordResetRequest request) {
         Staff target = staffRepository.findByIdAndShopId(staffId, owner.shopId())

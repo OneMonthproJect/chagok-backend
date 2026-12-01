@@ -220,6 +220,17 @@ class AccountServiceTest {
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.CONFLICT));
     }
 
+    @Test
+    void 아이디_중복이_아닌_제약_위반은_409로_바꾸지_않는다() {
+        when(staffRepository.existsByLoginId("mech_kim01")).thenReturn(false);
+        when(staffRepository.saveAndFlush(any(Staff.class)))
+            .thenThrow(new org.springframework.dao.DataIntegrityViolationException("fk_staff_shop"));
+
+        assertThatThrownBy(() -> service.registerMechanic(new LoginStaff(1, 7, StaffRole.OWNER),
+            new StaffCreateRequest("mech_kim01", "이정비", "Temp#1234")))
+            .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
     // ---- API 51 ----
 
     @Test

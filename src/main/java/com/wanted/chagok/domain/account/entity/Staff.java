@@ -42,6 +42,10 @@ public class Staff {
     @Column(name = "password_change_required", nullable = false)
     private boolean passwordChangeRequired;
 
+    // 비활성 계정(F-STF-01): false면 로그인할 수 없고 이미 받은 토큰도 다음 요청부터 403 ACCOUNT_INACTIVE (08 0.6 2번, D-62). V3, 기본 TRUE
+    @Column(name = "active", nullable = false)
+    private boolean active = true;
+
     protected Staff() {
     }
 
@@ -71,6 +75,18 @@ public class Staff {
 
     public boolean isPasswordChangeRequired() {
         return passwordChangeRequired;
+    }
+
+    public boolean isActive() {
+        return active;
+    }
+
+    /**
+     * 정비사 비활성화 (API 50): 삭제가 아니라 {@code active = false}다. 과거 예약·기록의 담당 이름은 그대로 남는다. 이미 비활성이면 아무것도 바꾸지
+     * 않는다. 사장 계정 제외·담당 유효 예약 확인은 호출하는 쪽이 먼저 했다는 전제다(재활성화는 없다, F-STF-01).
+     */
+    public void deactivate() {
+        this.active = false;
     }
 
     /**

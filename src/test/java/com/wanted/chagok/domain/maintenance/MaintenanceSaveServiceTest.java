@@ -271,7 +271,7 @@ class MaintenanceSaveServiceTest {
     void mechanicAssigned() {
         ownedVehicle(2019, 50_000);
         doAnswer(inv -> inv.getArgument(0)).when(repository).saveAll(any());
-        when(staff.findNames(SHOP, List.of(2L))).thenReturn(Map.of(2L, "정비사"));
+        when(staff.findAssignees(SHOP)).thenReturn(List.of(new com.wanted.chagok.domain.account.api.AssigneeRef(2L, "정비사", com.wanted.chagok.global.auth.StaffRole.MECHANIC, 1)));
 
         service().saveVisit(SHOP, STAFF, VEHICLE,
             withMechanic(2L, record(1, RecordType.REPLACE, null), record(4, RecordType.DECLINE, null)));
@@ -283,7 +283,7 @@ class MaintenanceSaveServiceTest {
     @DisplayName("X13: mechanicId가 없는 직원·남의 정비소 직원이면 400(mechanicId)이고 저장하지 않는다")
     void mechanicNotInShop() {
         ownedVehicle(2019, 50_000);
-        when(staff.findNames(SHOP, List.of(99L))).thenReturn(Map.of());
+        when(staff.findAssignees(SHOP)).thenReturn(List.of());
 
         assertThatThrownBy(() -> service().saveVisit(SHOP, STAFF, VEHICLE,
             withMechanic(99L, record(1, RecordType.REPLACE, null))))

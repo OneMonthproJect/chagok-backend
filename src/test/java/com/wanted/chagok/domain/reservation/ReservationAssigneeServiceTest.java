@@ -69,6 +69,8 @@ class ReservationAssigneeServiceTest {
     private void thisShopStaff() {
         when(staffReader.findAssignees(SHOP)).thenReturn(List.of(
             new AssigneeRef(OWNER, "박사장", StaffRole.OWNER, 0), new AssigneeRef(MECHANIC, "김정비", StaffRole.MECHANIC, 1)));
+        when(staffReader.findAssigneesIncludingInactive(SHOP)).thenReturn(List.of(
+            new AssigneeRef(OWNER, "박사장", StaffRole.OWNER, 0), new AssigneeRef(MECHANIC, "김정비", StaffRole.MECHANIC, 1)));
     }
 
     private void savedAs(long id) {

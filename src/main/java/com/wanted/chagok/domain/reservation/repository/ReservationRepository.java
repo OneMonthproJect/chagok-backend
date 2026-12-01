@@ -37,6 +37,14 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
                                                   @Param("status") ReservationStatus status,
                                                   @Param("from") LocalDateTime from);
 
+    /** 담당 정비사의 유효 예약 후보(API 50, K10): 상태가 {@code status}이고 예약 일시가 {@code from} 이후인 가장 이른 예약. */
+    Optional<Reservation> findFirstByShopIdAndAssigneeStaffIdAndStatusAndReservedAtGreaterThanEqualOrderByReservedAtAscIdAsc(
+        Long shopId, Long assigneeStaffId, ReservationStatus status, LocalDateTime from);
+
+    /** 담당 정비사의 {@code status} 예약 중 가장 이른 것(날짜 무관, 진행중용 D-52). */
+    Optional<Reservation> findFirstByShopIdAndAssigneeStaffIdAndStatusOrderByReservedAtAscIdAsc(
+        Long shopId, Long assigneeStaffId, ReservationStatus status);
+
     /**
      * 차량들의 {@code status} 예약을 날짜와 무관하게 이른 순서로 돌려준다. 진행중({@code IN_PROGRESS})은 날짜와 상관없이
      * 유효 예약이라서 쓴다 (D-52, R23).

@@ -42,6 +42,18 @@ class AccountStatusServiceTest {
     }
 
     @Test
+    void 비활성은_임시_비밀번호와_약관보다_먼저다() {
+        Staff staff = staff(StaffRole.MECHANIC, true);
+        ReflectionTestUtils.setField(staff, "active", false);
+        assertThat(service.read(7)).isEqualTo(AccountStatus.INACTIVE);
+
+        Staff owner = staff(StaffRole.OWNER, true);
+        ReflectionTestUtils.setField(owner, "active", false);
+        when(terms.existsByShopIdAndTermsVersion(1L, VERSION)).thenReturn(false);
+        assertThat(service.read(7)).isEqualTo(AccountStatus.INACTIVE);
+    }
+
+    @Test
     void 임시_비밀번호가_약관보다_먼저다() {
         staff(StaffRole.OWNER, true);
         when(terms.existsByShopIdAndTermsVersion(1L, VERSION)).thenReturn(false);

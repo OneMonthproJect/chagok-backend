@@ -36,4 +36,10 @@ public interface MaintenanceReader {
      * 가져오고, 기록이 없는 차량도 키는 있고 값은 빈 목록이다.
      */
     Map<Long, List<LocalDate>> findVisitDates(long shopId, Collection<Long> vehicleIds);
+
+    /**
+     * 그 차량들 가운데 정비 기록이 하나라도 있는지(점검·거절·외부 포함). 고객 삭제(API 45)의 "이력 있음" 판정에 쓴다(04 F-CUS-10 K11).
+     * 입력이 비어 있으면 false.
+     */
+    boolean existsAnyRecord(long shopId, Collection<Long> vehicleIds);
 }

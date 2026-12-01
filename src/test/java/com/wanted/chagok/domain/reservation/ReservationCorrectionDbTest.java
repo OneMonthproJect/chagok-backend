@@ -239,7 +239,7 @@ class ReservationCorrectionDbTest {
         long empty = finished("12가0008", 5, "COMPLETED", null);
         jdbc.update("INSERT INTO reservation_revision (shop_id, reservation_id, kind, changed_by_staff_id, reason, "
             + "prev_assignee_id, new_assignee_id, created_at) VALUES (?, ?, 'ASSIGNEE', ?, NULL, ?, ?, ?)",
-            shopA, id, ownerA, otherMechanicA, assigneeA, LocalDateTime.now(BUSINESS_CLOCK).minusDays(6));
+            shopA, id, ownerA, otherMechanicA, assigneeA, TODAY.minusDays(6).atTime(10, 0));
         correct(ownerToken(), id, "{\"version\":0,\"status\":\"CANCELED\",\"purposeMemo\":\"정정 메모\",\"reason\":\"사후 정정\"}")
             .andExpect(status().isOk());
         em.flush();

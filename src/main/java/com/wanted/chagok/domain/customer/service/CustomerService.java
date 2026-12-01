@@ -3,6 +3,7 @@ package com.wanted.chagok.domain.customer.service;
 import com.wanted.chagok.domain.customer.api.CustomerPage;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.customer.api.CustomerRef;
+import com.wanted.chagok.domain.customer.api.CustomerStatus;
 import com.wanted.chagok.domain.customer.api.CustomerWriter;
 import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.domain.customer.api.VehicleSummary;
@@ -62,12 +63,16 @@ public class CustomerService implements CustomerReader, CustomerWriter {
      * 응답의 {@code phone}만 마스킹한다(08 0.5, F-CUS-07).
      */
     @Override
-    public CustomerPage search(long shopId, String q, PageLimit limit) {
+    public CustomerPage search(long shopId, String q, PageLimit limit, boolean includeInactive) {
         PageRequest pageable = PageRequest.of(limit.page(), limit.size(), Sort.by(Sort.Direction.DESC, "id"));
         String keyword = q == null ? "" : q.replaceAll("[\\s-]+", "");
+        // 익명화 고객은 includeInactive와 관계없이 나오지 않는다 (08 05, K13)
+        List<CustomerStatus> statuses = includeInactive
+            ? List.of(CustomerStatus.ACTIVE, CustomerStatus.INACTIVE)
+            : List.of(CustomerStatus.ACTIVE);
         Page<Customer> result = keyword.isEmpty()
-            ? customers.findByShopId(shopId, pageable)
-            : customers.search(shopId, likePattern(keyword), pageable);
+            ? customers.findByShopIdAndStatusIn(shopId, statuses, pageable)
+            : customers.search(shopId, likePattern(keyword), statuses, pageable);
 
         List<Long> customerIds = result.getContent().stream().map(Customer::getId).toList();
         Map<Long, List<CustomerPage.VehicleItem>> vehiclesByCustomer = customerIds.isEmpty()
@@ -79,7 +84,7 @@ public class CustomerService implements CustomerReader, CustomerWriter {
 
         List<CustomerPage.Item> items = result.getContent().stream()
             .map(c -> new CustomerPage.Item(c.getId(), c.getName(), maskPhone(c.getPhone()), c.isConsent(),
-                vehiclesByCustomer.getOrDefault(c.getId(), List.of())))
+                vehiclesByCustomer.getOrDefault(c.getId(), List.of()), c.getStatus()))
             .toList();
         return new CustomerPage(items, limit.page(), limit.size(), result.getTotalElements(),
             result.getTotalPages());
@@ -116,7 +121,10 @@ public class CustomerService implements CustomerReader, CustomerWriter {
      */
     @Transactional
     public VehicleAddResponse addVehicle(long shopId, long customerId, CustomerCreateRequest.VehicleInput input) {
-        Customer customer = getOwned(shopId, customerId);
+        // 잠금 읽기: 고객 비활성화(43)·삭제(45)와 겹쳐도 커밋된 최신 상태로 판정한다 (일반 읽기는 낡은 ACTIVE를 볼 수 있다).
+        // 새 차량은 아직 잠글 행이 없어 잠금 순서(차량 → 고객)와 부딪히지 않는다.
+        Customer customer = lockOwnedCustomer(shopId, customerId);
+        customer.requireActive(); // 비활성·익명화 고객에는 차량을 더하지 않는다 (04 F-CUS-10)
         checkModelYearUpperBound(input.modelYear(), "modelYear");
         Vehicle vehicle = vehicles.save(Vehicle.register(shopId, customer.getId(), input.plateNumber(),
             input.model(), input.modelYear(), input.mileage()));
@@ -169,7 +177,7 @@ public class CustomerService implements CustomerReader, CustomerWriter {
 
     private static VehicleRef toVehicleRef(Vehicle v) {
         return new VehicleRef(v.getId(), v.getCustomerId(), v.getPlateNumber(), v.getModel(), v.getModelYear(),
-            v.getLatestMileage());
+            v.getLatestMileage(), v.isActive());
     }
 
     /** 연식의 상한(현재 연도 + 1)은 시각이 필요해 Bean Validation 대신 {@code Clock}으로 확인한다 (D-63 B04). */
@@ -199,7 +207,12 @@ public class CustomerService implements CustomerReader, CustomerWriter {
     @Override
     @Transactional
     public VehicleRef getOwnedVehicleForVisit(long shopId, long vehicleId) {
-        return toVehicleRef(findOwnedVehicle(shopId, vehicleId, true));
+        Vehicle vehicle = findOwnedVehicle(shopId, vehicleId, true);
+        // 잠금 순서는 차량 → 고객 (고객 비활성화 43과 서로 기다리다 멈추지 않게). 잠금 읽기라 43이 막 커밋한 상태를 본다.
+        Customer customer = lockOwnedCustomer(shopId, vehicle.getCustomerId());
+        vehicle.requireActive();
+        customer.requireActive();
+        return toVehicleRef(vehicle);
     }
 
     @Override
@@ -220,11 +233,126 @@ public class CustomerService implements CustomerReader, CustomerWriter {
     public CustomerRef getOwnedCustomer(long shopId, long customerId) {
         Customer customer = getOwned(shopId, customerId);
         List<VehicleRef> refs = vehicles.findByShopIdAndCustomerIdInOrderByIdAsc(shopId, List.of(customerId)).stream()
-            .map(v -> new VehicleRef(v.getId(), v.getCustomerId(), v.getPlateNumber(), v.getModel(), v.getModelYear(),
-                v.getLatestMileage()))
+            .map(CustomerService::toVehicleRef)
             .toList();
+        return toCustomerRef(customer, refs);
+    }
+
+    private static CustomerRef toCustomerRef(Customer customer, List<VehicleRef> refs) {
         return new CustomerRef(customer.getId(), customer.getName(), customer.getPhone(), customer.isConsent(), refs,
-            customer.getVersion());
+            customer.getVersion(), customer.getStatus());
+    }
+
+    private Customer lockOwnedCustomer(long shopId, long customerId) {
+        return customers.findForUpdateByIdAndShopId(customerId, shopId)
+            .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+    }
+
+    // ---- 고객·차량 비활성화·삭제 (F-CUS-10, API 43~47). 잠금 순서는 항상 차량(id 오름차순) → 고객 ----
+
+    /** 그 고객의 차량(id 오름차순)을 잠그고 고객을 잠근다. 소속이 아니면 404. 차량이 없으면 고객만 잠근다. */
+    private CustomerRef lockCustomerWithVehicles(long shopId, long customerId) {
+        // 일반 읽기를 먼저 하지 않는다(MySQL 스냅샷이 잠금 전 시점에 고정돼, 잠근 뒤 읽는 예약이 낡아 보일 수 있다).
+        // 다른 정비소 고객이면 차량 조회가 비고 고객 잠금 조회가 404다.
+        List<Vehicle> locked = vehicles.findForUpdateByShopIdAndCustomerIdOrderByIdAsc(shopId, customerId);
+        Customer customer = lockOwnedCustomer(shopId, customerId);
+        return toCustomerRef(customer, locked.stream().map(CustomerService::toVehicleRef).toList());
+    }
+
+    @Override
+    @Transactional
+    public CustomerRef lockCustomerForDeactivate(long shopId, long customerId) {
+        CustomerRef ref = lockCustomerWithVehicles(shopId, customerId);
+        requireTransition(ref.status() == CustomerStatus.ACTIVE);
+        return ref;
+    }
+
+    @Override
+    @Transactional
+    public CustomerRef lockCustomerForActivate(long shopId, long customerId) {
+        CustomerRef ref = lockCustomerWithVehicles(shopId, customerId);
+        requireTransition(ref.status() == CustomerStatus.INACTIVE);
+        return ref;
+    }
+
+    @Override
+    @Transactional
+    public CustomerRef lockCustomerForDelete(long shopId, long customerId) {
+        CustomerRef ref = lockCustomerWithVehicles(shopId, customerId);
+        requireTransition(ref.status() != CustomerStatus.ANONYMIZED);
+        return ref;
+    }
+
+    @Override
+    @Transactional
+    public VehicleRef lockVehicleForDeactivate(long shopId, long vehicleId) {
+        Vehicle vehicle = findOwnedVehicle(shopId, vehicleId, true);
+        Customer customer = lockOwnedCustomer(shopId, vehicle.getCustomerId());
+        // 고객이 ACTIVE가 아니면 차량은 이미 비활성으로 보인다 (08 8.5)
+        requireTransition(vehicle.isActive() && customer.getStatus() == CustomerStatus.ACTIVE);
+        return toVehicleRef(vehicle);
+    }
+
+    @Override
+    @Transactional
+    public VehicleRef lockVehicleForActivate(long shopId, long vehicleId) {
+        Vehicle vehicle = findOwnedVehicle(shopId, vehicleId, true);
+        Customer customer = lockOwnedCustomer(shopId, vehicle.getCustomerId());
+        requireTransition(!vehicle.isActive() && customer.getStatus() == CustomerStatus.ACTIVE);
+        return toVehicleRef(vehicle);
+    }
+
+    private static void requireTransition(boolean allowed) {
+        if (!allowed) {
+            throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION);
+        }
+    }
+
+    @Override
+    @Transactional
+    public CustomerStatus deactivateCustomer(long shopId, long customerId) {
+        Customer customer = lockOwnedCustomer(shopId, customerId);
+        customer.deactivate();
+        customers.saveAndFlush(customer);
+        return customer.getStatus();
+    }
+
+    @Override
+    @Transactional
+    public CustomerStatus activateCustomer(long shopId, long customerId) {
+        Customer customer = lockOwnedCustomer(shopId, customerId);
+        customer.activate();
+        customers.saveAndFlush(customer);
+        return customer.getStatus();
+    }
+
+    @Override
+    @Transactional
+    public void deleteCustomerWithVehicles(long shopId, long customerId) {
+        Customer customer = lockOwnedCustomer(shopId, customerId);
+        customer.requireDeletable();
+        vehicles.deleteAll(vehicles.findByShopIdAndCustomerIdInOrderByIdAsc(shopId, List.of(customerId)));
+        vehicles.flush(); // 차량 → 고객 순 (복합 FK RESTRICT)
+        customers.delete(customer);
+        customers.flush();
+    }
+
+    @Override
+    @Transactional
+    public boolean deactivateVehicle(long shopId, long vehicleId) {
+        Vehicle vehicle = findOwnedVehicle(shopId, vehicleId, true);
+        vehicle.deactivate();
+        vehicles.saveAndFlush(vehicle);
+        return vehicle.isActive();
+    }
+
+    @Override
+    @Transactional
+    public boolean activateVehicle(long shopId, long vehicleId) {
+        Vehicle vehicle = findOwnedVehicle(shopId, vehicleId, true);
+        vehicle.activate();
+        vehicles.saveAndFlush(vehicle);
+        return vehicle.isActive();
     }
 
     /**

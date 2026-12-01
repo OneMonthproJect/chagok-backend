@@ -22,6 +22,10 @@ public interface VehicleRepository extends JpaRepository<Vehicle, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Vehicle> findForUpdateByIdAndShopId(Long id, long shopId);
 
+    /** 고객 비활성화·삭제 때 그 고객의 차량을 id 오름차순으로 잠가 읽는다(잠금 순서: 차량 → 고객). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    List<Vehicle> findForUpdateByShopIdAndCustomerIdOrderByIdAsc(long shopId, long customerId);
+
     List<Vehicle> findByShopIdAndCustomerIdInOrderByIdAsc(long shopId, Collection<Long> customerIds);
 
     /** 차량 여러 대의 차량·고객 요약을 한 번에 (CustomerReader.findVehicleSummaries). */
@@ -36,7 +40,8 @@ public interface VehicleRepository extends JpaRepository<Vehicle, Long> {
     @Query("""
         select new com.wanted.chagok.domain.customer.api.VehicleSummary(v.id, v.plateNumber, c.id, c.name, c.phone, c.consent)
         from Vehicle v join Customer c on c.shopId = v.shopId and c.id = v.customerId
-        where v.shopId = :shopId and c.consent = true
+        where v.shopId = :shopId and c.consent = true and c.status = com.wanted.chagok.domain.customer.api.CustomerStatus.ACTIVE
+          and v.active = true
         order by v.id
         """)
     List<VehicleSummary> findConsentedSummaries(@Param("shopId") long shopId);

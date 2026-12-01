@@ -32,7 +32,8 @@ public interface CustomerReader {
     CustomerRef getOwnedCustomer(long shopId, long customerId);
 
     /**
-     * 안내 수신에 동의한({@code consent = true}) 고객의 차량 전체를 한 번에 돌려준다 (API 14 재점검 대상 목록, 04 F-TGT-01).
+     * 안내 수신에 동의한({@code consent = true}) 활성 고객({@code ACTIVE})의 활성 차량({@code active = true}) 전체를 한 번에 돌려준다
+     * (API 14 재점검 대상 목록, 04 F-TGT-01·F-CUS-10 K4). 비활성·익명화 고객과 비활성 차량은 나오지 않는다.
      * 미동의 고객의 차량은 나오지 않고, 동의 여부 판단은 이 메서드 한 곳이다(호출하는 쪽이 {@code consent}를 다시 걸러내지 않는다).
      * 차량은 id 오름차순이고 연락처는 P0-핵심에서 전체 번호다 (D-40). 그 정비소의 차량만 나온다(다른 정비소는 섞이지 않는다).
      *
@@ -53,7 +54,15 @@ public interface CustomerReader {
      * API 05 검색·목록 한 쪽 (08 05). {@code q}는 고객명·연락처·차량번호 일부(공백·하이픈 무시), 비우면 전체(최근 등록순).
      * 다른 정비소 고객은 shopId 조건으로 빠진다(X1). 차량은 고객마다 묶어 한 번에 읽는다.
      */
-    CustomerPage search(long shopId, String q, PageLimit limit);
+    default CustomerPage search(long shopId, String q, PageLimit limit) {
+        return search(shopId, q, limit, false);
+    }
+
+    /**
+     * {@link #search(long, String, PageLimit)}에 비활성 고객 포함 여부를 더한 것 (08 05 {@code includeInactive}, F-CUS-10).
+     * {@code false}면 {@code ACTIVE}만, {@code true}면 {@code INACTIVE}도 나온다. 익명화({@code ANONYMIZED}) 고객은 어느 쪽에서도 나오지 않는다.
+     */
+    CustomerPage search(long shopId, String q, PageLimit limit, boolean includeInactive);
 
     /**
      * 등록일(서버 {@code Clock}의 서울 날짜, 07 1장)이 {@code from}~{@code to}(둘 다 포함)인 그 정비소 고객 수 (F-STAT-01 신규, 08 8.2).

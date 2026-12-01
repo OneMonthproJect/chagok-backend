@@ -47,6 +47,9 @@ class ShopAdminDbTest {
     @Autowired
     private PasswordEncoder encoder;
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager em;
+
     private final String suffix = UUID.randomUUID().toString().substring(0, 8);
     private long shopA;
     private long shopB;
@@ -96,6 +99,7 @@ class ShopAdminDbTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.shopId").value(shopA))
             .andExpect(jsonPath("$.data.status").value("SUSPENDED"));
+        em.flush(); // MockMvc 요청은 테스트 트랜잭션에 합류하므로, JDBC로 읽기 전에 변경을 DB에 내보낸다
         assertThat(jdbc.queryForObject("SELECT status FROM shop WHERE id = ?", String.class, shopA)).isEqualTo("SUSPENDED");
 
         // 새 로그인은 막힌다 (사장·정비사 모두)
@@ -115,6 +119,8 @@ class ShopAdminDbTest {
         mvc.perform(post("/api/admin/shops/" + shopA + "/resume").header("Authorization", admin))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.status").value("ACTIVE"));
+        em.flush();
+        assertThat(jdbc.queryForObject("SELECT status FROM shop WHERE id = ?", String.class, shopA)).isEqualTo("ACTIVE");
         login(ownerALogin);
     }
 
@@ -130,6 +136,7 @@ class ShopAdminDbTest {
         mvc.perform(post("/api/admin/shops/" + shopA + "/suspend").header("Authorization", admin))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
+        em.flush();
         assertThat(jdbc.queryForObject("SELECT status FROM shop WHERE id = ?", String.class, shopA)).isEqualTo("SUSPENDED");
 
         mvc.perform(post("/api/admin/shops/999999999/suspend").header("Authorization", admin))

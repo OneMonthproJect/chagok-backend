@@ -83,9 +83,10 @@ class ShopAdminDbTest {
 
         List<Integer> ids = JsonPath.read(body, "$.data[*].shopId");
         assertThat(ids).isSorted().contains((int) shopA, (int) shopB);
-        assertThat(JsonPath.<String>read(body, "$.data[?(@.shopId==" + shopA + ")].status[0]")).isEqualTo("ACTIVE");
-        assertThat(JsonPath.<String>read(body, "$.data[?(@.shopId==" + shopB + ")].status[0]")).isEqualTo("SUSPENDED");
-        assertThat(JsonPath.<String>read(body, "$.data[?(@.shopId==" + shopA + ")].createdAt[0]")).isNotBlank();
+        // 필터 경로는 일치한 줄의 목록을 돌려준다
+        assertThat(JsonPath.<List<String>>read(body, "$.data[?(@.shopId==" + shopA + ")].status")).containsExactly("ACTIVE");
+        assertThat(JsonPath.<List<String>>read(body, "$.data[?(@.shopId==" + shopB + ")].status")).containsExactly("SUSPENDED");
+        assertThat(JsonPath.<List<String>>read(body, "$.data[?(@.shopId==" + shopA + ")].createdAt")).hasSize(1).doesNotContainNull();
         assertThat(body).doesNotContain("phone").doesNotContain("loginId");
     }
 

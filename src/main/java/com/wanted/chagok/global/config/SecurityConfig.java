@@ -81,6 +81,10 @@ public class SecurityConfig {
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 // 52 약관 동의는 사장만(정비사에게는 필수 동의가 없다, D-61). /api/** 규칙보다 먼저 둔다
                 .requestMatchers(HttpMethod.POST, "/api/me/terms-agreement").hasRole("OWNER")
+                // 43~47 고객·차량 비활성화·활성화·삭제는 사장만(정비사 403 FORBIDDEN, 08 8.5·K8). /api/** 규칙보다 먼저 둔다
+                .requestMatchers(HttpMethod.POST, "/api/customers/*/deactivate", "/api/customers/*/activate",
+                    "/api/vehicles/*/deactivate", "/api/vehicles/*/activate").hasRole("OWNER")
+                .requestMatchers(HttpMethod.DELETE, "/api/customers/*").hasRole("OWNER")
                 .requestMatchers("/api/**").hasAnyRole("OWNER", "MECHANIC")
                 .anyRequest().denyAll())
             .oauth2ResourceServer(oauth -> oauth

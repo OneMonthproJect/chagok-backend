@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 현재 약관 버전 동의, 사장만 약관 D-61)과 08 0.6 표의 순서는 여기가 하고, 결과를 응답 코드로 바꾸는 일과 상태별 허용 API 표는
  * {@code global/auth}가 한다. 요청마다 불리므로 읽기 전용 트랜잭션이고 캐시는 없다(1~5인 정비소 규모, 느려지면 11 5장).
  *
- * <p>순서(앞이 먼저): 1 행 없음 → (2 비활성은 34-3 chagok-backend#152가 이 자리에 더한다) → 3 임시 비밀번호 → 4 약관 동의 전 사장.
+ * <p>순서(앞이 먼저): 1 행 없음 → 2 비활성(F-STF-01) → 3 임시 비밀번호 → 4 약관 동의 전 사장.
  */
 @Service
 @Transactional(readOnly = true)
@@ -36,6 +36,9 @@ public class AccountStatusService implements AccountStatusReader {
         Staff staff = staffRepository.findById(staffId).orElse(null);
         if (staff == null) {
             return AccountStatus.NOT_FOUND;
+        }
+        if (!staff.isActive()) {
+            return AccountStatus.INACTIVE; // 08 0.6 2번: 허용 API 없음(03 포함), 임시 비밀번호·약관 확인보다 먼저
         }
         if (staff.isPasswordChangeRequired()) {
             return AccountStatus.PASSWORD_CHANGE_REQUIRED;

@@ -69,6 +69,10 @@ public class AuthService {
         if (shop.suspended()) {
             throw new BusinessException(ErrorCode.SHOP_SUSPENDED);
         }
+        // 비활성 정비사(F-STF-01)도 비밀번호가 맞은 뒤에만 알려 준다. 정비소 정지가 먼저다(08 01 에러 순서)
+        if (!staff.isActive()) {
+            throw new BusinessException(ErrorCode.ACCOUNT_INACTIVE);
+        }
         IssuedToken token = jwtIssuer.issueForStaff(staff.getId(), staff.getShopId(), staff.getRole());
         return new LoginResponse(token.accessToken(), LoginResponse.BEARER, token.expiresInSeconds(), toMe(staff, shop));
     }

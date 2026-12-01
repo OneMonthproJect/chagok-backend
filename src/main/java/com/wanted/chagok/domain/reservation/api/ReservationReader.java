@@ -3,6 +3,7 @@ package com.wanted.chagok.domain.reservation.api;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * reservation이 다른 패키지에 주는 읽기 계약. 구현은 {@code domain.reservation}의 service가 한다.
@@ -48,6 +49,16 @@ public interface ReservationReader {
      * @param date   그 날짜 (호출하는 쪽이 {@code Clock}으로 구한 오늘 등)
      */
     ReservationDay findByDate(long shopId, LocalDate date);
+
+    /**
+     * 그 직원이 담당인 유효 예약 가운데 가장 이른 것을 돌려준다 (정비사 비활성화 API 50의 K10 확인, 08 0.3 {@code HAS_ACTIVE_RESERVATION}).
+     * 유효 예약의 정의는 {@link #findActiveByVehicleIds}와 같다(예약 + 예약 날짜 ≥ 오늘, 또는 진행중). 취소·완료·노쇼와 날짜가 지난
+     * 예약({@code RESERVED})은 세지 않는다. 없으면 빈 값.
+     *
+     * @param shopId     로그인한 계정의 정비소 (요청 값이 아니다, 07 I-3)
+     * @param assigneeId 담당 직원 번호
+     */
+    Optional<ReservationRef> findEarliestActiveByAssignee(long shopId, long assigneeId);
 
     /**
      * 그 차량들에 예약이 상태와 무관하게(취소·방문 완료 포함) 하나라도 있는지. 고객 삭제(API 45)의 "이력 있음" 판정에 쓴다

@@ -159,8 +159,9 @@ public class MaintenanceService implements MaintenanceReader {
         if (mechanicId == null) {
             return staffId;
         }
-        // 근거: staff.role은 OWNER·MECHANIC 둘뿐이라(07 3.3) "그 정비소 직원"이 곧 사장·정비사다. 활성 판정은 P1(V3)부터 (08 0.1).
-        if (!staff.findNames(shopId, List.of(mechanicId)).containsKey(mechanicId)) {
+        // 근거: 담당 후보(36)는 그 정비소의 활성 사장·정비사다. 없음·남의 것·비활성은 같은 400 (08 0.1·X13, F-STF-01).
+        // LIMIT: 방문 기록(12·37)의 담당은 예약(16·19)과 달리 행을 잠그지 않는다. 비활성화와 동시에 오면 방금 비활성이 된 정비사가 담당으로 저장될 수 있다 / 기록 이름은 비활성 뒤에도 보이는 값이라 해가 없고, 예약처럼 막아야 할 불변식(K10)이 아니다.
+        if (staff.findAssignees(shopId).stream().noneMatch(a -> a.staffId() == mechanicId)) {
             throw BusinessException.invalidField("mechanicId", "담당 정비사를 확인해 주세요.");
         }
         return mechanicId;

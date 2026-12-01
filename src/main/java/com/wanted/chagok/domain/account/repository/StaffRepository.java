@@ -8,6 +8,8 @@ import java.util.Optional;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface StaffRepository extends JpaRepository<Staff, Long> {
 
@@ -29,4 +31,9 @@ public interface StaffRepository extends JpaRepository<Staff, Long> {
     /** 예약 담당 잠금용(account.api {@code lockForAssignment}, D-88). */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Staff> findForUpdateByIdAndShopId(Long id, Long shopId);
+
+    /** 담당 확인용: 잠금 읽기로 지금의 active 값만 읽는다(엔티티를 거치지 않아 영속성 컨텍스트의 오래된 값을 보지 않는다). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s.active from Staff s where s.id = :id and s.shopId = :shopId")
+    Optional<Boolean> findActiveForUpdate(@Param("id") Long id, @Param("shopId") Long shopId);
 }

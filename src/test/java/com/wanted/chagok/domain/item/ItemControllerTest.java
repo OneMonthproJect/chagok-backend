@@ -1,14 +1,18 @@
 package com.wanted.chagok.domain.item;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.wanted.chagok.domain.item.controller.ItemController;
 import com.wanted.chagok.domain.item.dto.ItemListResponse;
+import com.wanted.chagok.domain.item.dto.ItemUpdateRequest;
 import com.wanted.chagok.domain.item.service.ItemService;
 import com.wanted.chagok.global.auth.TestJwts;
 import com.wanted.chagok.global.config.ClockConfig;
@@ -23,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -89,5 +94,57 @@ class ItemControllerTest {
 
         String admin = "Bearer " + TestJwts.sign(SECRET, TestJwts.admin(1, Instant.now().plusSeconds(3_600)));
         mvc.perform(get("/api/items").header("Authorization", admin)).andExpect(status().isForbidden());
+    }
+
+    // ---- API 27 ----
+
+    @Test
+    @DisplayName("27: 사장이 토큰의 shopId로 수정하고 13의 항목 하나 모양으로 응답")
+    void update_ownerReturnsItem() throws Exception {
+        when(itemService.updateItem(anyLong(), anyLong(), any()))
+            .thenReturn(new ItemListResponse(3, "AC_FILTER", "에어컨필터", 8, 12_000, false, 3));
+
+        mvc.perform(patch("/api/items/3").param("shopId", "2").header("Authorization", token(1, "OWNER"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"cycleMonths\":8,\"cycleKm\":12000,\"active\":false}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.itemId").value(3))
+            .andExpect(jsonPath("$.data.cycleMonths").value(8))
+            .andExpect(jsonPath("$.data.active").value(false));
+
+        verify(itemService).updateItem(1L, 3L, new ItemUpdateRequest(8, 12_000, false));
+    }
+
+    @Test
+    @DisplayName("27: 정비사 403, 서비스 관리자 403, 토큰 없음 401")
+    void update_roleRules() throws Exception {
+        String admin = "Bearer " + TestJwts.sign(SECRET, TestJwts.admin(1, Instant.now().plusSeconds(3_600)));
+        String body = "{\"active\":false}";
+
+        mvc.perform(patch("/api/items/3").header("Authorization", token(1, "MECHANIC"))
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        mvc.perform(patch("/api/items/3").header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        mvc.perform(patch("/api/items/3").contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isUnauthorized());
+
+        verify(itemService, never()).updateItem(anyLong(), anyLong(), any());
+    }
+
+    @Test
+    @DisplayName("27: 0·음수·범위 밖 값은 400 INVALID_INPUT과 fieldErrors")
+    void update_invalidValues() throws Exception {
+        for (String body : new String[] {"{\"cycleMonths\":0}", "{\"cycleMonths\":-1}", "{\"cycleMonths\":32768}",
+            "{\"cycleKm\":0}", "{\"cycleKm\":-5}"}) {
+            mvc.perform(patch("/api/items/3").header("Authorization", token(1, "OWNER"))
+                    .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.error.fieldErrors.length()").value(1));
+        }
+        mvc.perform(patch("/api/items/3").header("Authorization", token(1, "OWNER"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"cycleMonths\":\"abc\"}"))
+            .andExpect(status().isBadRequest());
+
+        verify(itemService, never()).updateItem(anyLong(), anyLong(), any());
     }
 }

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
 import com.wanted.chagok.domain.item.dto.ItemListResponse;
+import com.wanted.chagok.domain.item.dto.ItemUpdateRequest;
 import com.wanted.chagok.domain.item.service.ItemService;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
@@ -113,6 +114,47 @@ class ItemServiceDbTest {
                     assertThat(e.fieldErrors()).extracting("field").containsExactly("purpose.itemIds");
                 });
         }
+    }
+
+    @Test
+    @DisplayName("API 27 updateItem: 값이 DB에 저장되고 읽기 계약(주기 계산이 쓰는 ItemRef)에 바로 반영된다, 안 보낸 값은 그대로")
+    void updateItem_persistsAndIsVisibleToReader() {
+        ItemListResponse response = itemService.updateItem(shopA, oil, new ItemUpdateRequest(9, 12_000, null));
+
+        assertThat(response.cycleMonths()).isEqualTo(9);
+        assertThat(response.cycleKm()).isEqualTo(12_000);
+        assertThat(response.active()).isTrue();
+        ItemRef ref = reader.findItems(shopA, List.of(oil)).get(oil);
+        assertThat(ref.cycleMonths()).isEqualTo(9);
+        assertThat(ref.cycleKm()).isEqualTo(12_000);
+        assertThat(jdbc.queryForObject("SELECT cycle_months FROM service_item WHERE id = ?", Integer.class, oil)).isEqualTo(9);
+    }
+
+    @Test
+    @DisplayName("API 27 updateItem: 끄면 쓰는 항목에서 빠지고 requireActiveItems가 거절한다, 다시 켜면 돌아온다")
+    void updateItem_activeToggleAffectsReader() {
+        itemService.updateItem(shopA, oil, new ItemUpdateRequest(null, null, false));
+
+        assertThat(reader.findActiveItems(shopA)).extracting(ItemRef::itemId).containsExactly(filter);
+        assertThatThrownBy(() -> reader.requireActiveItems(shopA, List.of(oil), "purpose.itemIds"))
+            .isInstanceOf(BusinessException.class);
+
+        itemService.updateItem(shopA, oil, new ItemUpdateRequest(null, null, true));
+        assertThat(reader.findActiveItems(shopA)).extracting(ItemRef::itemId).containsExactly(oil, filter);
+    }
+
+    @Test
+    @DisplayName("X8 API 27: 남의 정비소 항목 id는 404이고 그 항목은 바뀌지 않는다, 없는 id도 404")
+    void updateItem_otherShopIsNotFoundAndUntouched() {
+        assertThatThrownBy(() -> itemService.updateItem(shopA, otherShopItem, new ItemUpdateRequest(1, 1, false)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+        assertThatThrownBy(() -> itemService.updateItem(shopA, 999_999L, new ItemUpdateRequest(1, null, null)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+
+        ItemRef untouched = reader.findItems(shopB, List.of(otherShopItem)).get(otherShopItem);
+        assertThat(untouched.cycleMonths()).isEqualTo(6);
+        assertThat(untouched.cycleKm()).isEqualTo(10_000);
+        assertThat(untouched.active()).isTrue();
     }
 
     private long insertShop(String name, String phone) {

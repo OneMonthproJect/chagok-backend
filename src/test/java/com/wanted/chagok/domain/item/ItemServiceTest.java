@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import com.wanted.chagok.domain.item.api.ItemRef;
 import com.wanted.chagok.domain.item.dto.ItemListResponse;
+import com.wanted.chagok.domain.item.dto.ItemUpdateRequest;
 import com.wanted.chagok.domain.item.entity.ServiceItem;
 import com.wanted.chagok.domain.item.repository.ServiceItemRepository;
 import com.wanted.chagok.domain.item.service.ItemService;
@@ -18,6 +19,7 @@ import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -143,5 +145,50 @@ class ItemServiceTest {
         when(repository.findByShopIdAndActiveTrueOrderBySortOrderAscIdAsc(SHOP)).thenReturn(List.of(item(2, true), item(1, true)));
 
         assertThat(service().findActiveItems(SHOP)).extracting(ItemRef::itemId).containsExactly(2L, 1L);
+    }
+
+    @Test
+    @DisplayName("27: 보낸 필드만 바꾸고 나머지는 그대로")
+    void updateItem_changesOnlySentFields() {
+        ServiceItem target = item(3, true);
+        when(repository.findByIdAndShopId(3L, SHOP)).thenReturn(Optional.of(target));
+        int km = target.getCycleKm();
+
+        ItemListResponse result = service().updateItem(SHOP, 3L, new ItemUpdateRequest(9, null, null));
+
+        assertThat(result.cycleMonths()).isEqualTo(9);
+        assertThat(result.cycleKm()).isEqualTo(km);
+        assertThat(result.active()).isTrue();
+    }
+
+    @Test
+    @DisplayName("27: 켜기·끄기와 세 값을 함께 바꾼다")
+    void updateItem_changesAll() {
+        ServiceItem target = item(3, true);
+        when(repository.findByIdAndShopId(3L, SHOP)).thenReturn(Optional.of(target));
+
+        ItemListResponse result = service().updateItem(SHOP, 3L, new ItemUpdateRequest(12, 20_000, false));
+
+        assertThat(result.cycleMonths()).isEqualTo(12);
+        assertThat(result.cycleKm()).isEqualTo(20_000);
+        assertThat(result.active()).isFalse();
+    }
+
+    @Test
+    @DisplayName("27: 없거나 남의 정비소 항목이면 404 NOT_FOUND")
+    void updateItem_notFound() {
+        when(repository.findByIdAndShopId(99L, SHOP)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service().updateItem(SHOP, 99L, new ItemUpdateRequest(null, null, false)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("27: 바꿀 값이 하나도 없으면 400 INVALID_INPUT, 조회도 하지 않는다")
+    void updateItem_emptyBody() {
+        assertThatThrownBy(() -> service().updateItem(SHOP, 3L, new ItemUpdateRequest(null, null, null)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT));
+
+        verifyNoInteractions(repository);
     }
 }

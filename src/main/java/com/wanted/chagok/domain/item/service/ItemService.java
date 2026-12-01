@@ -3,9 +3,11 @@ package com.wanted.chagok.domain.item.service;
 import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
 import com.wanted.chagok.domain.item.dto.ItemListResponse;
+import com.wanted.chagok.domain.item.dto.ItemUpdateRequest;
 import com.wanted.chagok.domain.item.entity.ServiceItem;
 import com.wanted.chagok.domain.item.repository.ServiceItemRepository;
 import com.wanted.chagok.global.error.BusinessException;
+import com.wanted.chagok.global.error.ErrorCode;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -40,6 +42,21 @@ public class ItemService implements ItemReader {
         return items.findByShopIdOrderBySortOrderAscIdAsc(shopId).stream()
             .map(ItemListResponse::from)
             .toList();
+    }
+
+    /**
+     * API 27 항목 기준표 수정 (08 8장 27, F-ITEM-01). 그 정비소의 항목만(없거나 남의 정비소는 404, X8), 보낸 필드만 바꾼다.
+     * 보낼 값이 하나도 없으면 400. 상태는 저장하지 않으므로 바꾼 값은 다음 계산부터 바로 쓰인다.
+     */
+    @Transactional
+    public ItemListResponse updateItem(long shopId, long itemId, ItemUpdateRequest request) {
+        if (request.isEmpty()) {
+            throw BusinessException.invalidField("body", "바꿀 값을 하나 이상 보내야 합니다.");
+        }
+        ServiceItem item = items.findByIdAndShopId(itemId, shopId)
+            .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        item.update(request.cycleMonths(), request.cycleKm(), request.active());
+        return ItemListResponse.from(item);
     }
 
     @Override

@@ -40,7 +40,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 지난 예약 정정(API 40)과 이력 조회(API 41)를 실제 표(V1·V2)·실제 account 구현·실제 보안 필터로 확인한다 (08 7.1 40·41번, R25~R29, X14):
  * STATUS·MEMO 이력 행이 V2 CHECK를 지나 저장되는 것, 토큰의 역할로 가려지는 403(정비사의 상태 정정·담당이 아닌 정비사·기간 4일째),
  * 허용표 밖이면 이력이 남지 않는 것, 41의 순서·이름·빈 목록, 다른 정비소 404. 앱 전체가 뜨므로 MySQL이 필요하다
- * ({@code ./gradlew dbTest}). 정비소·계정·고객·차량은 이 테스트가 넣고 롤백한다. 날짜는 실제 오늘({@code Asia/Seoul}) 기준이다.
+ * ({@code ./gradlew dbTest}). 정비소·계정·고객·차량은 이 테스트가 넣고 롤백한다. 업무 날짜·시각과 이 테스트가 넣는 행의 시각은 고정 Clock({@code BUSINESS_CLOCK}) 기준이다(실제 시계를 섞으면 날짜가 지나며 이력 순서가
+ * 뒤집힌다, #177). JWT 만료와 약관 동의 기록은 실제 시계지만 판정에 쓰지 않는다.
  */
 @Tag("db")
 @SpringBootTest
@@ -283,25 +284,25 @@ class ReservationCorrectionDbTest {
     }
 
     private long insertShop(String name) {
-        jdbc.update("INSERT INTO shop (name, phone, created_at) VALUES (?, ?, ?)", name, "02-000-0000", LocalDateTime.now());
+        jdbc.update("INSERT INTO shop (name, phone, created_at) VALUES (?, ?, ?)", name, "02-000-0000", LocalDateTime.now(BUSINESS_CLOCK));
         return lastInsertId();
     }
 
     private long insertStaff(long shopId, String loginId, String name, String role) {
         jdbc.update("INSERT INTO staff (shop_id, login_id, password_hash, name, role, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            shopId, loginId, "x", name, role, LocalDateTime.now());
+            shopId, loginId, "x", name, role, LocalDateTime.now(BUSINESS_CLOCK));
         return lastInsertId();
     }
 
     private long insertCustomer(long shopId, String name, String phone) {
         jdbc.update("INSERT INTO customer (shop_id, name, phone, consent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-            shopId, name, phone, true, LocalDateTime.now(), LocalDateTime.now());
+            shopId, name, phone, true, LocalDateTime.now(BUSINESS_CLOCK), LocalDateTime.now(BUSINESS_CLOCK));
         return lastInsertId();
     }
 
     private long insertVehicle(long shopId, long customerId, String plate) {
         jdbc.update("INSERT INTO vehicle (shop_id, customer_id, plate_number, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-            shopId, customerId, plate, LocalDateTime.now(), LocalDateTime.now());
+            shopId, customerId, plate, LocalDateTime.now(BUSINESS_CLOCK), LocalDateTime.now(BUSINESS_CLOCK));
         return lastInsertId();
     }
 

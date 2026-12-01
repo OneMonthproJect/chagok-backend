@@ -142,16 +142,16 @@ class ReservationUpdateServiceTest {
     }
 
     @Test
-    @DisplayName("K10: 일시를 바꾸면(지난 예약이 오늘 이후의 유효 예약이 되므로) 담당이 비활성일 때 400 INVALID_INPUT(assigneeId)이고 저장하지 않는다")
+    @DisplayName("일시만 바꾸는 변경은 담당이 비활성이어도 막지 않는다(08 8.1 50 「막지 않는다」) — 담당 활성 확인을 하지 않고 저장한다")
     void changeTimeWithInactiveAssignee() {
         Reservation r = existing();
-        org.mockito.Mockito.doThrow(BusinessException.invalidField("assigneeId", "그 정비소의 사장·정비사를 선택해 주세요."))
-            .when(staffReader).requireActiveAssignee(SHOP, r.getAssigneeStaffId());
+        when(repository.findByVehiclesAndStatusFrom(anyLong(), anyCollection(), any(), any())).thenReturn(List.of(r));
 
-        assertInvalidInput(() -> service().update(ReservationTestStaff.owner(SHOP), RES_ID,
-            request(0, LocalDateTime.of(2026, 11, 28, 9, 0), null, null, null)), "assigneeId");
+        service().update(ReservationTestStaff.owner(SHOP), RES_ID,
+            request(0, LocalDateTime.of(2026, 11, 28, 9, 0), null, null, null));
 
-        verify(repository, never()).saveAndFlush(any());
+        verify(staffReader, never()).requireActiveAssignee(anyLong(), anyLong());
+        verify(repository).saveAndFlush(r);
     }
 
     @Test

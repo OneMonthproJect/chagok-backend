@@ -19,6 +19,9 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
 
     Page<Customer> findByShopIdAndStatusIn(long shopId, Collection<CustomerStatus> statuses, Pageable pageable);
 
+    /** 보관 기간 후보(API 48): 익명화 고객을 뺀 상태들. 쪽 나누기 없이 id 오름차순. */
+    java.util.List<Customer> findByShopIdAndStatusInOrderByIdAsc(long shopId, Collection<CustomerStatus> statuses);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Customer> findForUpdateByIdAndShopId(Long id, long shopId);
 

@@ -5,6 +5,7 @@ import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.customer.api.CustomerRef;
 import com.wanted.chagok.domain.customer.api.CustomerStatus;
 import com.wanted.chagok.domain.customer.api.CustomerWriter;
+import com.wanted.chagok.domain.customer.api.RetentionCandidate;
 import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.customer.dto.CustomerCreateRequest;
@@ -25,6 +26,7 @@ import com.wanted.chagok.global.web.MileageRange;
 import com.wanted.chagok.global.web.PageLimit;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -88,6 +90,24 @@ public class CustomerService implements CustomerReader, CustomerWriter {
             .toList();
         return new CustomerPage(items, limit.page(), limit.size(), result.getTotalElements(),
             result.getTotalPages());
+    }
+
+    // LIMIT: CustomerReader.findRetentionCandidates 참고(정비소당 고객 수백 명 단위 가정, 전부 읽음)
+    @Override
+    public List<RetentionCandidate> findRetentionCandidates(long shopId) {
+        List<Customer> found = customers.findByShopIdAndStatusInOrderByIdAsc(shopId,
+            List.of(CustomerStatus.ACTIVE, CustomerStatus.INACTIVE));
+        if (found.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<VehicleRef>> byCustomer = vehicles
+            .findByShopIdAndCustomerIdInOrderByIdAsc(shopId, found.stream().map(Customer::getId).toList()).stream()
+            .collect(Collectors.groupingBy(Vehicle::getCustomerId,
+                Collectors.mapping(CustomerService::toVehicleRef, Collectors.toList())));
+        return found.stream()
+            .map(c -> new RetentionCandidate(c.getId(), c.getName(), c.getCreatedAt().toLocalDate(),
+                byCustomer.getOrDefault(c.getId(), List.of())))
+            .toList();
     }
 
     @Override
@@ -281,6 +301,32 @@ public class CustomerService implements CustomerReader, CustomerWriter {
         CustomerRef ref = lockCustomerWithVehicles(shopId, customerId);
         requireTransition(ref.status() != CustomerStatus.ANONYMIZED);
         return ref;
+    }
+
+    @Override
+    @Transactional
+    public RetentionCandidate lockCustomerForAnonymize(long shopId, long customerId) {
+        // 차량 → 고객 순으로 잠그는 것까지 43~45와 같다. 고객 등록일은 잠근 고객 행에서 읽는다.
+        List<Vehicle> locked = vehicles.findForUpdateByShopIdAndCustomerIdOrderByIdAsc(shopId, customerId);
+        Customer customer = lockOwnedCustomer(shopId, customerId);
+        requireTransition(customer.getStatus() != CustomerStatus.ANONYMIZED);
+        return new RetentionCandidate(customer.getId(), customer.getName(), customer.getCreatedAt().toLocalDate(),
+            locked.stream().map(CustomerService::toVehicleRef).toList());
+    }
+
+    @Override
+    @Transactional
+    public LocalDateTime anonymizeCustomer(long shopId, long customerId) {
+        Customer customer = lockOwnedCustomer(shopId, customerId);
+        // 앱 Clock(ClockConfig)이 초 단위로 틱하므로 DB DATETIME에 저장한 값과 응답 값이 같다
+        LocalDateTime now = LocalDateTime.now(clock);
+        customer.anonymize(now);
+        List<Vehicle> owned = vehicles.findByShopIdAndCustomerIdInOrderByIdAsc(shopId, List.of(customerId));
+        owned.forEach(Vehicle::anonymizePlate);
+        // 고객·차량은 한 트랜잭션이고, 한쪽이라도 실패하면 함께 취소된다 (D-82)
+        customers.saveAndFlush(customer);
+        vehicles.saveAllAndFlush(owned);
+        return now;
     }
 
     @Override

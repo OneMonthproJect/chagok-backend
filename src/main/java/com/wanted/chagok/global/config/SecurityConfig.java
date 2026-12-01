@@ -90,6 +90,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/customers/*/deactivate", "/api/customers/*/activate",
                     "/api/vehicles/*/deactivate", "/api/vehicles/*/activate").hasRole("OWNER")
                 .requestMatchers(HttpMethod.DELETE, "/api/customers/*").hasRole("OWNER")
+                // 48 보관 기간 경과 고객 목록·49 익명화도 사장만(정비사 403 FORBIDDEN, 08 8.4·K8). /api/** 규칙보다 먼저 둔다
+                .requestMatchers(HttpMethod.GET, "/api/customers/retention-due").hasRole("OWNER")
+                .requestMatchers(HttpMethod.POST, "/api/customers/*/anonymize").hasRole("OWNER")
                 .requestMatchers("/api/**").hasAnyRole("OWNER", "MECHANIC")
                 .anyRequest().denyAll())
             .oauth2ResourceServer(oauth -> oauth

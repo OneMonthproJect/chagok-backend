@@ -14,7 +14,9 @@ public interface CustomerWriter {
 
     /**
      * 방문 저장 트랜잭션의 첫 차량 조회에서 행을 잠근다. 잠금은 트랜잭션 종료까지 유지된다.
-     * 없거나 다른 정비소 차량이면 404 {@code NOT_FOUND}.
+     * 없거나 다른 정비소 차량이면 404 {@code NOT_FOUND}. 차량이 비활성이거나 그 고객이 {@code ACTIVE}가 아니면
+     * 409 {@code INVALID_STATUS_TRANSITION}이다 (04 F-CUS-10: 새 예약·예약 변경·방문 접수·정비 기록은 활성 고객·차량에만).
+     * 잠금 순서는 차량 → 고객이다 (고객·차량 비활성화·삭제와 서로 기다리다 멈추지 않게, lifecycle 메서드도 같은 순서).
      */
     VehicleRef getOwnedVehicleForVisit(long shopId, long vehicleId);
 
@@ -39,6 +41,41 @@ public interface CustomerWriter {
      * 주행거리 오류의 필드는 항상 {@code mileage}.
      */
     void applyVisit(long shopId, long vehicleId, Integer modelYear, Integer mileage, String modelYearField);
+
+    // ---- 고객·차량 비활성화·삭제 (F-CUS-10, API 43~47). screen/lifecycle이 아래 순서로 부른다 ----
+    // lock…For…: 대상 행을 잠그고(차량 id 오름차순 → 고객) 지금 상태를 확인한다. 소속 404 → 지금 상태 409 순서다.
+    // 주의: lock…For…는 그 트랜잭션의 첫 customer 조회여야 한다. 앞에서 getOwnedCustomer 같은 일반 읽기를 하면 영속성 컨텍스트의
+    // 낡은 status를 볼 수 있다. 이어서 호출한 쪽이 이력·유효 예약(업무 조건)을 확인한 뒤 변경 메서드를 부른다. 모두 호출한 쪽의 트랜잭션에 참여한다.
+
+    /** 고객 비활성화(43) 준비: 차량 → 고객을 잠그고 고객이 {@code ACTIVE}인지 확인한다(아니면 409 {@code INVALID_STATUS_TRANSITION}). 차량은 id 오름차순. */
+    CustomerRef lockCustomerForDeactivate(long shopId, long customerId);
+
+    /** 고객 활성화(44) 준비: 고객이 {@code INACTIVE}인지 확인한다(활성이거나 익명화면 409 {@code INVALID_STATUS_TRANSITION}). */
+    CustomerRef lockCustomerForActivate(long shopId, long customerId);
+
+    /** 고객 삭제(45) 준비: 익명화 고객이면 409 {@code INVALID_STATUS_TRANSITION}. 차량은 id 오름차순. */
+    CustomerRef lockCustomerForDelete(long shopId, long customerId);
+
+    /** 차량 비활성화(46) 준비: 차량 → 고객을 잠그고 차량이 활성이고 고객이 {@code ACTIVE}인지 확인한다(아니면 409 {@code INVALID_STATUS_TRANSITION}). */
+    VehicleRef lockVehicleForDeactivate(long shopId, long vehicleId);
+
+    /** 차량 활성화(47) 준비: 차량이 비활성이고 고객이 {@code ACTIVE}인지 확인한다(아니면 409 {@code INVALID_STATUS_TRANSITION}). */
+    VehicleRef lockVehicleForActivate(long shopId, long vehicleId);
+
+    /** 잠근 고객을 {@code INACTIVE}로 바꾼다. 차량의 {@code active}는 바꾸지 않는다. 바뀐 상태를 돌려준다. */
+    CustomerStatus deactivateCustomer(long shopId, long customerId);
+
+    /** 잠근 고객을 {@code ACTIVE}로 바꾼다. 바뀐 상태를 돌려준다. */
+    CustomerStatus activateCustomer(long shopId, long customerId);
+
+    /** 잠근 고객과 그 고객의 차량을 모두 지운다(차량 → 고객 순, 같은 트랜잭션). 이력이 없다는 확인은 호출한 쪽이 이미 했다. */
+    void deleteCustomerWithVehicles(long shopId, long customerId);
+
+    /** 잠근 차량을 비활성으로 바꾼다. 바뀐 {@code active}(false)를 돌려준다. */
+    boolean deactivateVehicle(long shopId, long vehicleId);
+
+    /** 잠근 차량을 활성으로 바꾼다. 바뀐 {@code active}(true)를 돌려준다. */
+    boolean activateVehicle(long shopId, long vehicleId);
 
     /**
      * 차량의 연식이나 최근 주행거리가 비어 있으면 첫 저장·접수 때 요청에 있어야 한다는 규칙의 한 곳 (D-58, 08 12·39).

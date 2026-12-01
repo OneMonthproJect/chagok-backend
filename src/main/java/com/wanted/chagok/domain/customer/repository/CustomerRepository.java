@@ -1,10 +1,14 @@
 package com.wanted.chagok.domain.customer.repository;
 
 import com.wanted.chagok.domain.customer.entity.Customer;
+import com.wanted.chagok.domain.customer.api.CustomerStatus;
+import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -13,7 +17,10 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
 
     Optional<Customer> findByIdAndShopId(Long id, long shopId);
 
-    Page<Customer> findByShopId(long shopId, Pageable pageable);
+    Page<Customer> findByShopIdAndStatusIn(long shopId, Collection<CustomerStatus> statuses, Pageable pageable);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Customer> findForUpdateByIdAndShopId(Long id, long shopId);
 
     /** 신규 고객 수(F-STAT-01): {@code created_at}이 [start, end) 안. */
     long countByShopIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(long shopId, java.time.LocalDateTime start,
@@ -31,11 +38,13 @@ public interface CustomerRepository extends JpaRepository<Customer, Long> {
     @Query("""
         select c from Customer c
         where c.shopId = :shopId
+          and c.status in :statuses
           and (replace(replace(c.name, ' ', ''), '-', '') like :pattern escape '!'
             or replace(c.phone, '-', '') like :pattern escape '!'
             or exists (select 1 from Vehicle v
                        where v.shopId = c.shopId and v.customerId = c.id
                          and replace(replace(v.plateNumber, ' ', ''), '-', '') like :pattern escape '!'))
         """)
-    Page<Customer> search(@Param("shopId") long shopId, @Param("pattern") String pattern, Pageable pageable);
+    Page<Customer> search(@Param("shopId") long shopId, @Param("pattern") String pattern,
+                          @Param("statuses") Collection<CustomerStatus> statuses, Pageable pageable);
 }

@@ -59,4 +59,10 @@ public interface ReservationReader {
      * @param assigneeId 담당 직원 번호
      */
     Optional<ReservationRef> findEarliestActiveByAssignee(long shopId, long assigneeId);
+
+    /**
+     * 그 차량들에 예약이 상태와 무관하게(취소·방문 완료 포함) 하나라도 있는지. 고객 삭제(API 45)의 "이력 있음" 판정에 쓴다
+     * (04 F-CUS-10 K11). 입력이 비어 있으면 false.
+     */
+    boolean existsAnyReservation(long shopId, Collection<Long> vehicleIds);
 }

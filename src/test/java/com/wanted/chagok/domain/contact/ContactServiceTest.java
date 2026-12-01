@@ -16,6 +16,8 @@ import com.wanted.chagok.domain.contact.entity.ContactResult;
 import com.wanted.chagok.domain.contact.repository.ContactLogRepository;
 import com.wanted.chagok.domain.contact.service.ContactService;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
+import com.wanted.chagok.domain.customer.api.CustomerRef;
+import com.wanted.chagok.domain.customer.api.CustomerStatus;
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
@@ -25,6 +27,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -46,6 +49,36 @@ class ContactServiceTest {
     private final ContactLogRepository repository = mock(ContactLogRepository.class);
     private final CustomerReader customerReader = mock(CustomerReader.class);
     private final ContactService service = new ContactService(repository, customerReader, clock);
+
+    private static CustomerRef customerRef(CustomerStatus status) {
+        return new CustomerRef(CUSTOMER, "김민수", "010-0000-0001", true, List.of(), 0, status);
+    }
+
+    @BeforeEach
+    void ownedActiveCustomer() {
+        when(customerReader.getOwnedCustomer(SHOP, CUSTOMER)).thenReturn(customerRef(CustomerStatus.ACTIVE));
+    }
+
+    @Test
+    @DisplayName("K16 비활성 고객의 연락 결과는 기록할 수 있다")
+    void recordForInactiveCustomer() {
+        when(customerReader.getOwnedCustomer(SHOP, CUSTOMER)).thenReturn(customerRef(CustomerStatus.INACTIVE));
+        saveAssignsId();
+
+        assertThat(service.record(SHOP, STAFF, new ContactCreateRequest(CUSTOMER, ContactResult.CONTACTED, null)).contactId())
+            .isEqualTo(15L);
+    }
+
+    @Test
+    @DisplayName("K18 익명화 고객의 연락 결과는 409 INVALID_STATUS_TRANSITION이고 저장하지 않는다")
+    void recordForAnonymizedCustomer() {
+        when(customerReader.getOwnedCustomer(SHOP, CUSTOMER)).thenReturn(customerRef(CustomerStatus.ANONYMIZED));
+
+        assertThatThrownBy(() -> service.record(SHOP, STAFF, new ContactCreateRequest(CUSTOMER, ContactResult.CONTACTED, null)))
+            .isInstanceOfSatisfying(BusinessException.class,
+                e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_STATUS_TRANSITION));
+        verify(repository, never()).save(any(ContactLog.class));
+    }
 
     private void saveAssignsId() {
         when(repository.save(any(ContactLog.class))).thenAnswer(inv -> {

@@ -18,7 +18,9 @@ import com.wanted.chagok.domain.account.entity.PlatformAdmin;
 import com.wanted.chagok.domain.account.entity.Staff;
 import com.wanted.chagok.domain.account.repository.PlatformAdminRepository;
 import com.wanted.chagok.domain.account.repository.StaffRepository;
+import com.wanted.chagok.domain.account.service.AccountStatusService;
 import com.wanted.chagok.domain.account.service.AuthService;
+import com.wanted.chagok.domain.account.service.TermsPolicy;
 import com.wanted.chagok.domain.shop.api.ShopReader;
 import com.wanted.chagok.domain.shop.api.ShopRef;
 import com.wanted.chagok.global.auth.JwtIssuer;
@@ -55,6 +57,8 @@ class AuthServiceTest {
     private final StaffRepository staffRepository = mock(StaffRepository.class);
     private final PlatformAdminRepository adminRepository = mock(PlatformAdminRepository.class);
     private final ShopReader shopReader = mock(ShopReader.class);
+    private static final String TERMS_VERSION = "2026-11-23";
+    private final AccountStatusService accountStatusService = mock(AccountStatusService.class);
     /** 서비스가 쓰는 인코더(호출 횟수를 확인하려고 spy). 테스트 데이터의 해시는 스텁 도중 호출해도 안전한 별도 인코더로 만든다. */
     private final PasswordEncoder encoder = spy(new BCryptPasswordEncoder());
     private final PasswordEncoder hasher = new BCryptPasswordEncoder();
@@ -66,8 +70,9 @@ class AuthServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new AuthService(staffRepository, adminRepository, shopReader, encoder, new JwtIssuer(secret, clock));
-        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", "02-000-0000")));
+        service = new AuthService(staffRepository, adminRepository, shopReader, encoder, new JwtIssuer(secret, clock),
+            accountStatusService, new TermsPolicy(TERMS_VERSION));
+        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", "02-000-0000", false)));
     }
 
     private Staff staff(long id, long shopId, String loginId, String rawPassword, String name, StaffRole role) {
@@ -111,10 +116,36 @@ class AuthServiceTest {
 
         assertThat(response.tokenType()).isEqualTo("Bearer");
         assertThat(response.expiresIn()).isEqualTo(43_200);
-        assertThat(response.staff()).isEqualTo(new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터"));
+        assertThat(response.staff()).isEqualTo(new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터", false, false, null));
         Jwt jwt = decoder.decode(response.accessToken());
         assertThat(TokenClaims.principalOf(jwt)).contains(new LoginStaff(1, 1, StaffRole.OWNER));
         assertThat(jwt.getExpiresAt()).isEqualTo(NOW.plusSeconds(43_200));
+    }
+
+    @Test
+    @DisplayName("01 정지된 정비소: 비밀번호가 맞아도 403 SHOP_SUSPENDED, 비밀번호가 틀리면 LOGIN_FAILED (정지 여부를 알려 주지 않는다)")
+    void suspendedShopBlocksLoginOnlyAfterPasswordCheck() {
+        givenOwner();
+        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", "02-000-0000", true)));
+
+        assertThatThrownBy(() -> service.login(new LoginRequest("owner_a", "1234")))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.SHOP_SUSPENDED));
+        assertLoginFailed(() -> service.login(new LoginRequest("owner_a", "wrong")));
+    }
+
+    @Test
+    @DisplayName("01·03 임시 비밀번호 계정: passwordChangeRequired=true, 약관은 사장이고 동의 전일 때만 termsAgreementRequired·termsVersion")
+    void loginCarriesAccountStatusFlags() {
+        Staff temp = staff(1, 1, "owner_a", "1234", "박사장", StaffRole.OWNER);
+        ReflectionTestUtils.setField(temp, "passwordChangeRequired", true);
+        when(staffRepository.findByLoginId("owner_a")).thenReturn(Optional.of(temp));
+        when(accountStatusService.termsAgreementRequired(temp)).thenReturn(true);
+
+        MeResponse me = service.login(new LoginRequest("owner_a", "1234")).staff();
+
+        assertThat(me.passwordChangeRequired()).isTrue();
+        assertThat(me.termsAgreementRequired()).isTrue();
+        assertThat(me.termsVersion()).isEqualTo(TERMS_VERSION);
     }
 
     @Test
@@ -222,7 +253,7 @@ class AuthServiceTest {
 
         MeResponse me = service.me(new LoginStaff(1, 1, StaffRole.OWNER));
 
-        assertThat(me).isEqualTo(new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터"));
+        assertThat(me).isEqualTo(new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터", false, false, null));
         verify(staffRepository).findByIdAndShopId(1L, 1L);
         verify(staffRepository, never()).findById(org.mockito.ArgumentMatchers.anyLong());
     }

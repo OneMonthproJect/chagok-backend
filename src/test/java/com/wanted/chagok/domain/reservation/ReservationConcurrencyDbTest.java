@@ -95,6 +95,7 @@ class ReservationConcurrencyDbTest {
         itemOld = insertItem("OLD_ITEM", 1);
         itemX = insertItem("ITEM_X", 2);
         itemY = insertItem("ITEM_Y", 3);
+        com.wanted.chagok.global.auth.TestTermsAgreement.agreeShop(jdbc, shopId);
     }
 
     @AfterEach
@@ -105,6 +106,7 @@ class ReservationConcurrencyDbTest {
         jdbc.update("DELETE FROM vehicle WHERE shop_id = ?", shopId);
         jdbc.update("DELETE FROM customer WHERE shop_id = ?", shopId);
         jdbc.update("DELETE FROM service_item WHERE shop_id = ?", shopId);
+        jdbc.update("DELETE FROM terms_agreement WHERE shop_id = ?", shopId);
         jdbc.update("DELETE FROM staff WHERE shop_id = ?", shopId);
         jdbc.update("DELETE FROM shop WHERE id = ?", shopId);
     }

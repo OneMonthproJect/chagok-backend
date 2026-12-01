@@ -25,6 +25,10 @@ public class Shop {
     @Column(name = "phone", nullable = false, length = 20)
     private String phone;
 
+    // ACTIVE | SUSPENDED (V1 ck_shop_status). 지금은 읽기만 한다 — 정지·재개 전이는 API 33·34(P1 30-b)가 더한다
+    @Column(name = "status", nullable = false, length = 20)
+    private String status;
+
     protected Shop() {
     }
 
@@ -38,5 +42,10 @@ public class Shop {
 
     public String getPhone() {
         return phone;
+    }
+
+    /** 정지된 정비소인가 (08 01 {@code SHOP_SUSPENDED}, 07 3.2). */
+    public boolean isSuspended() {
+        return "SUSPENDED".equals(status);
     }
 }

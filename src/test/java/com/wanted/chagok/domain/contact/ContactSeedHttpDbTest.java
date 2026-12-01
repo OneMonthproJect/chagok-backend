@@ -68,6 +68,7 @@ class ContactSeedHttpDbTest {
         jdbc = new JdbcTemplate(dataSource);
         Connection connection = DataSourceUtils.getConnection(dataSource);
         ScriptUtils.executeSqlScript(connection, new EncodedResource(SEED, StandardCharsets.UTF_8));
+        com.wanted.chagok.global.auth.TestTermsAgreement.agreeAllOwners(jdbc);
         today = LocalDate.now(ClockConfig.SEOUL);
         shopA = jdbc.queryForObject("SELECT id FROM shop WHERE name = '차곡카센터'", Long.class);
         mechStaffId = jdbc.queryForObject("SELECT id FROM staff WHERE login_id = 'mech_a'", Long.class);

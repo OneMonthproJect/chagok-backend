@@ -8,17 +8,22 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import com.wanted.chagok.global.auth.TestAccountFixture;
 
 /**
  * 실제 서블릿 컨테이너(RANDOM_PORT)로 오류가 {@code /error}로 넘어가는 경로를 확인한다 (#17). MockMvc는 ERROR 디스패치를 하지 않아
  * 보안 필터가 그 디스패치를 {@code anyRequest().denyAll()}로 막아 상태 코드를 403으로 바꾸는 문제를 재현하지 못한다.
- * 앱 전체가 뜨므로 MySQL이 필요하다({@code ./gradlew dbTest}). 데이터는 넣지 않는다.
+ * 앱 전체가 뜨므로 MySQL이 필요하다({@code ./gradlew dbTest}). 토큰의 계정 행이 있어야 하므로(08 0.6) 정비소·계정 한 벌을 넣고(커밋) 끝나면 지운다.
  */
 @Tag("db")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -32,8 +37,23 @@ class ErrorDispatchDbTest {
 
     private final HttpClient client = HttpClient.newHttpClient();
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    private TestAccountFixture fixture;
+
+    @BeforeEach
+    void insertAccounts() {
+        fixture = TestAccountFixture.create(jdbc);
+    }
+
+    @AfterEach
+    void deleteAccounts() {
+        fixture.delete(jdbc);
+    }
+
     private String ownerToken() {
-        return "Bearer " + TestJwts.sign(secret, TestJwts.staff(1, 1, "OWNER", Instant.now().plusSeconds(3_600)));
+        return "Bearer " + TestJwts.sign(secret, TestJwts.staff(fixture.ownerId(), fixture.shopId(), "OWNER", Instant.now().plusSeconds(3_600)));
     }
 
     private HttpResponse<String> send(String method, String rawPath, String accept, String token) throws Exception {

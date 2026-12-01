@@ -45,6 +45,9 @@ server:
 chagok:
   jwt:
     secret: ${JWT_SECRET}
+  # 서비스 이용약관의 현재 버전 (08 03·52, 04 F-AUTH-04). 약관 전문이 확정되면 이 값만 바꾼다. 형식은 날짜 문자열(예: 2026-11-23, 20자 이하)
+  terms:
+    version: ${TERMS_VERSION:2026-11-23}
 
 # 모든 로그 줄에 요청 ID (RequestIdFilter, CONVENTIONS 6장)
 logging:

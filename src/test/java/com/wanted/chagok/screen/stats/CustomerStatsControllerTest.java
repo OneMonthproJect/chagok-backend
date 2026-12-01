@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.wanted.chagok.global.auth.TestJwts;
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.config.JacksonConfig;
+import com.wanted.chagok.global.auth.TestAccountStatusConfig;
 import com.wanted.chagok.global.config.SecurityConfig;
 import com.wanted.chagok.global.error.GlobalExceptionHandler;
 import com.wanted.chagok.screen.stats.controller.CustomerStatsController;
@@ -30,7 +31,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /** API 30 (08 8.2): 실제 보안 규칙·검증·전역 처리기를 거친 요청/응답 모양. Service는 목. 집계 규칙은 {@link CustomerStatsServiceTest}. */
 @WebMvcTest(CustomerStatsController.class)
-@Import({SecurityConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, TestAccountStatusConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class})
 @TestPropertySource(properties = "chagok.jwt.secret=" + CustomerStatsControllerTest.SECRET)
 class CustomerStatsControllerTest {
 

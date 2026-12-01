@@ -143,6 +143,29 @@ class AccountFlowDbTest {
     }
 
     @Test
+    @DisplayName("순서: 상태 확인이 역할 규칙보다 먼저 — 임시 비밀번호 정비사가 사장 전용 52를 부르면 FORBIDDEN이 아니라 PASSWORD_CHANGE_REQUIRED (08 0.6)")
+    void statusCheckRunsBeforeRoleRule() throws Exception {
+        jdbc.update("UPDATE staff SET password_change_required = TRUE WHERE login_id = ?", mechanicLogin);
+        String mechanic = login(mechanicLogin, TEMP);
+
+        mvc.perform(post("/api/me/terms-agreement").header("Authorization", mechanic)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"termsVersion\":\"" + TestTermsAgreement.CURRENT_VERSION + "\"}"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("PASSWORD_CHANGE_REQUIRED"));
+    }
+
+    @Test
+    @DisplayName("X18: 약관 동의 전 사장이 관리자 API를 부르면 상태 코드가 아니라 FORBIDDEN (관리자 경로는 상태 확인을 거치지 않는다)")
+    void ownerBeforeTermsOnAdminApiIsForbidden() throws Exception {
+        String owner = login(ownerLogin, TEMP); // 임시 비밀번호·약관 미동의 상태
+
+        mvc.perform(post("/api/admin/shops/" + shopA + "/owner-password-reset").header("Authorization", owner)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"temporaryPassword\":\"Reset#5678\"}"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+    }
+
+    @Test
     @DisplayName("35: 관리자 재발급 → 이미 받은 사장 토큰도 다음 요청부터 403 PASSWORD_CHANGE_REQUIRED, 정비소·계정은 그대로, 다른 정비소 사장 영향 없음 (X20)")
     void adminResetBlocksExistingOwnerToken() throws Exception {
         TestTermsAgreement.agreeAllOwners(jdbc);

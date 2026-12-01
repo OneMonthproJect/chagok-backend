@@ -110,6 +110,12 @@ public class ReservationService implements ReservationReader {
         return active;
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public boolean existsAnyReservation(long shopId, Collection<Long> vehicleIds) {
+        return !vehicleIds.isEmpty() && reservationRepository.existsByShopIdAndVehicleIdIn(shopId, vehicleIds);
+    }
+
     /**
      * 홈의 오늘 예약(API 04)용 하루치 조회. 목록은 15번(기간 조회)의 조립을 그대로 쓴다(같은 모양, 같은 N+1 방지).
      * 목록은 취소를 포함하고, 건수만 취소를 뺀다(D-63 B05). 방문 완료는 건수에 포함한다.

@@ -104,15 +104,18 @@ public class PanelService {
     private List<PanelResponse.ItemStatusBlock> itemStatuses(long shopId, long vehicleId, Set<Long> purposeItemIds) {
         LocalDate today = LocalDate.now(clock);
         List<ItemRef> items = itemReader.findActiveItems(shopId);
-        Map<Long, List<MaintenanceRecordRef>> recordsByItem = maintenanceReader
+        List<MaintenanceRecordRef> vehicleMaintenance = maintenanceReader
             .findRecordsByVehicle(shopId, List.of(vehicleId))
-            .getOrDefault(vehicleId, List.<MaintenanceRecordRef>of()).stream()
+            .getOrDefault(vehicleId, List.<MaintenanceRecordRef>of());
+        Map<Long, List<MaintenanceRecordRef>> recordsByItem = vehicleMaintenance.stream()
             .collect(Collectors.groupingBy(MaintenanceRecordRef::itemId));
+        // 월평균 주행거리(F-CYC-03)는 차량 단위라 그 차량의 모든 기록을 한 번 변환해 모든 항목 계산에 같이 넘긴다
+        List<CycleRecord> vehicleRecords = vehicleMaintenance.stream().map(PanelService::toCycleRecord).toList();
         return items.stream()
             .map(item -> {
                 List<MaintenanceRecordRef> itemRecords = recordsByItem.getOrDefault(item.itemId(), List.of());
                 ItemCycleResult r = calculator.calculate(new CycleRule(item.cycleMonths(), item.cycleKm()),
-                    itemRecords.stream().map(PanelService::toCycleRecord).toList(), today, null);
+                    itemRecords.stream().map(PanelService::toCycleRecord).toList(), today, null, vehicleRecords);
                 // 꼬리표는 상태를 바꾸지 않고, 10번과 같은 판정(cycle)을 그대로 싣는다 (04 F-CYC-02)
                 CycleNotes notes = calculator.judgeNotes(itemRecords.stream().map(PanelService::toNoteRecord).toList());
                 return new PanelResponse.ItemStatusBlock(item.itemId(), item.code(), item.name(), r.status(),

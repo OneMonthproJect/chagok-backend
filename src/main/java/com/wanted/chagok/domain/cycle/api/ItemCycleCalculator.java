@@ -36,6 +36,23 @@ public interface ItemCycleCalculator {
     ItemCycleResult calculate(CycleRule rule, List<CycleRecord> records, LocalDate today, Integer visitMileage);
 
     /**
+     * 위 {@link #calculate(CycleRule, List, LocalDate, Integer)}에 차량의 월평균 주행거리 추정을 더한다 (04 F-CYC-03, P1). 다음 정비일은
+     * 기간 기준과 km 기준 도달 예상일 중 <b>먼저 오는 날</b>이고, 임박·도래는 그 날짜로 판정한다. 기준 기록·다음 km는 그대로다.
+     *
+     * <p>월평균은 차량 하나에 하나라(항목 무관) 호출하는 쪽이 그 차량의 <b>모든</b> 정비 기록을 {@code vehicleRecords}로 넘긴다. 이 값에서
+     * 주행거리({@link CycleRecord#mileage()})가 있는 기록만 (기록일, km) 점으로 세며, 구분·항목 사용 여부와 무관하고 방문 때 입력한
+     * 주행거리({@code visitMileage})와 차량의 최근 주행거리는 넣지 않는다. 같은 기록일의 점은 하나로 보고 km는 그날 가장 큰 값을 쓴다.
+     * 서로 다른 기록일이 2개 미만이거나 월평균이 0 이하(뒤 km ≤ 앞 km)이면 환산하지 않고 기간 기준만 쓴다(T17~T19).
+     *
+     * <p>예상일 = 기준 기록일 + ⌊주기 km × 두 기록일 사이 일수 ÷ (최근 km − 가장 오래된 km)⌋일. 월평균(= 30 × km 차 ÷ 일수)을 먼저 구해 반올림하지
+     * 않고 정수로 계산해 04의 「주기 km × 30 ÷ 월평균(소수점 버림)」과 같은 값을 얻는다. 도래 이유는 예상일로 도래해도 {@code DATE}다.
+     *
+     * @param vehicleRecords 그 차량의 정비 기록 전부(항목 구분 없이). 비어 있으면 4인자 계산과 같다
+     */
+    ItemCycleResult calculate(CycleRule rule, List<CycleRecord> records, LocalDate today, Integer visitMileage,
+                              List<CycleRecord> vehicleRecords);
+
+    /**
      * 지난 방문 거절·지난 점검 주의 표시를 판정한다 (04 F-CYC-02, T14·T15). 상태 계산({@link #calculate})과 별개이며
      * 상태를 바꾸지 않는다. 표시 판정의 단일 원본이라 다른 곳에서 날짜 비교로 표시를 다시 계산하지 않는다 (CONVENTIONS 4장).
      *

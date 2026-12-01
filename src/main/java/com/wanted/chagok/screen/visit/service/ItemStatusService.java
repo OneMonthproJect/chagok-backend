@@ -80,13 +80,14 @@ public class ItemStatusService {
         Map<Long, List<MaintenanceRecordRef>> byVehicle = maintenanceReader.findRecordsByVehicle(shopId, vehicleIds);
         Map<Long, StatusCount> result = new LinkedHashMap<>();
         for (Long vehicleId : vehicleIds) {
-            Map<Long, List<MaintenanceRecordRef>> recordsByItem =
-                byItem(byVehicle.getOrDefault(vehicleId, List.<MaintenanceRecordRef>of()));
+            List<MaintenanceRecordRef> vehicleRecords = byVehicle.getOrDefault(vehicleId, List.<MaintenanceRecordRef>of());
+            Map<Long, List<MaintenanceRecordRef>> recordsByItem = byItem(vehicleRecords);
+            List<CycleRecord> cycleVehicleRecords = vehicleRecords.stream().map(ItemStatusService::toCycleRecord).toList();
             // 도래·임박 수만 필요하므로 거절·주의 꼬리표(judgeNotes)는 판정하지 않는다
             int due = 0;
             int soon = 0;
             for (ItemRef item : items) {
-                ItemStatus status = calculate(item, recordsByItem, today, null).status();
+                ItemStatus status = calculate(item, recordsByItem, cycleVehicleRecords, today, null).status();
                 if (status == ItemStatus.DUE) {
                     due++;
                 } else if (status == ItemStatus.SOON) {
@@ -105,9 +106,11 @@ public class ItemStatusService {
     private List<ItemStatusResponse.Item> statuses(List<ItemRef> items, List<MaintenanceRecordRef> records,
         LocalDate today, Integer mileage) {
         Map<Long, List<MaintenanceRecordRef>> recordsByItem = byItem(records);
+        // 월평균 주행거리(F-CYC-03)는 차량 단위라 그 차량의 모든 기록을 한 번 변환해 모든 항목 계산에 같이 넘긴다
+        List<CycleRecord> vehicleRecords = records.stream().map(ItemStatusService::toCycleRecord).toList();
         return items.stream()
             .map(item -> {
-                ItemCycleResult r = calculate(item, recordsByItem, today, mileage);
+                ItemCycleResult r = calculate(item, recordsByItem, vehicleRecords, today, mileage);
                 CycleNotes notes = calculator.judgeNotes(
                     recordsByItem.getOrDefault(item.itemId(), List.of()).stream()
                         .map(ItemStatusService::toNoteRecord).toList());
@@ -119,10 +122,10 @@ public class ItemStatusService {
     }
 
     private ItemCycleResult calculate(ItemRef item, Map<Long, List<MaintenanceRecordRef>> recordsByItem,
-        LocalDate today, Integer mileage) {
+        List<CycleRecord> vehicleRecords, LocalDate today, Integer mileage) {
         List<CycleRecord> records = recordsByItem.getOrDefault(item.itemId(), List.of()).stream()
             .map(ItemStatusService::toCycleRecord).toList();
-        return calculator.calculate(new CycleRule(item.cycleMonths(), item.cycleKm()), records, today, mileage);
+        return calculator.calculate(new CycleRule(item.cycleMonths(), item.cycleKm()), records, today, mileage, vehicleRecords);
     }
 
     private static Map<Long, List<MaintenanceRecordRef>> byItem(List<MaintenanceRecordRef> records) {

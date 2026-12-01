@@ -100,6 +100,8 @@ public class TargetService {
                       ReservationRef activeReservation, LocalDate contactedAt, LocalDate today) {
         Map<Long, List<MaintenanceRecordRef>> recordsByItem = records.stream()
             .collect(Collectors.groupingBy(MaintenanceRecordRef::itemId));
+        // 월평균 주행거리(F-CYC-03)는 차량 단위라 그 차량의 모든 기록을 한 번 변환해 모든 항목 계산에 같이 넘긴다
+        List<CycleRecord> vehicleRecords = records.stream().map(TargetService::toCycleRecord).toList();
 
         List<TargetListResponse.TargetItem> targetItems = new ArrayList<>();
         boolean hasDue = false;
@@ -107,7 +109,7 @@ public class TargetService {
         for (ItemRef item : items) {
             List<MaintenanceRecordRef> itemRecords = recordsByItem.getOrDefault(item.itemId(), List.of());
             ItemCycleResult result = calculator.calculate(new CycleRule(item.cycleMonths(), item.cycleKm()),
-                itemRecords.stream().map(TargetService::toCycleRecord).toList(), today, null);
+                itemRecords.stream().map(TargetService::toCycleRecord).toList(), today, null, vehicleRecords);
             if (result.status() != ItemStatus.DUE && result.status() != ItemStatus.SOON) {
                 continue;
             }

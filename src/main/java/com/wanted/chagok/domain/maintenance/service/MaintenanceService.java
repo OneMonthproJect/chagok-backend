@@ -423,6 +423,12 @@ public class MaintenanceService implements MaintenanceReader {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public boolean existsAnyRecord(long shopId, Collection<Long> vehicleIds) {
+        return !vehicleIds.isEmpty() && records.existsByShopIdAndVehicleIdIn(shopId, vehicleIds);
+    }
+
+    @Override
     public Map<Long, List<LocalDate>> findVisitDates(long shopId, Collection<Long> vehicleIds) {
         if (vehicleIds == null || vehicleIds.isEmpty()) {
             return Map.of();

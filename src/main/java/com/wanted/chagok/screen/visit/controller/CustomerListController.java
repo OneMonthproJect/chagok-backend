@@ -30,7 +30,9 @@ public class CustomerListController {
     public ApiResponse<CustomerListResponse> search(@CurrentStaff LoginStaff staff,
         @RequestParam(required = false) @Size(max = 50, message = "50자 이하로 입력해 주세요.") String q,
         @RequestParam(required = false) Integer page,
-        @RequestParam(required = false) Integer size) {
-        return ApiResponse.ok(customerListService.search(staff.shopId(), q, PageLimit.of(page, size)));
+        @RequestParam(required = false) Integer size,
+        @RequestParam(defaultValue = "false") boolean includeInactive) {
+        return ApiResponse.ok(
+            customerListService.search(staff.shopId(), q, PageLimit.of(page, size), includeInactive));
     }
 }

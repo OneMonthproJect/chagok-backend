@@ -16,6 +16,9 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     /** {@code getOwned}의 바탕. 없거나 다른 정비소 것이면 비어 있다(둘을 구분하지 않는다, D-12). */
     Optional<Reservation> findByIdAndShopId(Long id, Long shopId);
 
+    /** 차량들의 예약이 상태와 무관하게 하나라도 있는지 (ReservationReader.existsAnyReservation). */
+    boolean existsByShopIdAndVehicleIdIn(Long shopId, Collection<Long> vehicleIds);
+
 
     /**
      * 차량들의 유효 예약 후보: 상태가 {@code status}이고 예약 일시가 {@code from} 이후. 이른 순서로 돌려준다.

@@ -31,8 +31,8 @@ public class CustomerListService {
         this.itemStatusService = itemStatusService;
     }
 
-    public CustomerListResponse search(long shopId, String q, PageLimit limit) {
-        CustomerPage page = customerReader.search(shopId, q, limit);
+    public CustomerListResponse search(long shopId, String q, PageLimit limit, boolean includeInactive) {
+        CustomerPage page = customerReader.search(shopId, q, limit, includeInactive);
         List<Long> vehicleIds = page.items().stream()
             .flatMap(c -> c.vehicles().stream())
             .map(CustomerPage.VehicleItem::vehicleId)
@@ -49,7 +49,7 @@ public class CustomerListService {
                     c.vehicles().stream()
                         .map(v -> new CustomerListResponse.VehicleItem(v.vehicleId(), v.plateNumber()))
                         .toList(),
-                    m.lastVisitDate(), m.visitCount(), m.hasUpcomingCheck());
+                    m.lastVisitDate(), m.visitCount(), m.hasUpcomingCheck(), c.status());
             })
             .toList();
         return new CustomerListResponse(items, page.page(), page.size(), page.totalElements(), page.totalPages());

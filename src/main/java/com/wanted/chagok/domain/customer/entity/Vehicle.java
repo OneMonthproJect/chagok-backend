@@ -52,6 +52,10 @@ public class Vehicle {
     @Column(name = "latest_mileage")
     private Integer latestMileage;
 
+    /** 차량 비활성 여부의 반대 (07 3.5, V4). 고객이 비활성이어도 이 값은 바뀌지 않는다 (04 F-CUS-10). */
+    @Column(nullable = false)
+    private boolean active = true;
+
     /** 동시 수정 확인용 번호 (07 4장, POL-124). 0에서 시작하고, 값이 바뀌어 저장될 때마다 JPA가 1 올린다. */
     @Version
     @Column(name = "version", nullable = false)
@@ -124,6 +128,29 @@ public class Vehicle {
         }
     }
 
+    /** 비활성화 (F-CUS-10, API 46). 이미 비활성이면 409 {@code INVALID_STATUS_TRANSITION}(멱등 아님). */
+    public void deactivate() {
+        if (!active) {
+            throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION);
+        }
+        this.active = false;
+    }
+
+    /** 활성화 (API 47). 이미 활성이면 409 {@code INVALID_STATUS_TRANSITION}. */
+    public void activate() {
+        if (active) {
+            throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION);
+        }
+        this.active = true;
+    }
+
+    /** 새 예약·방문 접수·정비 기록은 활성 차량에만 한다 (04 F-CUS-10). 비활성이면 409 {@code INVALID_STATUS_TRANSITION}. */
+    public void requireActive() {
+        if (!active) {
+            throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION);
+        }
+    }
+
     public Long getId() {
         return id;
     }
@@ -150,6 +177,10 @@ public class Vehicle {
 
     public Integer getLatestMileage() {
         return latestMileage;
+    }
+
+    public boolean isActive() {
+        return active;
     }
 
     public Integer getVersion() {

@@ -46,10 +46,10 @@ public class CustomerDetailService {
             .map(v -> {
                 StatusCount c = counts.getOrDefault(v.vehicleId(), none);
                 return new CustomerDetailResponse.Vehicle(v.vehicleId(), v.plateNumber(), v.model(), v.modelYear(),
-                    v.latestMileage(), c.dueCount(), c.soonCount());
+                    v.latestMileage(), v.active(), c.dueCount(), c.soonCount());
             })
             .toList();
         return new CustomerDetailResponse(customer.customerId(), customer.name(), customer.phone(), customer.consent(),
-            customer.version(), metrics.lastVisitDate(), metrics.visitCount(), metrics.hasUpcomingCheck(), vehicles);
+            customer.version(), metrics.lastVisitDate(), metrics.visitCount(), metrics.hasUpcomingCheck(), customer.status(), vehicles);
     }
 }

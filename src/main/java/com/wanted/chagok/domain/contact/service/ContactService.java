@@ -6,6 +6,10 @@ import com.wanted.chagok.domain.contact.dto.ContactCreateResponse;
 import com.wanted.chagok.domain.contact.entity.ContactLog;
 import com.wanted.chagok.domain.contact.repository.ContactLogRepository;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
+import com.wanted.chagok.domain.customer.api.CustomerRef;
+import com.wanted.chagok.domain.customer.api.CustomerStatus;
+import com.wanted.chagok.global.error.BusinessException;
+import com.wanted.chagok.global.error.ErrorCode;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -43,10 +47,20 @@ public class ContactService implements ContactReader {
      */
     @Transactional
     public ContactCreateResponse record(long shopId, long staffId, ContactCreateRequest request) {
-        customerReader.getOwnedCustomer(shopId, request.customerId());
+        CustomerRef customer = customerReader.getOwnedCustomer(shopId, request.customerId());
+        // 비활성 고객의 연락은 기록할 수 있지만 익명화 고객은 안 된다 (04 F-CUS-10 K16·K18)
+        if (customer.status() == CustomerStatus.ANONYMIZED) {
+            throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION);
+        }
         ContactLog saved = contactLogRepository.save(ContactLog.record(shopId, request.customerId(), request.result(),
             request.memo(), LocalDateTime.now(clock), staffId));
         return new ContactCreateResponse(saved.getId());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean existsAnyContact(long shopId, long customerId) {
+        return contactLogRepository.existsByShopIdAndCustomerId(shopId, customerId);
     }
 
     @Override

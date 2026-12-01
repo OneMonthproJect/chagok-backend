@@ -26,6 +26,20 @@ class ShopTest {
     }
 
     @Test
+    @DisplayName("32: 개설하면 ACTIVE이고 사업자등록번호는 하이픈을 뺀 숫자로 저장하며 개설한 관리자를 기록한다")
+    void openCreatesActiveShopWithDigitsOnlyBrn() {
+        Shop shop = Shop.open("새길카센터", "02-0000-0003", "123-45-67890", "서울시 새길구 새길로 1", 7L);
+
+        assertThat(shop.getName()).isEqualTo("새길카센터");
+        assertThat(shop.getPhone()).isEqualTo("02-0000-0003");
+        assertThat(shop.getStatus()).isEqualTo("ACTIVE");
+        assertThat(shop.isSuspended()).isFalse();
+        assertThat((String) ReflectionTestUtils.getField(shop, "brn")).isEqualTo("1234567890");
+        assertThat((String) ReflectionTestUtils.getField(shop, "shopAddress")).isEqualTo("서울시 새길구 새길로 1");
+        assertThat((Long) ReflectionTestUtils.getField(shop, "createdByAdminId")).isEqualTo(7L);
+    }
+
+    @Test
     @DisplayName("33: 이용 중 → 정지")
     void suspendActive() {
         Shop shop = shop("ACTIVE");

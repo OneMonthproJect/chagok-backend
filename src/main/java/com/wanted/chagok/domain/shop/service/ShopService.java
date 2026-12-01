@@ -2,6 +2,7 @@ package com.wanted.chagok.domain.shop.service;
 
 import com.wanted.chagok.domain.shop.api.ShopReader;
 import com.wanted.chagok.domain.shop.api.ShopRef;
+import com.wanted.chagok.domain.shop.api.ShopRegistrar;
 import com.wanted.chagok.domain.shop.dto.ShopListItem;
 import com.wanted.chagok.domain.shop.dto.ShopStatusResponse;
 import com.wanted.chagok.domain.shop.entity.Shop;
@@ -13,10 +14,10 @@ import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** {@link ShopReader} 구현. 다른 도메인은 이 클래스가 아니라 {@code shop.api}만 본다. */
+/** {@link ShopReader}·{@link ShopRegistrar} 구현. 다른 도메인은 이 클래스가 아니라 {@code shop.api}만 본다. */
 @Service
 @Transactional(readOnly = true)
-public class ShopService implements ShopReader {
+public class ShopService implements ShopReader, ShopRegistrar {
 
     private final ShopRepository shopRepository;
 
@@ -28,6 +29,13 @@ public class ShopService implements ShopReader {
     public Optional<ShopRef> findById(long shopId) {
         return shopRepository.findById(shopId)
             .map(shop -> new ShopRef(shop.getId(), shop.getName(), shop.getPhone(), shop.isSuspended()));
+    }
+
+    /** API 32: 정비소 한 행만 만든다. 사장 계정·기본 기준표는 호출하는 쪽이 각 도메인 api로 같은 트랜잭션에서 만든다. */
+    @Override
+    @Transactional
+    public long register(String name, String phone, String brn, String shopAddress, long createdByAdminId) {
+        return shopRepository.save(Shop.open(name, phone, brn, shopAddress, createdByAdminId)).getId();
     }
 
     /** API 31: 모든 정비소(정지 포함), {@code shopId} 오름차순. 없으면 빈 목록. */

@@ -26,6 +26,8 @@
       "Read(./**/.env.test)",
       "Bash(gh repo delete *)",
       "Bash(gh repo archive *)",
+      "Bash(gh repo -* delete *)",
+      "Bash(gh repo -* archive *)",
       "Bash(gh release delete *)",
       "Bash(gh secret set *)",
       "Bash(gh secret delete *)",

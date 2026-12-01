@@ -1,6 +1,7 @@
 package com.wanted.chagok.domain.contact.service;
 
 import com.wanted.chagok.domain.contact.api.ContactReader;
+import com.wanted.chagok.domain.contact.api.ContactWriter;
 import com.wanted.chagok.domain.contact.dto.ContactCreateRequest;
 import com.wanted.chagok.domain.contact.dto.ContactCreateResponse;
 import com.wanted.chagok.domain.contact.entity.ContactLog;
@@ -25,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 바꾸지 않는다: "연락 거부"도 동의를 자동으로 해제하지 않고(화면이 확인 대화상자를 띄운 뒤 22로 해제), 문자도 보내지 않는다.
  */
 @Service
-public class ContactService implements ContactReader {
+public class ContactService implements ContactReader, ContactWriter {
 
     /** "연락함(날짜)" 꼬리표를 보여 주는 기간(일, D-59). 이 기준은 이 상수 한 곳에만 둔다. */
     static final int TAG_DAYS = 30;
@@ -55,6 +56,12 @@ public class ContactService implements ContactReader {
         ContactLog saved = contactLogRepository.save(ContactLog.record(shopId, request.customerId(), request.result(),
             request.memo(), LocalDateTime.now(clock), staffId));
         return new ContactCreateResponse(saved.getId());
+    }
+
+    @Override
+    @Transactional
+    public int clearMemosForAnonymization(long shopId, long customerId) {
+        return contactLogRepository.clearMemos(shopId, customerId);
     }
 
     @Override

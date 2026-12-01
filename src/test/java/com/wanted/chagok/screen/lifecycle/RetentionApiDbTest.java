@@ -300,6 +300,49 @@ class RetentionApiDbTest {
     }
 
     @Test
+    @DisplayName("49 연락 기록 memo만 비우고 결과·연락일·기록 계정은 유지, 다른 고객·다른 정비소 기록과 정비·예약 메모는 그대로")
+    void anonymizeClearsOnlyContactMemos() throws Exception {
+        long customer = newCustomer(shopA, today.minusYears(7), "ACTIVE");
+        long vehicle = newVehicle(shopA, customer, "MM" + suffix);
+        long other = newCustomer(shopA, today.minusYears(1), "ACTIVE");
+        long customerB = newCustomer(shopB, today.minusYears(7), "ACTIVE");
+        long mine1 = newContact(shopA, customer, "ABSENT", "메모1 " + SECRET_NAME);
+        long mine2 = newContact(shopA, customer, "CONTACTED", "메모2");
+        long noMemo = newContact(shopA, customer, "CONTACTED", null);
+        long others = newContact(shopA, other, "CONTACTED", "다른 고객 메모");
+        long inB = newContact(shopB, customerB, "CONTACTED", "B 메모");
+        newRecordWithMemo(vehicle, today.minusYears(7), "정비 메모 보존");
+        long reservation = newReservation(vehicle, today.minusYears(6).atTime(10, 0), "COMPLETED");
+        jdbc.update("UPDATE reservation SET purpose_memo = ? WHERE id = ?", "예약 메모 보존", reservation);
+        var before = jdbc.queryForMap("SELECT result, contacted_at, staff_id FROM contact_log WHERE id = ?", mine1);
+
+        assertThat(callRaw(post("/api/customers/" + customer + "/anonymize"), ownerToken()).status()).isEqualTo(200);
+
+        assertThat(contactMemo(mine1)).isNull();
+        assertThat(contactMemo(mine2)).isNull();
+        assertThat(contactMemo(noMemo)).isNull();
+        assertThat(jdbc.queryForMap("SELECT result, contacted_at, staff_id FROM contact_log WHERE id = ?", mine1)).isEqualTo(before);
+        assertThat(jdbc.queryForObject("SELECT result FROM contact_log WHERE id = ?", String.class, mine2)).isEqualTo("CONTACTED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM contact_log WHERE customer_id = ?", Integer.class, customer)).isEqualTo(3);
+        assertThat(contactMemo(others)).isEqualTo("다른 고객 메모");
+        assertThat(contactMemo(inB)).isEqualTo("B 메모");
+        assertThat(jdbc.queryForObject("SELECT memo FROM maintenance_record WHERE vehicle_id = ?", String.class, vehicle)).isEqualTo("정비 메모 보존");
+        assertThat(jdbc.queryForObject("SELECT purpose_memo FROM reservation WHERE id = ?", String.class, reservation)).isEqualTo("예약 메모 보존");
+    }
+
+    @Test
+    @DisplayName("49가 거절되면(5년 미경과) 연락 기록 memo는 그대로다")
+    void rejectedAnonymizeKeepsContactMemos() throws Exception {
+        long customer = newCustomer(shopA, today.minusYears(1), "ACTIVE");
+        long contact = newContact(shopA, customer, "CONTACTED", "남아야 하는 메모");
+
+        assertThat(call(post("/api/customers/" + customer + "/anonymize"), ownerToken()))
+            .isEqualTo(new Outcome(409, "RETENTION_NOT_REACHED"));
+
+        assertThat(contactMemo(contact)).isEqualTo("남아야 하는 메모");
+    }
+
+    @Test
     @DisplayName("오류 응답에도 이름·연락처가 실리지 않는다 (409)")
     void errorBodyHasNoPersonalData() throws Exception {
         long customer = newCustomer(shopA, today.minusYears(1), "ACTIVE");
@@ -517,6 +560,22 @@ class RetentionApiDbTest {
             jdbc.update("UPDATE reservation SET status = ? WHERE id = ?", status, id);
         }
         return id;
+    }
+
+    private long newContact(long shop, long customer, String result, String memo) {
+        long staff = shop == shopA ? owner : ownerB;
+        return insertAndGetId("INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at) "
+            + "VALUES (?, ?, ?, ?, ?, ?, NOW())", shop, customer, result, memo, LocalDateTime.now(), staff);
+    }
+
+    private String contactMemo(long contact) {
+        return jdbc.queryForObject("SELECT memo FROM contact_log WHERE id = ?", String.class, contact);
+    }
+
+    private void newRecordWithMemo(long vehicle, LocalDate date, String memo) {
+        jdbc.update("INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, "
+            + "record_type, source, staff_id, memo, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'REPLACE', 'SHOP', ?, ?, NOW(), NOW())",
+            shopA, vehicle, itemA, UUID.randomUUID().toString(), date, owner, memo);
     }
 
     private String customerStatus(long customer) {

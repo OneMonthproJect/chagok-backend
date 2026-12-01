@@ -10,6 +10,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.wanted.chagok.domain.contact.api.ContactWriter;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.customer.api.CustomerWriter;
 import com.wanted.chagok.domain.customer.api.RetentionCandidate;
@@ -42,12 +43,13 @@ class RetentionServiceTest {
     private final CustomerWriter customerWriter = mock(CustomerWriter.class);
     private final MaintenanceReader maintenanceReader = mock(MaintenanceReader.class);
     private final ReservationReader reservationReader = mock(ReservationReader.class);
+    private final ContactWriter contactWriter = mock(ContactWriter.class);
     private RetentionService service;
 
     @BeforeEach
     void setUp() {
         Clock clock = Clock.fixed(TODAY.atTime(12, 0).atZone(SEOUL).toInstant(), SEOUL);
-        service = new RetentionService(customerReader, customerWriter, maintenanceReader, reservationReader, clock);
+        service = new RetentionService(customerReader, customerWriter, maintenanceReader, reservationReader, contactWriter, clock);
     }
 
     private static VehicleRef vehicle(long id, long customerId) {
@@ -160,6 +162,7 @@ class RetentionServiceTest {
                 e -> assertThat(e.code()).isEqualTo(ErrorCode.RETENTION_NOT_REACHED));
         verify(reservationReader, never()).findActiveByVehicleIds(anyLong(), anyCollection());
         verify(customerWriter, never()).anonymizeCustomer(anyLong(), anyLong());
+        verify(contactWriter, never()).clearMemosForAnonymization(anyLong(), anyLong());
     }
 
     @Test
@@ -191,6 +194,7 @@ class RetentionServiceTest {
 
         assertThat(response.customerId()).isEqualTo(7L);
         assertThat(response.anonymizedAt()).isEqualTo(at);
+        verify(contactWriter).clearMemosForAnonymization(1L, 7L);
     }
 
     @Test

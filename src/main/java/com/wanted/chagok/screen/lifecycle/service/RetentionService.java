@@ -1,5 +1,6 @@
 package com.wanted.chagok.screen.lifecycle.service;
 
+import com.wanted.chagok.domain.contact.api.ContactWriter;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.customer.api.CustomerWriter;
 import com.wanted.chagok.domain.customer.api.RetentionCandidate;
@@ -30,7 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>49 순서는 08 8.4와 같다: 형식(400, Controller) → 정비소 소유(404)·이미 익명화(409 {@code INVALID_STATUS_TRANSITION}, 둘 다
  * {@code CustomerWriter.lockCustomerForAnonymize}) → 5년 미경과(409 {@code RETENTION_NOT_REACHED}) → 유효 예약(409
- * {@code HAS_ACTIVE_RESERVATION}) → 저장. 판정 전에 차량(id 오름차순) → 고객 순으로 행을 잠그므로(43~45와 같은 순서) 판정과 저장 사이에
+ * {@code HAS_ACTIVE_RESERVATION}) → 저장(고객·차량 익명화 + 연락 기록 메모 비우기). 판정 전에 차량(id 오름차순) → 고객 순으로 행을 잠그므로(43~45와 같은 순서) 판정과 저장 사이에
  * 예약·기록이 새로 생기지 않는다. 잠금은 이 트랜잭션의 첫 고객 읽기여야 한다({@link LifecycleService} 설명과 같다).
  */
 @Service
@@ -43,14 +44,17 @@ public class RetentionService {
     private final CustomerWriter customerWriter;
     private final MaintenanceReader maintenanceReader;
     private final ReservationReader reservationReader;
+    private final ContactWriter contactWriter;
     private final Clock clock;
 
     public RetentionService(CustomerReader customerReader, CustomerWriter customerWriter,
-                            MaintenanceReader maintenanceReader, ReservationReader reservationReader, Clock clock) {
+                            MaintenanceReader maintenanceReader, ReservationReader reservationReader, ContactWriter contactWriter,
+                            Clock clock) {
         this.customerReader = customerReader;
         this.customerWriter = customerWriter;
         this.maintenanceReader = maintenanceReader;
         this.reservationReader = reservationReader;
+        this.contactWriter = contactWriter;
         this.clock = clock;
     }
 
@@ -92,6 +96,8 @@ public class RetentionService {
         }
         requireNoActiveReservation(shopId, vehicleIds);
         LocalDateTime anonymizedAt = customerWriter.anonymizeCustomer(shopId, customerId);
+        // 연락 기록 memo는 비운다(PM 답 2026-12-01). 정비·예약 메모는 보존한다. 같은 트랜잭션이라 함께 취소된다
+        contactWriter.clearMemosForAnonymization(shopId, customerId);
         return new AnonymizeResponse(customerId, anonymizedAt);
     }
 

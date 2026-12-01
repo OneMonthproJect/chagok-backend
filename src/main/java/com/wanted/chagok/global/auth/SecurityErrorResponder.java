@@ -37,17 +37,18 @@ public class SecurityErrorResponder implements AuthenticationEntryPoint, AccessD
     public void commence(HttpServletRequest request, HttpServletResponse response, AuthenticationException e)
         throws IOException {
         log.debug("authentication failed: {}", e.getClass().getSimpleName());
-        write(response, ErrorCode.AUTH_REQUIRED);
+        respond(response, ErrorCode.AUTH_REQUIRED);
     }
 
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException e)
         throws IOException {
         log.debug("access denied: {} {}", request.getMethod(), request.getRequestURI());
-        write(response, ErrorCode.FORBIDDEN);
+        respond(response, ErrorCode.FORBIDDEN);
     }
 
-    private void write(HttpServletResponse response, ErrorCode code) throws IOException {
+    /** 보안 필터 단계에서 끝나는 요청의 응답을 쓴다. 계정 상태 확인({@link AccountStatusFilter})도 이것으로 08 0.6의 상태 코드를 낸다. */
+    public void respond(HttpServletResponse response, ErrorCode code) throws IOException {
         if (response.isCommitted()) {
             return;
         }

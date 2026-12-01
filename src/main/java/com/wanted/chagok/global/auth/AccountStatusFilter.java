@@ -1,0 +1,88 @@
+package com.wanted.chagok.global.auth;
+
+import com.wanted.chagok.global.error.ErrorCode;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.util.Set;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+/**
+ * 보호된 정비소 API 요청마다 계정 상태를 확인한다 (08 0.6, 11 3.3.1, chagok-docs#207 (가), D-60~D-62, D-79). 인증이 끝난 뒤(토큰 검증),
+ * 역할·경로 권한 규칙({@code SecurityConfig}의 URL 규칙) <b>앞에서</b> 돈다. 그래서 임시 비밀번호·약관 동의 전·비활성 상태의 계정이 사장 전용
+ * API를 불러도 {@code FORBIDDEN}이 아니라 상태 코드가 나간다(08 0.6, 06 2.1).
+ *
+ * <p>{@code SecurityConfig}가 {@code new}로 만들어 {@code BearerTokenAuthenticationFilter} 뒤에 넣는다. 빈으로 등록하지 않으므로 서블릿
+ * 필터로 두 번 돌지 않는다. 상태 판정은 {@link AccountStatusReader}(구현은 {@code account})가 하고, 이 필터는 결과를 응답 코드로 바꾸는
+ * 일과 <b>상태별로 열어 둘 API 표</b> 한 곳만 맡는다.
+ *
+ * <p>건너뛰는 요청(DB를 읽지 않는다, 형상관리 조건 ①): {@code /api/} 밖(로그인 경로가 아닌 {@code /actuator/health} 등), {@code /api/admin/**}
+ * (08 0.6, X18 — 계정 상태와 관계없이 역할 규칙이 403 {@code FORBIDDEN}), 인증이 없는 요청(로그인), 서비스 관리자 토큰(정비소 API는 역할 규칙이
+ * 403으로 막는다).
+ *
+ * <p>정비소 정지({@code SHOP_SUSPENDED})는 여기서 보지 않는다. 로그인만 막고 이미 발급된 토큰의 즉시 차단은 P2다(05 POL-15).
+ */
+public class AccountStatusFilter extends OncePerRequestFilter {
+
+    /** 임시 비밀번호 상태에서 열어 두는 API: 03 {@code GET /api/me}, 24 {@code POST /api/me/password}. */
+    private static final Set<String> ALLOWED_WHILE_PASSWORD_CHANGE_REQUIRED = Set.of("GET /api/me", "POST /api/me/password");
+
+    /** 약관 동의 전 사장에게 열어 두는 API: 위 둘에 52 {@code POST /api/me/terms-agreement}. */
+    private static final Set<String> ALLOWED_WHILE_TERMS_REQUIRED =
+        Set.of("GET /api/me", "POST /api/me/password", "POST /api/me/terms-agreement");
+
+    private final AccountStatusReader accountStatusReader;
+    private final SecurityErrorResponder errorResponder;
+
+    public AccountStatusFilter(AccountStatusReader accountStatusReader, SecurityErrorResponder errorResponder) {
+        this.accountStatusReader = accountStatusReader;
+        this.errorResponder = errorResponder;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        String path = pathOf(request);
+        return !path.startsWith("/api/") || path.equals("/api/admin") || path.startsWith("/api/admin/");
+    }
+
+    /** 컨텍스트 경로를 뺀 요청 경로. {@code SecurityConfig}의 URL 규칙처럼 requestURI 기준이라 MockMvc·실서버에서 같다. */
+    private static String pathOf(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        String context = request.getContextPath();
+        return context != null && !context.isEmpty() && uri.startsWith(context) ? uri.substring(context.length()) : uri;
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+        throws ServletException, IOException {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !(authentication.getPrincipal() instanceof LoginStaff staff)) {
+            chain.doFilter(request, response); // 인증 없음(로그인)·서비스 관리자 토큰은 DB를 읽지 않고 통과 — 권한은 URL 규칙이 정한다
+            return;
+        }
+        AccountStatus status = accountStatusReader.read(staff.staffId());
+        ErrorCode rejection = rejectionOf(status, request.getMethod() + " " + pathOf(request));
+        if (rejection == null) {
+            chain.doFilter(request, response);
+            return;
+        }
+        errorResponder.respond(response, rejection);
+    }
+
+    /** 통과하면 null, 막으면 08 0.6의 응답 코드. 상태별 허용 API는 이 메서드와 위 두 표 한 곳에만 있다. */
+    private static ErrorCode rejectionOf(AccountStatus status, String methodAndPath) {
+        return switch (status) {
+            case OK -> null;
+            case NOT_FOUND -> ErrorCode.AUTH_REQUIRED;
+            case INACTIVE -> ErrorCode.ACCOUNT_INACTIVE;
+            case PASSWORD_CHANGE_REQUIRED ->
+                ALLOWED_WHILE_PASSWORD_CHANGE_REQUIRED.contains(methodAndPath) ? null : ErrorCode.PASSWORD_CHANGE_REQUIRED;
+            case TERMS_AGREEMENT_REQUIRED ->
+                ALLOWED_WHILE_TERMS_REQUIRED.contains(methodAndPath) ? null : ErrorCode.TERMS_AGREEMENT_REQUIRED;
+        };
+    }
+}

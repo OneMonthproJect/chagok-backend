@@ -19,6 +19,7 @@ import com.wanted.chagok.domain.maintenance.service.MaintenanceService;
 import com.wanted.chagok.global.auth.TestJwts;
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.config.JacksonConfig;
+import com.wanted.chagok.global.auth.TestAccountStatusConfig;
 import com.wanted.chagok.global.config.SecurityConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
@@ -41,7 +42,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * 정비소 격리(X5)·저장 정합성은 {@code MaintenanceSaveDbTest}·{@code MaintenanceSaveRollbackDbTest}.
  */
 @WebMvcTest(VisitSaveController.class)
-@Import({SecurityConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, TestAccountStatusConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class})
 @TestPropertySource(properties = "chagok.jwt.secret=" + VisitSaveControllerTest.SECRET)
 class VisitSaveControllerTest {
 

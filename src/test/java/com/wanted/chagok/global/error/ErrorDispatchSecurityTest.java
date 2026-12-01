@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.config.JacksonConfig;
+import com.wanted.chagok.global.auth.TestAccountStatusConfig;
 import com.wanted.chagok.global.config.SecurityConfig;
 import com.wanted.chagok.screen.visit.controller.CustomerListController;
 import com.wanted.chagok.screen.visit.service.CustomerListService;
@@ -31,7 +32,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
  * 디스패치 종류를 ERROR로 바꿔 보안 필터를 직접 지나가게 한다.
  */
 @WebMvcTest({ErrorDispatchController.class, CustomerListController.class})
-@Import({SecurityConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, TestAccountStatusConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class})
 @TestPropertySource(properties = "chagok.jwt.secret=test-secret-test-secret-test-secret-0123456789")
 class ErrorDispatchSecurityTest {
 

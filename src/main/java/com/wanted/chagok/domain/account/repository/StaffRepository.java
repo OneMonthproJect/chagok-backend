@@ -1,6 +1,7 @@
 package com.wanted.chagok.domain.account.repository;
 
 import com.wanted.chagok.domain.account.entity.Staff;
+import com.wanted.chagok.global.auth.StaffRole;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -21,6 +22,9 @@ public interface StaffRepository extends JpaRepository<Staff, Long> {
 
     /** 담당 후보·colorIndex용(API 36). 그 정비소 직원 전체를 id 순으로. 다른 정비소는 shopId 조건으로 빠진다 (07 I-3). */
     List<Staff> findByShopIdOrderByIdAsc(Long shopId);
+
+    /** API 35: 그 정비소의 사장 계정(정비소마다 사장은 한 명). 정비소 데이터이므로 shopId 조건과 함께만 조회한다 (07 I-3). */
+    Optional<Staff> findFirstByShopIdAndRoleOrderByIdAsc(Long shopId, StaffRole role);
 
     /** 예약 담당 잠금용(account.api {@code lockForAssignment}, D-88). */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

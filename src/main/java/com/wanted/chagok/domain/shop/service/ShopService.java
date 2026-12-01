@@ -20,6 +20,7 @@ public class ShopService implements ShopReader {
 
     @Override
     public Optional<ShopRef> findById(long shopId) {
-        return shopRepository.findById(shopId).map(shop -> new ShopRef(shop.getId(), shop.getName(), shop.getPhone()));
+        return shopRepository.findById(shopId)
+            .map(shop -> new ShopRef(shop.getId(), shop.getName(), shop.getPhone(), shop.isSuspended()));
     }
 }

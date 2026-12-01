@@ -1,5 +1,7 @@
 package com.wanted.chagok.global.config;
 
+import com.wanted.chagok.global.auth.AccountStatusFilter;
+import com.wanted.chagok.global.auth.AccountStatusReader;
 import com.wanted.chagok.global.auth.JwtVerification;
 import com.wanted.chagok.global.auth.SecurityErrorResponder;
 import jakarta.servlet.DispatcherType;
@@ -14,6 +16,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
@@ -62,7 +65,7 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtDecoder jwtDecoder,
-        SecurityErrorResponder errorResponder) throws Exception {
+        SecurityErrorResponder errorResponder, AccountStatusReader accountStatusReader) throws Exception {
         http
             .csrf(csrf -> csrf.disable())
             .httpBasic(basic -> basic.disable())
@@ -76,6 +79,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                 .requestMatchers(HttpMethod.POST, LOGIN_PATHS).permitAll()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                // 52 약관 동의는 사장만(정비사에게는 필수 동의가 없다, D-61). /api/** 규칙보다 먼저 둔다
+                .requestMatchers(HttpMethod.POST, "/api/me/terms-agreement").hasRole("OWNER")
                 .requestMatchers("/api/**").hasAnyRole("OWNER", "MECHANIC")
                 .anyRequest().denyAll())
             .oauth2ResourceServer(oauth -> oauth
@@ -87,7 +92,9 @@ public class SecurityConfig {
                 .accessDeniedHandler(errorResponder))
             .exceptionHandling(ex -> ex
                 .authenticationEntryPoint(errorResponder)
-                .accessDeniedHandler(errorResponder));
+                .accessDeniedHandler(errorResponder))
+            // 계정 상태 확인(08 0.6): 토큰 검증 뒤, 역할·경로 규칙(AuthorizationFilter) 앞. 빈이 아니라 new로 만들어 두 번 돌지 않게 한다 (D-79)
+            .addFilterAfter(new AccountStatusFilter(accountStatusReader, errorResponder), BearerTokenAuthenticationFilter.class);
         return http.build();
     }
 

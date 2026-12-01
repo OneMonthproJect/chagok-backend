@@ -395,6 +395,8 @@ public class ReservationService implements ReservationReader {
         }
         // 일시만이 아니라 어떤 변경이든 비활성·익명화 고객·차량이면 409다(08 8.5, 04 F-CUS-10 K16). 차량 → 고객 잠금 순서도 이 호출이 지킨다
         customerWriter.getOwnedVehicleForVisit(shopId, reservation.getVehicleId());
+        // 담당 활성 확인은 assigneeId를 보내 재배정할 때만 한다(08 8.1 50 「막지 않는다」, chagok-docs#216 PM 답).
+        // 일시·목적만 바꾸는 변경은 담당이 비활성이어도 막지 않는다 — 비활성 정비사가 담당인 지난 예약은 사장이 재배정으로 정리한다.
         if (reservedAt != null || newAssignee != null) {
             long target = newAssignee != null ? newAssignee : reservation.getAssigneeStaffId();
             // 재배정이면 이력 행(changed_by_staff_id FK)이 요청한 직원 행도 건드리므로 함께 잠근다
@@ -402,8 +404,8 @@ public class ReservationService implements ReservationReader {
                 lockStaffRows(shopId, target, staff.staffId());
                 requireActiveAssigneeLocked(shopId, target);
             } else {
+                // 일시만 바꾸는 변경: 행은 같은 순서로 잠그되 활성 확인은 하지 않는다(담당이 비활성이어도 200)
                 lockStaffRows(shopId, target, target);
-                requireActiveAssigneeLocked(shopId, target); // reservedAt은 오늘 이후로만 바꿀 수 있어 유효 예약이 된다(K10)
             }
         }
         if (reservedAt != null) {
@@ -456,9 +458,9 @@ public class ReservationService implements ReservationReader {
     }
 
     /**
-     * 담당으로 맡는 직원이 활성인지 행을 잠근 뒤 잠금 읽기로 다시 본다: 정비사 비활성화(API 50)가 먼저 커밋됐다면 400이다(D-62·D-88). 등록·재배정,
-     * 그리고 일시를 오늘 이후로 바꾸는 변경(지난 예약이 다시 유효 예약이 되므로, K10)이 쓴다. 메모·항목만 바꾸는 변경은 보지 않는다 —
-     * 비활성이 된 정비사의 지난 예약을 고칠 수 있어야 한다.
+     * 담당으로 맡는 직원이 활성인지 행을 잠근 뒤 잠금 읽기로 다시 본다: 정비사 비활성화(API 50)가 먼저 커밋됐다면 400이다(D-62·D-88). 등록과
+     * assigneeId를 보내는 재배정이 쓴다. 일시·목적·메모·항목만 바꾸는 변경은 보지 않는다 — 비활성이 된 정비사가 담당인 예약도
+     * 고칠 수 있어야 한다(08 8.1 50).
      */
     private void requireActiveAssigneeLocked(long shopId, long assigneeId) {
         staffReader.requireActiveAssignee(shopId, assigneeId);

@@ -29,19 +29,21 @@ public class StaffLifecycleService {
     }
 
     /**
-     * 순서: 없음·남의 정비소 404 → 사장 계정 400 → (이미 비활성이면 200, 아무것도 바꾸지 않고 예약 확인도 하지 않는다) → 담당 유효 예약
+     * 순서(08 8.1 50, chagok-docs#216): 없음·남의 정비소 404 → 사장 계정 400 → 이미 비활성이면 409 {@code INVALID_STATUS_TRANSITION}
+     * (멱등 200으로 두지 않는다. 아무것도 바꾸지 않고 예약 확인도 하지 않는다) → 담당 유효 예약이 있으면
      * 409 {@code HAS_ACTIVE_RESERVATION} + 가장 이른 예약 번호 → 비활성화.
      */
     // READ_COMMITTED: 대상 행을 잠근 뒤의 읽기가 지금의 값을 보게 한다(예약 등록 16과 같은 이유, D-88)
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public StaffDeactivateResponse deactivate(long shopId, long staffId) {
         StaffTarget target = staffAccountManager.lockForDeactivation(shopId, staffId);
-        if (target.active()) {
-            reservationReader.findEarliestActiveByAssignee(shopId, staffId).ifPresent(reservation -> {
-                throw new BusinessException(ErrorCode.HAS_ACTIVE_RESERVATION, Map.of("reservationId", reservation.reservationId()));
-            });
-            staffAccountManager.deactivate(shopId, staffId);
+        if (!target.active()) {
+            throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION);
         }
+        reservationReader.findEarliestActiveByAssignee(shopId, staffId).ifPresent(reservation -> {
+            throw new BusinessException(ErrorCode.HAS_ACTIVE_RESERVATION, Map.of("reservationId", reservation.reservationId()));
+        });
+        staffAccountManager.deactivate(shopId, staffId);
         return new StaffDeactivateResponse(staffId, false);
     }
 }

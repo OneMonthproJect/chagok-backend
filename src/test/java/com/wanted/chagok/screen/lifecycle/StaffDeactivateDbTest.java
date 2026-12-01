@@ -125,7 +125,7 @@ class StaffDeactivateDbTest {
         mvc.perform(get("/api/items").header("Authorization", token(mechanicA2, shopA, "MECHANIC"))).andExpect(status().isOk());
         mvc.perform(get("/api/items").header("Authorization", owner)).andExpect(status().isOk());
 
-        // 재로그인 거부, 36에서 빠짐, 다시 불러도 200(멱등)
+        // 재로그인 거부, 36에서 빠짐, 다시 불러도 409 INVALID_STATUS_TRANSITION(K19, 멱등 아님)
         mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"loginId\":\"" + mechanicLoginId + "\",\"password\":\"" + PASSWORD + "\"}"))
             .andExpect(status().isForbidden())
@@ -135,8 +135,9 @@ class StaffDeactivateDbTest {
             .andExpect(jsonPath("$.data.items.length()").value(2))
             .andExpect(jsonPath("$.data.items[?(@.staffId==" + mechanicA + ")]").isEmpty());
         mvc.perform(post("/api/staff/" + mechanicA + "/deactivate").header("Authorization", owner))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data.active").value(false));
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
+        assertThat(active(mechanicA)).isFalse();
     }
 
     @Test

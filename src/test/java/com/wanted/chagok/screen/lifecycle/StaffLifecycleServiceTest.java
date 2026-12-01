@@ -61,11 +61,13 @@ class StaffLifecycleServiceTest {
     }
 
     @Test
-    @DisplayName("이미 비활성인 정비사는 예약 확인도 쓰기도 없이 같은 응답(멱등)")
-    void alreadyInactiveIsIdempotent() {
+    @DisplayName("이미 비활성인 정비사는 409 INVALID_STATUS_TRANSITION, 예약 확인도 쓰기도 없다(K19, 멱등 아님)")
+    void alreadyInactiveIsConflict() {
         when(accounts.lockForDeactivation(1L, 2L)).thenReturn(new StaffTarget(2, false));
 
-        assertThat(service.deactivate(1L, 2L)).isEqualTo(new StaffDeactivateResponse(2, false));
+        assertThatThrownBy(() -> service.deactivate(1L, 2L))
+            .isInstanceOfSatisfying(BusinessException.class,
+                e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_STATUS_TRANSITION));
 
         verify(reservations, never()).findEarliestActiveByAssignee(anyLong(), anyLong());
         verify(accounts, never()).deactivate(anyLong(), anyLong());

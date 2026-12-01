@@ -20,4 +20,7 @@ public interface ContactReader {
      * @return customerId → 최근 연락 기록의 날짜
      */
     Map<Long, LocalDate> findRecentContactDates(long shopId, Collection<Long> customerIds);
+
+    /** 그 고객의 연락 기록이 기간과 결과에 관계없이 하나라도 있는지. 고객 삭제(API 45)의 "이력 있음" 판정에 쓴다(04 F-CUS-10 K11). */
+    boolean existsAnyContact(long shopId, long customerId);
 }

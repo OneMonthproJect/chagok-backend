@@ -324,7 +324,8 @@ public class ReservationService implements ReservationReader {
      * 같은 차량 유효 예약 1건(자기 자신 제외, 409) → 담당 중복(새 담당·새 시각, 자기 자신 제외, 409) → 변경.
      * 하나라도 어긋나면 아무것도 바꾸지 않는다.
      *
-     * <p>날짜 규칙과 같은 차량 유효 예약 확인은 <b>일시({@code reservedAt})를 보낼 때만</b> 한다(08 19번). 예약 목적·메모만 바꿀 때는
+     * <p>비활성·익명화 고객 또는 비활성 차량의 예약은 무엇을 바꾸든 409 {@code INVALID_STATUS_TRANSITION}이다(08 8.5).
+     * 날짜 규칙과 같은 차량 유효 예약 확인은 <b>일시({@code reservedAt})를 보낼 때만</b> 한다(08 19번). 예약 목적·메모만 바꿀 때는
      * 유효 예약이 늘지 않으므로 하지 않아, 지난 날짜 예약의 메모도 다른 예약 때문에 막히지 않는다. 담당 중복은 일시를 바꾸거나 담당을
      * 바꿀 때만 본다. 예약 목적 항목은 지운 뒤 다시 넣고, 그 항목만 바뀌어도 {@code version}이 오르도록 {@code Reservation.change}가
      * 수정 시각을 갱신한다(R11). 일시·메모와 함께 바뀌어도 {@code version}은 한 번만 오른다({@code @Version}, flush의 UPDATE).
@@ -374,9 +375,8 @@ public class ReservationService implements ReservationReader {
             AssigneeChangePolicy.requireAllowed(staff.isOwner(), LocalDate.now(clock),
                 reservation.getReservedAt().toLocalDate(), request.reassignReason());
         }
-        if (reservedAt != null) {
-            customerWriter.getOwnedVehicleForVisit(shopId, reservation.getVehicleId());
-        }
+        // 일시만이 아니라 어떤 변경이든 비활성·익명화 고객·차량이면 409다(08 8.5, 04 F-CUS-10 K16). 차량 → 고객 잠금 순서도 이 호출이 지킨다
+        customerWriter.getOwnedVehicleForVisit(shopId, reservation.getVehicleId());
         if (reservedAt != null || newAssignee != null) {
             long target = newAssignee != null ? newAssignee : reservation.getAssigneeStaffId();
             // 재배정이면 이력 행(changed_by_staff_id FK)이 요청한 직원 행도 건드리므로 함께 잠근다

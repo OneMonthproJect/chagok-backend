@@ -1,6 +1,7 @@
 package com.wanted.chagok.global;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -196,5 +197,21 @@ class EndpointGuardTest {
         expectError(mvc.perform(get("/api/no-such-endpoint").header("Authorization", ownerToken())), 404, "NOT_FOUND");
         expectError(mvc.perform(get("/api/no-such-endpoint").header("Authorization", mechanicToken())), 404, "NOT_FOUND");
         expectError(mvc.perform(get("/api/admin/shops").header("Authorization", adminToken())), 404, "NOT_FOUND");
+    }
+
+    @Test
+    @DisplayName("27 PATCH /api/items/{id}는 사장만: 정비사·서비스 관리자 403, 토큰 없음 401, 사장은 보안을 통과(없는 id라 404)")
+    void item27_ownerOnly() throws Exception {
+        String body = "{\"active\":false}";
+        expectError(mvc.perform(patch("/api/items/999999").contentType(MediaType.APPLICATION_JSON).content(body)),
+            401, "AUTH_REQUIRED");
+        expectError(mvc.perform(patch("/api/items/999999").header("Authorization", mechanicToken())
+            .contentType(MediaType.APPLICATION_JSON).content(body)), 403, "FORBIDDEN");
+        expectError(mvc.perform(patch("/api/items/999999").header("Authorization", adminToken())
+            .contentType(MediaType.APPLICATION_JSON).content(body)), 403, "FORBIDDEN");
+        expectError(mvc.perform(patch("/api/items/999999").header("Authorization", ownerToken())
+            .contentType(MediaType.APPLICATION_JSON).content(body)), 404, "NOT_FOUND");
+        // 13(GET)은 정비사도 그대로 쓴다
+        mvc.perform(get("/api/items").header("Authorization", mechanicToken())).andExpect(status().isOk());
     }
 }

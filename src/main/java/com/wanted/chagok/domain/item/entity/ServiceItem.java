@@ -85,4 +85,17 @@ public class ServiceItem {
     public Short getSortOrder() {
         return sortOrder;
     }
+
+    /** API 27: 보낸 값만 바꾼다(null이면 그대로). 0 이하·범위 밖은 DTO가 이미 막았다. */
+    public void update(Integer cycleMonths, Integer cycleKm, Boolean active) {
+        if (cycleMonths != null) {
+            this.cycleMonths = cycleMonths.shortValue();
+        }
+        if (cycleKm != null) {
+            this.cycleKm = cycleKm;
+        }
+        if (active != null) {
+            this.active = active;
+        }
+    }
 }

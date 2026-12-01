@@ -81,6 +81,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 // 52 약관 동의는 사장만(정비사에게는 필수 동의가 없다, D-61). /api/** 규칙보다 먼저 둔다
                 .requestMatchers(HttpMethod.POST, "/api/me/terms-agreement").hasRole("OWNER")
+                // 27 항목 기준표 수정은 사장만. /api/** 규칙보다 먼저 둔다
+                .requestMatchers(HttpMethod.PATCH, "/api/items/*").hasRole("OWNER")
                 .requestMatchers("/api/**").hasAnyRole("OWNER", "MECHANIC")
                 .anyRequest().denyAll())
             .oauth2ResourceServer(oauth -> oauth

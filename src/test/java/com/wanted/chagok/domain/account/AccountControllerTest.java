@@ -80,6 +80,8 @@ class AccountControllerTest {
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
             .andExpect(jsonPath("$.error.fieldErrors[0].field").value("newPassword"))
+            // 08 8.1: 비밀번호 규칙 위반의 reason은 24·26·32·35·51 공통으로 이 문구 하나(09 S-01과 같음, chagok-docs#288)
+            .andExpect(jsonPath("$.error.fieldErrors[0].reason").value("영문·숫자·특수문자를 모두 포함하여 8~20자로 입력해 주세요."))
             .andExpect(content().string(not(containsString("short"))));
         verifyNoInteractions(accountService);
     }

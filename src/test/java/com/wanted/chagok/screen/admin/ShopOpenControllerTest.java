@@ -1,5 +1,7 @@
 package com.wanted.chagok.screen.admin;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -7,6 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -89,6 +92,24 @@ class ShopOpenControllerTest {
             .andExpect(jsonPath("$.error.fieldErrors[?(@.field=='brn')].reason").value("사업자등록번호는 숫자 10자리로 입력해 주세요."))
             .andExpect(jsonPath("$.error.fieldErrors[?(@.field=='shopAddress')].reason").value("필수 입력입니다."))
             .andExpect(jsonPath("$.error.fieldErrors[?(@.field=='owner.loginId')]").exists());
+        verify(service, never()).open(eq(7L), any(ShopOpenRequest.class));
+    }
+
+    @Test
+    @DisplayName("32: owner.temporaryPassword가 규칙을 어기면 reason은 08 8.1의 비밀번호 문구이고 값은 응답에 없다")
+    void weakTemporaryPasswordReasonMatches081() throws Exception {
+        loginAsAdmin(7);
+        String body = """
+            { "name": "새길카센터", "phone": "02-0000-0003", "brn": "1234567890", "shopAddress": "서울시 새길구 새길로 1",
+              "owner": { "loginId": "owner_new01", "name": "정사장", "temporaryPassword": "shortpw" } }
+            """;
+
+        mvc.perform(post("/api/admin/shops").contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+            .andExpect(jsonPath("$.error.fieldErrors[?(@.field=='owner.temporaryPassword')].reason")
+                .value("영문·숫자·특수문자를 모두 포함하여 8~20자로 입력해 주세요."))
+            .andExpect(content().string(not(containsString("shortpw"))));
         verify(service, never()).open(eq(7L), any(ShopOpenRequest.class));
     }
 

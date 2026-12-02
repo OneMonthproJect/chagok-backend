@@ -22,7 +22,8 @@ import java.lang.annotation.Target;
 @Constraint(validatedBy = PasswordRuleValidator.class)
 public @interface PasswordRule {
 
-    String message() default "8~20자, 영문·숫자·특수문자를 각 1자 이상 넣어 주세요.";
+    // 08 8.1 「공통 입력 규칙」·09 S-01 문구(chagok-docs#288). 24·26·32·35·51의 {@code fieldErrors[].reason}이 모두 이 문구다.
+    String message() default "영문·숫자·특수문자를 모두 포함하여 8~20자로 입력해 주세요.";
 
     Class<?>[] groups() default {};
 

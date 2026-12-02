@@ -6,7 +6,7 @@ import com.wanted.chagok.domain.contact.dto.ContactCreateRequest;
 import com.wanted.chagok.domain.contact.dto.ContactCreateResponse;
 import com.wanted.chagok.domain.contact.entity.ContactLog;
 import com.wanted.chagok.domain.contact.repository.ContactLogRepository;
-import com.wanted.chagok.domain.customer.api.CustomerReader;
+import com.wanted.chagok.domain.customer.api.CustomerWriter;
 import com.wanted.chagok.domain.customer.api.CustomerRef;
 import com.wanted.chagok.domain.customer.api.CustomerStatus;
 import com.wanted.chagok.global.error.BusinessException;
@@ -32,12 +32,12 @@ public class ContactService implements ContactReader, ContactWriter {
     static final int TAG_DAYS = 30;
 
     private final ContactLogRepository contactLogRepository;
-    private final CustomerReader customerReader;
+    private final CustomerWriter customerWriter;
     private final Clock clock;
 
-    public ContactService(ContactLogRepository contactLogRepository, CustomerReader customerReader, Clock clock) {
+    public ContactService(ContactLogRepository contactLogRepository, CustomerWriter customerWriter, Clock clock) {
         this.contactLogRepository = contactLogRepository;
-        this.customerReader = customerReader;
+        this.customerWriter = customerWriter;
         this.clock = clock;
     }
 
@@ -48,7 +48,8 @@ public class ContactService implements ContactReader, ContactWriter {
      */
     @Transactional
     public ContactCreateResponse record(long shopId, long staffId, ContactCreateRequest request) {
-        CustomerRef customer = customerReader.getOwnedCustomer(shopId, request.customerId());
+        // 고객 행을 잠가 읽는다: 익명화(49)와 겹쳐도 익명화 확인과 저장 사이에 고객 상태가 바뀌지 않는다(익명화된 고객에게 메모가 남지 않게).
+        CustomerRef customer = customerWriter.lockCustomerForContact(shopId, request.customerId());
         // 비활성 고객의 연락은 기록할 수 있지만 익명화 고객은 안 된다 (04 F-CUS-10 K16·K18)
         if (customer.status() == CustomerStatus.ANONYMIZED) {
             throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION);

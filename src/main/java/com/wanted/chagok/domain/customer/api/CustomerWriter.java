@@ -64,6 +64,14 @@ public interface CustomerWriter {
     VehicleRef lockVehicleForActivate(long shopId, long vehicleId);
 
     /**
+     * 연락 결과 기록(API 29) 준비: 고객 행을 잠그고 돌려준다. 없거나 다른 정비소 고객이면 404 {@code NOT_FOUND}. 잠금은 트랜잭션 종료까지
+     * 유지되므로, 같은 고객을 익명화(49)하는 요청과 겹쳐도 판정(익명화 여부)과 저장 사이에 상태가 바뀌지 않는다. 비활성·익명화 여부는
+     * 판단하지 않고 {@code status}만 돌려준다(익명화면 409는 호출하는 쪽이 낸다). 차량은 잠그지 않는다(고객 행 하나만이라
+     * 차량 → 고객 잠금 순서와 서로 기다리지 않는다). 이 트랜잭션의 첫 customer 조회여야 한다(위 주의와 같다).
+     */
+    CustomerRef lockCustomerForContact(long shopId, long customerId);
+
+    /**
      * 고객 익명화(49) 준비: 차량(id 오름차순) → 고객을 잠그고 이미 익명화한 고객이면 409 {@code INVALID_STATUS_TRANSITION}이다
      * (비활성 고객은 통과). 소속 404 → 지금 상태 409 순서다. 이 트랜잭션의 첫 customer 조회여야 한다(위 주의와 같다).
      */

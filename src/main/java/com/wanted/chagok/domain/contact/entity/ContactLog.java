@@ -44,6 +44,7 @@ public class ContactLog {
     @Column(name = "result", nullable = false, updatable = false, length = 20)
     private ContactResult result;
 
+    /** 기록은 수정하지 않는다. 예외는 고객 익명화(API 49) 때 {@code ContactLogRepository.clearMemos}의 일괄 UPDATE 한 곳뿐이다. */
     @Column(name = "memo", length = 200, updatable = false)
     private String memo;
 

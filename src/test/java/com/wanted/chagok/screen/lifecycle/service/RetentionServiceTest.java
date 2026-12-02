@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -32,6 +33,7 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 
 /** API 48·49 기준일·5년 판정과 조립 순서 (08 8.4, 04 F-CUS-11). DB 없이 각 {@code api}를 가짜로 둔다. */
 class RetentionServiceTest {
@@ -178,6 +180,7 @@ class RetentionServiceTest {
             .isInstanceOfSatisfying(BusinessException.class,
                 e -> assertThat(e.code()).isEqualTo(ErrorCode.HAS_ACTIVE_RESERVATION));
         verify(customerWriter, never()).anonymizeCustomer(anyLong(), anyLong());
+        verify(contactWriter, never()).clearMemosForAnonymization(anyLong(), anyLong());
     }
 
     @Test
@@ -194,7 +197,9 @@ class RetentionServiceTest {
 
         assertThat(response.customerId()).isEqualTo(7L);
         assertThat(response.anonymizedAt()).isEqualTo(at);
-        verify(contactWriter).clearMemosForAnonymization(1L, 7L);
+        InOrder order = inOrder(customerWriter, contactWriter);
+        order.verify(customerWriter).anonymizeCustomer(1L, 7L);
+        order.verify(contactWriter).clearMemosForAnonymization(1L, 7L);
     }
 
     @Test

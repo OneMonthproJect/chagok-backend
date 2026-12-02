@@ -305,6 +305,13 @@ public class CustomerService implements CustomerReader, CustomerWriter {
 
     @Override
     @Transactional
+    public CustomerRef lockCustomerForContact(long shopId, long customerId) {
+        Customer customer = lockOwnedCustomer(shopId, customerId);
+        return toCustomerRef(customer, List.of());
+    }
+
+    @Override
+    @Transactional
     public RetentionCandidate lockCustomerForAnonymize(long shopId, long customerId) {
         // 차량 → 고객 순으로 잠그는 것까지 43~45와 같다. 고객 등록일은 잠근 고객 행에서 읽는다.
         List<Vehicle> locked = vehicles.findForUpdateByShopIdAndCustomerIdOrderByIdAsc(shopId, customerId);

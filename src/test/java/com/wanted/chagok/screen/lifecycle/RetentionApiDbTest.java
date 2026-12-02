@@ -129,10 +129,12 @@ class RetentionApiDbTest {
         long customerB = newCustomer(shopB, today.minusYears(7), "ACTIVE");
         long vehicleB = newVehicle(shopB, customerB, "BB" + suffix);
         long customerA = newCustomer(shopA, today.minusYears(7), "ACTIVE");
+        long contactB = newContact(shopB, customerB, "CONTACTED", "B 고객 메모");
 
         assertThat(call(post("/api/customers/" + customerB + "/anonymize"), ownerToken())).isEqualTo(new Outcome(404, "NOT_FOUND"));
         assertThat(call(post("/api/customers/999999999/anonymize"), ownerToken())).isEqualTo(new Outcome(404, "NOT_FOUND"));
         assertThat(customerStatus(customerB)).isEqualTo("ACTIVE");
+        assertThat(contactMemo(contactB)).isEqualTo("B 고객 메모"); // 소유 확인(404)이 메모 비우기보다 먼저다
         assertThat(jdbc.queryForObject("SELECT plate_number FROM vehicle WHERE id = ?", String.class, vehicleB)).isEqualTo("BB" + suffix);
 
         List<Integer> ids = JsonPath.read(callRaw(get("/api/customers/retention-due"), ownerToken()).body(), "$.data.items[*].customerId");
@@ -251,10 +253,12 @@ class RetentionApiDbTest {
         long customer = newCustomer(shopA, today.minusYears(7), "ACTIVE");
         long vehicle = newVehicle(shopA, customer, "AR" + suffix);
         long active = newReservation(vehicle, today.plusDays(3).atTime(10, 0), "RESERVED");
+        long contact = newContact(shopA, customer, "CONTACTED", "예약 중이라 남아야 하는 메모");
 
         assertThat(call(post("/api/customers/" + customer + "/anonymize"), ownerToken()))
             .isEqualTo(new Outcome(409, "HAS_ACTIVE_RESERVATION"));
         assertCustomerIntact(customer);
+        assertThat(contactMemo(contact)).isEqualTo("예약 중이라 남아야 하는 메모");
         assertThat(plate(vehicle)).isEqualTo("AR" + suffix);
 
         jdbc.update("UPDATE reservation SET reserved_at = ? WHERE id = ?", today.minusDays(3).atTime(10, 0), active);
@@ -446,6 +450,32 @@ class RetentionApiDbTest {
                 assertThat(customerStatus(customer)).isEqualTo("ACTIVE");
                 assertThat(records).isEqualTo(1);
             }
+        }
+    }
+
+    @Test
+    @DisplayName("49와 연락 결과 기록(29)이 동시에: 익명화된 고객에게 메모가 남지 않는다")
+    void anonymizeVersusRecordContact() throws Exception {
+        for (int round = 0; round < 6; round++) {
+            long customer = newCustomer(shopA, today.minusYears(7), "ACTIVE");
+            newVehicle(shopA, customer, "CT" + suffix + round);
+
+            List<Outcome> results = race(
+                () -> call(post("/api/customers/" + customer + "/anonymize"), ownerToken()),
+                () -> call(post("/api/contacts"), ownerToken(),
+                    "{\"customerId\":" + customer + ",\"result\":\"CONTACTED\",\"memo\":\"" + SECRET_NAME + "\"}"));
+
+            Outcome anonymize = results.get(0);
+            Outcome contact = results.get(1);
+            int memos = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM contact_log WHERE customer_id = ? AND memo IS NOT NULL", Integer.class, customer);
+
+            // 연락 기록이 먼저면 200(그 뒤 49가 메모를 비움), 익명화가 먼저면 409. 어느 쪽이든 익명화는 성공하고 메모는 남지 않는다
+            assertThat(anonymize.status()).as("라운드 %d: 익명화", round).isEqualTo(200);
+            assertThat(contact.status() == 200 || contact.equals(new Outcome(409, "INVALID_STATUS_TRANSITION")))
+                .as("라운드 %d: 연락 기록 %s", round, contact).isTrue();
+            assertThat(customerStatus(customer)).isEqualTo("ANONYMIZED");
+            assertThat(memos).as("라운드 %d: 익명화된 고객의 메모", round).isZero();
         }
     }
 

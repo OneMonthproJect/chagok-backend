@@ -67,7 +67,7 @@ class VisitControllerTest {
                 new VisitRef.VisitRecord(18, 2, "에어클리너", "EXTERNAL", LocalDate.parse("2026-06-01"), null,
                     "CUSTOMER_STATEMENT", null, 0, false, new VisitRef.RecordStaff(2, "김정비"), null)));
         when(maintenanceService.listVisits(eq(1L), eq(4L), any(PageLimit.class)))
-            .thenReturn(new VisitListResponse(List.of(visit), 0, 20, 3, 1));
+            .thenReturn(new VisitListResponse(List.of(visit), 0, 20, 3, 1, 2));
 
         mvc.perform(get("/api/vehicles/4/visits").header("Authorization", token(1, "MECHANIC")))
             .andExpect(status().isOk())
@@ -99,14 +99,16 @@ class VisitControllerTest {
             .andExpect(jsonPath("$.data.page").value(0))
             .andExpect(jsonPath("$.data.size").value(20))
             .andExpect(jsonPath("$.data.totalElements").value(3))
-            .andExpect(jsonPath("$.data.totalPages").value(1));
+            .andExpect(jsonPath("$.data.totalPages").value(1))
+            // chagok-docs#317 ⑳: 방문 횟수(외부만 있는 방문 제외)는 totalElements(묶음 수)와 따로 온다
+            .andExpect(jsonPath("$.data.visitCount").value(2));
     }
 
     @Test
     @DisplayName("쪽 크기는 최대 50으로 자르고, 쪽 번호 음수는 400 INVALID_INPUT")
     void list_paging() throws Exception {
         when(maintenanceService.listVisits(anyLong(), anyLong(), any(PageLimit.class)))
-            .thenReturn(new VisitListResponse(List.of(), 0, 50, 0, 0));
+            .thenReturn(new VisitListResponse(List.of(), 0, 50, 0, 0, 0));
 
         mvc.perform(get("/api/vehicles/4/visits").param("size", "999").header("Authorization", token(1, "OWNER")))
             .andExpect(status().isOk());

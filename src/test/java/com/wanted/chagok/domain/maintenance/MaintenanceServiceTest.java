@@ -165,6 +165,38 @@ class MaintenanceServiceTest {
         VisitListResponse beyond = service().listVisits(SHOP, VEHICLE, PageLimit.of(9, 1));
         assertThat(beyond.items()).isEmpty();
         assertThat(beyond.totalElements()).isEqualTo(3);
+        // visitCount는 쪽과 관계없는 차량 전체 값 (chagok-docs#317 ⑳)
+        assertThat(second.visitCount()).isEqualTo(3);
+        assertThat(beyond.visitCount()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("API 11 visitCount(chagok-docs#317 ⑳): 외부 기록만 있는 방문은 세지 않고(POL-45), totalElements(묶음 수)와 따로, countVisits와 같은 값")
+    void listVisits_visitCountExcludesExternalOnly() {
+        when(repository.findByShopIdAndVehicleId(SHOP, VEHICLE)).thenReturn(List.of(
+            record(1, "shop", 1, "2026-10-24", 30_000, RecordType.REPLACE, "2026-10-24T10:00:00"),
+            record(2, "mixed", 1, "2026-08-01", null, RecordType.EXTERNAL, "2026-08-01T10:00:00"),
+            record(3, "mixed", 2, "2026-08-01", 20_000, RecordType.INSPECT, "2026-08-01T10:00:00"),
+            record(4, "external-only", 1, "2026-03-01", null, RecordType.EXTERNAL, "2026-08-02T10:00:00")));
+        stubItems();
+
+        VisitListResponse result = service().listVisits(SHOP, VEHICLE, PageLimit.of(null, null));
+
+        assertThat(result.totalElements()).isEqualTo(3);
+        assertThat(result.visitCount()).isEqualTo(2);
+        assertThat(result.visitCount()).isEqualTo(service().countVisits(SHOP, VEHICLE));
+    }
+
+    @Test
+    @DisplayName("API 11 visitCount: 기록이 없으면 0")
+    void listVisits_visitCountZeroWhenEmpty() {
+        when(repository.findByShopIdAndVehicleId(SHOP, VEHICLE)).thenReturn(List.of());
+
+        VisitListResponse result = service().listVisits(SHOP, VEHICLE, PageLimit.of(null, null));
+
+        assertThat(result.items()).isEmpty();
+        assertThat(result.totalElements()).isZero();
+        assertThat(result.visitCount()).isZero();
     }
 
     @Test

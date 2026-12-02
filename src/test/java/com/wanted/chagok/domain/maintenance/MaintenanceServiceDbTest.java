@@ -80,6 +80,9 @@ class MaintenanceServiceDbTest {
         VisitListResponse result = service.listVisits(shopA, vehicleA, PageLimit.of(null, null));
 
         assertThat(result.totalElements()).isEqualTo(3);
+        // chagok-docs#317 ⑳: 방문 횟수는 외부만 있는 KEY_EXT를 빼고 2 — 17 totalVisitCount(countVisits)와 같다
+        assertThat(result.visitCount()).isEqualTo(2);
+        assertThat(result.visitCount()).isEqualTo(reader.countVisits(shopA, vehicleA));
         assertThat(result.items()).extracting(VisitRef::visitKey).containsExactly(KEY_NEW, KEY_OLD, KEY_EXT);
         VisitRef latest = result.items().get(0);
         assertThat(latest.visitDate()).isEqualTo(LocalDate.parse("2026-10-24"));

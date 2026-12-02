@@ -387,7 +387,8 @@ public class MaintenanceService implements MaintenanceReader {
         long to = Math.min(from + limit.size(), total);
 
         List<VisitRef> page = toRefs(shopId, visits.subList((int) from, (int) to));
-        return new VisitListResponse(page, limit.page(), limit.size(), total, totalPages);
+        // visitCount는 이미 읽은 묶음으로 센다(조회를 늘리지 않음). countVisits와 같은 규칙(chagok-docs#317 ⑳)
+        return new VisitListResponse(page, limit.page(), limit.size(), total, totalPages, countShopVisits(visits));
     }
 
     @Override
@@ -418,11 +419,13 @@ public class MaintenanceService implements MaintenanceReader {
 
     @Override
     public long countVisits(long shopId, long vehicleId) {
-        // 외부 기록만 있는 방문은 세지 않는다 (05 POL-45)
         // LIMIT: listVisits와 같은 가정(차량당 기록 수십~수백 건 이하). 넘으면 visit_key 집계 쿼리로 바꾼다.
-        return visitsNewestFirst(records.findByShopIdAndVehicleId(shopId, vehicleId)).stream()
-            .filter(VisitGroup::hasShopRecord)
-            .count();
+        return countShopVisits(visitsNewestFirst(records.findByShopIdAndVehicleId(shopId, vehicleId)));
+    }
+
+    /** 방문 횟수: 외부 기록만 있는 방문은 세지 않는다 (05 POL-45). 11 {@code visitCount}·17 {@code totalVisitCount}가 같이 쓴다. */
+    private static long countShopVisits(List<VisitGroup> visits) {
+        return visits.stream().filter(VisitGroup::hasShopRecord).count();
     }
 
     @Override

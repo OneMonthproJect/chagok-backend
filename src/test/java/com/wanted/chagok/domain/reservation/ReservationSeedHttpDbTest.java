@@ -144,22 +144,23 @@ class ReservationSeedHttpDbTest {
             .andExpect(jsonPath("$.data.items[0].purposeSummary").value("배터리"));
         mvc.perform(get("/api/reservations").header("Authorization", ownerA)
                 .param("from", today.plusDays(2).toString()).param("to", today.plusDays(2).toString()))
-            .andExpect(jsonPath("$.data.items.length()").value(1))
+            // D+2에는 07 7.3의 34나0002 10:00과 #191 보강 예약(13:00)이 있다. 시각 순
+            .andExpect(jsonPath("$.data.items.length()").value(2))
             .andExpect(jsonPath("$.data.items[0].plateNumber").value("34나0002"))
             .andExpect(jsonPath("$.data.items[0].needsAction").value(false));
     }
 
     @Test
-    @DisplayName("전 기간(어제~D+2)은 시드 5건이 시각 순으로, 기간 규칙 위반(from>to, 43일)은 400, B 정비소 토큰에는 A 예약이 보이지 않는다 (X7)")
+    @DisplayName("전 기간(어제~D+2)은 시드 8건(07 7.3의 5건 + #191 보강 D+1 2건·D+2 1건)이 시각 순으로, 기간 규칙 위반(from>to, 43일)은 400, B 정비소 토큰에는 A 예약이 보이지 않는다 (X7)")
     void periodAndIsolation() throws Exception {
         mvc.perform(get("/api/reservations").header("Authorization", ownerA)
                 .param("from", today.minusDays(1).toString()).param("to", today.plusDays(2).toString()))
-            .andExpect(jsonPath("$.data.items.length()").value(5))
+            .andExpect(jsonPath("$.data.items.length()").value(8))
             .andExpect(jsonPath("$.data.items[0].plateNumber").value("55차0010"))
-            .andExpect(jsonPath("$.data.items[4].plateNumber").value("34나0002"))
+            .andExpect(jsonPath("$.data.items[6].plateNumber").value("34나0002")) // 어제·오늘 3건·D+1 2건 다음
             .andExpect(jsonPath("$.data.items[0].assignee.name").value("박사장")) // 55차0010 어제 예약: owner_a
-            .andExpect(jsonPath("$.data.items[4].assignee.name").value("김정비")) // 34나0002 D+2 예약: mech_a, 직원 순번 1
-            .andExpect(jsonPath("$.data.items[4].assignee.colorIndex").value(1));
+            .andExpect(jsonPath("$.data.items[6].assignee.name").value("김정비")) // 34나0002 D+2 예약: mech_a, 직원 순번 1
+            .andExpect(jsonPath("$.data.items[6].assignee.colorIndex").value(1));
         mvc.perform(get("/api/reservations").header("Authorization", ownerA)
                 .param("from", today.plusDays(1).toString()).param("to", today.toString()))
             .andExpect(status().isBadRequest())

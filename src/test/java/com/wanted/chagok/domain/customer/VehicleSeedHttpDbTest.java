@@ -33,7 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 앱 전체가 뜨므로 빈 MySQL이 필요하다({@code ./gradlew dbTest}, CI db-test). 시드는 {@code DemoSeedTest}와 같은 방식으로
  * 테스트 트랜잭션 안에서 실행하고 끝나면 롤백한다. 이 API들은 "오늘"에 의존하지 않아 시드 날짜 가드가 필요 없다.
  *
- * <p>기대값은 시드 파일의 값이다: A 정비소 고객 10명·차량 11대, B 정비소 고객 1명·차량 1대. 차량번호 {@code 12가0001}은 두 정비소에 모두 있다.
+ * <p>기대값은 시드 파일의 값이다: A 정비소 고객 27명·차량 30대(#191 보강 뒤), B 정비소 고객 1명·차량 1대. 차량번호 {@code 12가0001}은 두 정비소에 모두 있다.
  */
 @Tag("db")
 @SpringBootTest

@@ -162,9 +162,10 @@ class ContactSeedHttpDbTest {
     }
 
     @Test
-    @DisplayName("N10 시드의 연락 기록 4행(07 7.6): 결과·연락일·기록 계정·메모, 꼬리표는 김민수 D-3·박철수 D-10·한가람 D-5, 오세훈(D-45)·이영희·윤하늘은 없음")
+    @DisplayName("N10 시드의 연락 기록 07 7.6의 4행(전체 8행 중 앞 4행): 결과·연락일·기록 계정·메모, 꼬리표는 김민수 D-3·박철수 D-10·한가람 D-5, 오세훈(D-45)·이영희·윤하늘은 없음")
     void seededContactLogs() throws Exception {
-        assertThat(contactCount()).isEqualTo(4);
+        // 전체 8행: 07 7.6의 4행 + #191 보강 4행(익명화 고객 2·일반 고객 2, DemoSeedBoostTest). 이 테스트는 7.6의 고객 4명 행만 본다
+        assertThat(contactCount()).isEqualTo(8);
         long ownerAId = jdbc.queryForObject("SELECT id FROM staff WHERE login_id = 'owner_a'", Long.class);
         assertSeededContact("김민수", "CONTACTED", 3, mechStaffId, null);
         assertSeededContact("박철수", "ABSENT", 10, ownerAId, null);

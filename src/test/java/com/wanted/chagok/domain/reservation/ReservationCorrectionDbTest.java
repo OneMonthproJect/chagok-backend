@@ -219,6 +219,31 @@ class ReservationCorrectionDbTest {
     }
 
     @Test
+    @DisplayName("K22 원래 403인 요청(정비사의 상태 정정, R27)도 익명화 뒤에는 409 — 익명화 확인이 권한보다 먼저. 다른 정비소 토큰은 익명화 뒤에도 404(X14)")
+    void anonymizedCheckedBeforePermission_ownershipFirst() throws Exception {
+        long id = finished("12가0011", 1, "NO_SHOW", null);
+        String mechanic = token(assigneeA, shopA, "MECHANIC");
+
+        // 익명화 전: 정비사의 상태 정정은 담당이어도 403 (이 요청이 원래 권한에서 막힌다는 대조)
+        correct(mechanic, id, "{\"version\":0,\"status\":\"CANCELED\"}")
+            .andExpect(status().isForbidden());
+
+        jdbc.update("UPDATE customer SET status = 'ANONYMIZED', anonymized_at = NOW(), name = '(삭제된 고객)', phone = '', consent = FALSE WHERE id = ?",
+            customerA);
+        em.clear();
+
+        correct(mechanic, id, "{\"version\":0,\"status\":\"CANCELED\"}")
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
+        correct(token(staffB, shopB, "MECHANIC"), id, "{\"version\":0,\"status\":\"CANCELED\"}")
+            .andExpect(status().isNotFound());
+        em.clear();
+
+        assertThat(statusOf(id)).isEqualTo("NO_SHOW");
+        assertThat(revisionCount(id)).isZero();
+    }
+
+    @Test
     @DisplayName("K22 비활성 고객 차량의 예약은 그대로 정정할 수 있다(익명화만 막는다)")
     void inactiveCustomerCanStillBeCorrected() throws Exception {
         long id = finished("12가0009", 5, "NO_SHOW", null);

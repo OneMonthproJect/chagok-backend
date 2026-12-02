@@ -6,6 +6,7 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -28,7 +29,8 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
  *
  * <ul>
  *   <li>업무 예외 {@link BusinessException} → 그 {@link ErrorCode}</li>
- *   <li>검증 실패·잘못된 JSON·타입 불일치·필수 파라미터 누락·405·406·415 → 400 {@code INVALID_INPUT} (08 0.3: 표준 예외도 감싼다)</li>
+ *   <li>검증 실패·잘못된 JSON·타입 불일치·필수 파라미터 누락·405·406·415·요청 본문 상한 초과 → 400 {@code INVALID_INPUT} (08 0.3: 표준 예외도 감싸고 HTTP도 400)</li>
+ *   <li>로그인 시도 제한 → 429 {@code LOGIN_TOO_MANY_ATTEMPTS} + {@code Retry-After} (D-97)</li>
  *   <li>없는 경로 → 404 {@code NOT_FOUND}</li>
  *   <li>{@code AccessDeniedException} → 403 {@code FORBIDDEN}, {@code ResponseStatusException} → 그 상태(401·403·404는 해당 코드, 그 밖 4xx는 {@code INVALID_INPUT}, 5xx는 {@code INTERNAL_ERROR})</li>
  *   <li>JPA {@code @Version} 충돌 → 409 {@code CONCURRENT_MODIFICATION} (08 0.3 M1 결정 A)</li>
@@ -53,6 +55,23 @@ public class GlobalExceptionHandler {
             log.debug("business error {}", e.code(), e.getCause());
         }
         return respond(e.code(), e.fieldErrors(), e.details());
+    }
+
+    /** 429 + {@code Retry-After} (08 0.1 로그인 시도 제한, D-97). 본문은 다른 업무 예외와 같다. */
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ResponseEntity<ApiResponse<Void>> handleTooManyRequests(TooManyRequestsException e) {
+        log.debug("too many requests {}", e.code());
+        return ResponseEntity.status(e.code().status())
+            .header(HttpHeaders.RETRY_AFTER, Long.toString(e.retryAfterSeconds()))
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(ApiResponse.fail(e.code(), List.of(), null));
+    }
+
+    /** 요청 본문 상한 초과(길이를 모르고 읽다가 넘은 경우, {@code RequestBodyLimitFilter}) → 400 {@code INVALID_INPUT}, fieldErrors 빈 배열 (08 0.1·0.3, D-97). */
+    @ExceptionHandler(RequestBodyTooLargeException.class)
+    public ResponseEntity<ApiResponse<Void>> handleBodyTooLarge(RequestBodyTooLargeException e) {
+        log.debug("request body too large");
+        return respond(ErrorCode.INVALID_INPUT, List.of(), null);
     }
 
     /** {@code @Valid @RequestBody}·{@code @ModelAttribute} 검증 실패 (MethodArgumentNotValidException은 BindException의 하위). */

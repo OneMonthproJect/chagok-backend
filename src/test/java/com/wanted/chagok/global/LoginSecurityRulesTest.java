@@ -97,8 +97,8 @@ class LoginSecurityRulesTest {
     @Test
     @DisplayName("01 성공 시 토큰 없이 200, LOGIN_FAILED는 401 LOGIN_FAILED (보안이 아니라 업무 응답)")
     void loginReachesService() throws Exception {
-        when(authService.adminLogin(any())).thenReturn(new AdminLoginResponse("t", "Bearer", 43_200, new AdminInfo(1, "운영관리자", "ADMIN")));
-        when(authService.login(any())).thenThrow(new BusinessException(ErrorCode.LOGIN_FAILED));
+        when(authService.adminLogin(any(), any())).thenReturn(new AdminLoginResponse("t", "Bearer", 43_200, new AdminInfo(1, "운영관리자", "ADMIN")));
+        when(authService.login(any(), any())).thenThrow(new BusinessException(ErrorCode.LOGIN_FAILED));
 
         login("/api/admin/auth/login", "{\"loginId\":\"admin\",\"password\":\"1234\"}", null)
             .andExpect(status().isOk())
@@ -138,7 +138,7 @@ class LoginSecurityRulesTest {
         mvc.perform(get("/api/me").header("Authorization", ownerToken()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.shopName").value("차곡카센터"));
-        verify(authService, never()).login(any());
+        verify(authService, never()).login(any(), any());
     }
 
     @Test

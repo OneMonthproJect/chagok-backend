@@ -58,7 +58,7 @@ class ApiResponseJsonTest {
     }
 
     @Test
-    @DisplayName("ErrorCode = 08 0.3 P0-핵심 11개 + P0-나머지 3개 + P1 7개(#142), HTTP 상태 1:1")
+    @DisplayName("ErrorCode = 08 0.3 P0-핵심 11개 + P0-나머지 3개 + P1 7개(#142) + D-97 1개(chagok-docs#319), HTTP 상태 1:1")
     void errorCodesMatchSpec() {
         assertThat(ErrorCode.values()).extracting(c -> c.name() + ":" + c.status().value()).containsExactly(
             "AUTH_REQUIRED:401", "LOGIN_FAILED:401", "FORBIDDEN:403", "NOT_FOUND:404", "INVALID_INPUT:400",
@@ -66,7 +66,14 @@ class ApiResponseJsonTest {
             "CONFLICT:409", "CONCURRENT_MODIFICATION:409", "INTERNAL_ERROR:500",
             "MECHANIC_SLOT_CONFLICT:409", "ASSIGNEE_CHANGE_CLOSED:409", "EDIT_PERIOD_EXPIRED:403",
             "SHOP_SUSPENDED:403", "PASSWORD_CHANGE_REQUIRED:403", "TERMS_AGREEMENT_REQUIRED:403",
-            "HAS_ACTIVE_RESERVATION:409", "HAS_HISTORY:409", "RETENTION_NOT_REACHED:409", "ACCOUNT_INACTIVE:403");
+            "HAS_ACTIVE_RESERVATION:409", "HAS_HISTORY:409", "RETENTION_NOT_REACHED:409", "ACCOUNT_INACTIVE:403",
+            "LOGIN_TOO_MANY_ATTEMPTS:429");
+    }
+
+    @Test
+    @DisplayName("D-97 LOGIN_TOO_MANY_ATTEMPTS 문구는 계정 존재와 무관한 한 문장 (08 0.3, 09 S-01)")
+    void loginTooManyAttemptsMessage() {
+        assertThat(ErrorCode.LOGIN_TOO_MANY_ATTEMPTS.message()).isEqualTo("로그인 시도가 너무 많습니다. 잠시 뒤 다시 시도해 주세요.");
     }
 
     @Test

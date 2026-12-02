@@ -9,6 +9,8 @@ import com.wanted.chagok.domain.account.entity.PlatformAdmin;
 import com.wanted.chagok.domain.account.entity.Staff;
 import com.wanted.chagok.domain.account.repository.PlatformAdminRepository;
 import com.wanted.chagok.domain.account.repository.StaffRepository;
+import com.wanted.chagok.domain.account.service.LoginAttemptLimiter.AccountKey;
+import com.wanted.chagok.domain.account.service.LoginAttemptLimiter.Scope;
 import com.wanted.chagok.domain.shop.api.ShopReader;
 import com.wanted.chagok.domain.shop.api.ShopRef;
 import com.wanted.chagok.global.auth.JwtIssuer;
@@ -29,7 +31,9 @@ import org.springframework.transaction.annotation.Transactional;
  * 구분하지 못하게 한다(아이디가 없어도 가짜 해시와 비교를 한 번 한다). 사장·정비사 아이디는 02로, 서비스 관리자 아이디는 01로
  * 로그인할 수 없다 — 표가 다르다(07 3.1·3.3). 비밀번호·토큰은 로그에 남기지 않는다.
  *
- * <p>LIMIT: 로그인 시도 횟수 제한(잠금·지연)이 없다. P0 범위 밖이며, 필요해지면 계정 잠금 정책을 결정 이슈로 정한다.
+ * <p>로그인 시도 제한(D-97, 08 0.1): 형식 검증(400, Controller) → 접속 IP 기준(429) → 계정 기준(429, 제한 중이면 비밀번호를 확인하지 않음)
+ * → 아이디·비밀번호. {@code LOGIN_FAILED}만 실패로 세고, 정지·비활성(비밀번호는 맞음)은 세지도 지우지도 않으며, 성공하면 지운다.
+ * 규칙은 {@link LoginAttemptLimiter}.
  */
 @Service
 @Transactional(readOnly = true)
@@ -42,12 +46,13 @@ public class AuthService {
     private final JwtIssuer jwtIssuer;
     private final AccountStatusService accountStatusService;
     private final TermsPolicy termsPolicy;
+    private final LoginAttemptLimiter loginAttemptLimiter;
     /** 없는 아이디일 때도 같은 비용의 비교를 하려고 쓰는 가짜 해시. 어떤 계정과도 맞지 않는다. */
     private final String dummyHash;
 
     public AuthService(StaffRepository staffRepository, PlatformAdminRepository platformAdminRepository,
         ShopReader shopReader, PasswordEncoder passwordEncoder, JwtIssuer jwtIssuer,
-        AccountStatusService accountStatusService, TermsPolicy termsPolicy) {
+        AccountStatusService accountStatusService, TermsPolicy termsPolicy, LoginAttemptLimiter loginAttemptLimiter) {
         this.staffRepository = staffRepository;
         this.platformAdminRepository = platformAdminRepository;
         this.shopReader = shopReader;
@@ -55,13 +60,18 @@ public class AuthService {
         this.jwtIssuer = jwtIssuer;
         this.accountStatusService = accountStatusService;
         this.termsPolicy = termsPolicy;
+        this.loginAttemptLimiter = loginAttemptLimiter;
         this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
-    /** API 01. */
-    public LoginResponse login(LoginRequest request) {
+    /** API 01. {@code clientIp}는 서버가 받은 연결 주소(요청 헤더 값이 아님). */
+    public LoginResponse login(LoginRequest request, String clientIp) {
+        loginAttemptLimiter.checkIp(clientIp);
         Staff staff = staffRepository.findByLoginId(request.loginId()).orElse(null);
+        AccountKey key = AccountKey.of(Scope.STAFF, staff == null ? null : staff.getId(), request.loginId());
+        loginAttemptLimiter.checkAccount(key);
         if (!passwordMatches(request.password(), staff == null ? null : staff.getPasswordHash())) {
+            loginAttemptLimiter.recordFailure(key);
             throw new BusinessException(ErrorCode.LOGIN_FAILED);
         }
         ShopRef shop = shopOf(staff);
@@ -73,16 +83,22 @@ public class AuthService {
         if (!staff.isActive()) {
             throw new BusinessException(ErrorCode.ACCOUNT_INACTIVE);
         }
+        loginAttemptLimiter.recordSuccess(key);
         IssuedToken token = jwtIssuer.issueForStaff(staff.getId(), staff.getShopId(), staff.getRole());
         return new LoginResponse(token.accessToken(), LoginResponse.BEARER, token.expiresInSeconds(), toMe(staff, shop));
     }
 
-    /** API 02. 토큰에 shopId가 없다 (07 I-5). */
-    public AdminLoginResponse adminLogin(LoginRequest request) {
+    /** API 02. 토큰에 shopId가 없다 (07 I-5). 로그인 시도 제한은 01과 같고 계정 기록은 따로 센다 (08 02). */
+    public AdminLoginResponse adminLogin(LoginRequest request, String clientIp) {
+        loginAttemptLimiter.checkIp(clientIp);
         PlatformAdmin admin = platformAdminRepository.findByLoginId(request.loginId()).orElse(null);
+        AccountKey key = AccountKey.of(Scope.ADMIN, admin == null ? null : admin.getId(), request.loginId());
+        loginAttemptLimiter.checkAccount(key);
         if (!passwordMatches(request.password(), admin == null ? null : admin.getPasswordHash())) {
+            loginAttemptLimiter.recordFailure(key);
             throw new BusinessException(ErrorCode.LOGIN_FAILED);
         }
+        loginAttemptLimiter.recordSuccess(key);
         IssuedToken token = jwtIssuer.issueForAdmin(admin.getId());
         return new AdminLoginResponse(token.accessToken(), LoginResponse.BEARER, token.expiresInSeconds(),
             new AdminInfo(admin.getId(), admin.getName(), TokenClaims.ADMIN_ROLE));

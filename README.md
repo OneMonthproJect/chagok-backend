@@ -50,11 +50,21 @@ chagok-backend/
 준비: JDK 21, 내 PC의 MySQL 8과 그 안에 직접 만든 DB·계정(아래 「로컬 DB 준비」). Gradle은 따로 설치하지 않아도 됩니다(Wrapper가 받음).
 
 ```bash
-cp .env.example .env          # Windows PowerShell: copy .env.example .env  → 값 채우기
+cp .env.example .env          # Windows PowerShell: copy .env.example .env  → 값 채우기. 처음 한 번만(아래 주의)
 ./gradlew bootRun             # Windows: gradlew.bat bootRun
 # 다른 창에서
-curl http://localhost:8080/actuator/health    # {"status":"UP"}
+curl http://localhost:8080/actuator/health    # {"status":"UP"}  (Windows PowerShell은 curl.exe — 그냥 curl은 Invoke-WebRequest라 보안 경고창이 뜬다)
 ```
+
+**`.env`가 이미 있으면 `cp`(`copy`)를 다시 실행하지 않습니다.** 채워 둔 DB 비밀번호가 예시 값(`change-me`)으로 덮어써져 `Access denied for user 'chagok'`로 서버가 뜨지 않습니다. 값을 바꿀 때는 `.env`를 직접 고칩니다.
+
+**IntelliJ**에서는 레포를 열면 `.run/`의 실행 설정 3개가 자동으로 보입니다(비밀값은 들어 있지 않고 `.env`를 그대로 씁니다).
+
+| 실행 설정 | 하는 일 |
+|---|---|
+| `chagok 서버 실행 (bootRun)` | 서버 실행 (8080) |
+| `chagok DB 테스트 (dbTest, chagok_test)` | `dbTest --rerun`. `DB_URL`만 테스트 DB `chagok_test`로 바꿔 실행(아래 「`dbTest`는 테스트 전용 DB로」) |
+| `chagok 빌드 (build)` | `build` — DB 없는 테스트 |
 
 | 명령 | 하는 일 | DB 필요 |
 |---|---|---|

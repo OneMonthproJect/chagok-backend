@@ -166,6 +166,7 @@ public class CustomerService implements CustomerReader, CustomerWriter {
     @Transactional
     public CustomerUpdateResponse updateCustomer(long shopId, long customerId, CustomerUpdateRequest request) {
         Customer customer = getOwned(shopId, customerId);
+        customer.requireEditable(); // 익명화된 고객은 고치지 못한다(지운 이름·연락처가 되살아나지 않게). version 비교보다 먼저
         customer.requireVersion(request.version());
         customer.update(request.name(), request.phone(), request.consent());
         customers.saveAndFlush(customer);
@@ -179,6 +180,8 @@ public class CustomerService implements CustomerReader, CustomerWriter {
     @Transactional
     public VehicleUpdateResponse updateVehicle(long shopId, long vehicleId, VehicleUpdateRequest request) {
         Vehicle vehicle = findOwnedVehicle(shopId, vehicleId, false);
+        // 익명화된 고객의 차량은 고치지 못한다(`익명-{id}` 번호가 실제 번호로 덮이지 않게). 소유 확인 다음, 연식·version 확인보다 먼저
+        getOwned(shopId, vehicle.getCustomerId()).requireEditable();
         checkModelYearUpperBound(request.modelYear(), "modelYear");
         vehicle.requireVersion(request.version());
         vehicle.update(request.plateNumber(), request.model(), request.modelYear(), request.latestMileage());

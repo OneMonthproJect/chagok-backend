@@ -141,6 +141,16 @@ public class Customer {
         }
     }
 
+    /**
+     * 고객·차량 정보 수정(API 22·23) 전 상태 확인. 익명화된 고객이면 409 {@code INVALID_STATUS_TRANSITION}: 지운 이름·연락처·차량 번호가
+     * 수정으로 되살아나면 안 된다(05 POL-43). 비활성 고객은 수정할 수 있다.
+     */
+    public void requireEditable() {
+        if (status == CustomerStatus.ANONYMIZED) {
+            throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION);
+        }
+    }
+
     /** 새 예약·방문 접수·정비 기록·차량 추가는 활성 고객에만 한다 (04 F-CUS-10). 아니면 409 {@code INVALID_STATUS_TRANSITION}. */
     public void requireActive() {
         requireStatus(CustomerStatus.ACTIVE);

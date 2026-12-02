@@ -3,6 +3,7 @@ package com.wanted.chagok.screen.lifecycle;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.jayway.jsonpath.JsonPath;
@@ -511,6 +512,45 @@ class RetentionApiDbTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    @DisplayName("익명화한 고객·차량은 22·23 수정으로 되살아나지 않는다: 409 INVALID_STATUS_TRANSITION이고 이름·연락처·차량 번호가 그대로")
+    void anonymizedCustomerCannotBeEditedBack() throws Exception {
+        long customer = newCustomer(shopA, today.minusYears(7), "ACTIVE");
+        long vehicle = newVehicle(shopA, customer, "ED" + suffix);
+        assertThat(call(post("/api/customers/" + customer + "/anonymize"), ownerToken()).status()).isEqualTo(200);
+        int customerVersion = jdbc.queryForObject("SELECT version FROM customer WHERE id = ?", Integer.class, customer);
+        int vehicleVersion = jdbc.queryForObject("SELECT version FROM vehicle WHERE id = ?", Integer.class, vehicle);
+
+        // 정비사 토큰으로도 막힌다(22·23은 정비사에게 열려 있다)
+        assertThat(call(patch("/api/customers/" + customer), mechanicToken(),
+            "{\"version\":" + customerVersion + ",\"name\":\"" + SECRET_NAME + "\",\"phone\":\"" + SECRET_PHONE + "\",\"consent\":true}"))
+            .isEqualTo(new Outcome(409, "INVALID_STATUS_TRANSITION"));
+        assertThat(call(patch("/api/vehicles/" + vehicle), mechanicToken(),
+            "{\"version\":" + vehicleVersion + ",\"plateNumber\":\"REAL" + suffix + "\"}"))
+            .isEqualTo(new Outcome(409, "INVALID_STATUS_TRANSITION"));
+
+        var row = jdbc.queryForMap("SELECT name, phone, consent, status FROM customer WHERE id = ?", customer);
+        assertThat(row.get("name")).isEqualTo("(삭제된 고객)");
+        assertThat(row.get("phone")).isEqualTo("");
+        assertThat((Boolean) row.get("consent")).isFalse();
+        assertThat(row.get("status")).isEqualTo("ANONYMIZED");
+        assertThat(plate(vehicle)).isEqualTo("익명-" + vehicle);
+    }
+
+    @Test
+    @DisplayName("비활성 고객·차량은 22·23으로 계속 수정할 수 있다 (막는 것은 익명화뿐)")
+    void inactiveCustomerCanStillBeEdited() throws Exception {
+        long customer = newCustomer(shopA, today.minusYears(1), "INACTIVE");
+        long vehicle = newVehicle(shopA, customer, "IN" + suffix);
+        int customerVersion = jdbc.queryForObject("SELECT version FROM customer WHERE id = ?", Integer.class, customer);
+        int vehicleVersion = jdbc.queryForObject("SELECT version FROM vehicle WHERE id = ?", Integer.class, vehicle);
+
+        assertThat(call(patch("/api/customers/" + customer), ownerToken(), "{\"version\":" + customerVersion + ",\"name\":\"바뀐이름\"}").status())
+            .isEqualTo(200);
+        assertThat(call(patch("/api/vehicles/" + vehicle), ownerToken(), "{\"version\":" + vehicleVersion + ",\"plateNumber\":\"NEW" + suffix + "\"}").status())
+            .isEqualTo(200);
     }
 
     // ------------------------------------------------------------------ helpers

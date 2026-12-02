@@ -12,6 +12,7 @@ import com.wanted.chagok.domain.maintenance.api.VisitRef;
 import com.wanted.chagok.domain.maintenance.dto.RecordEditRequest;
 import com.wanted.chagok.domain.maintenance.dto.RecordEditResponse;
 import com.wanted.chagok.domain.maintenance.dto.RecordRevisionListResponse;
+import com.wanted.chagok.domain.maintenance.dto.VisitFilter;
 import com.wanted.chagok.domain.maintenance.dto.VisitListResponse;
 import com.wanted.chagok.domain.maintenance.dto.VisitSaveRequest;
 import com.wanted.chagok.domain.maintenance.dto.VisitSaveResponse;
@@ -374,21 +375,39 @@ public class MaintenanceService implements MaintenanceReader {
                             String memo, long staffId) {
     }
 
-    /** API 11. 없거나 남의 정비소 차량이면 404(X2)이고, 기록이 없으면 {@code items: []}. */
+    /** API 11 (필터 없음). 없거나 남의 정비소 차량이면 404(X2)이고, 기록이 없으면 {@code items: []}. */
     public VisitListResponse listVisits(long shopId, long vehicleId, PageLimit limit) {
+        return listVisits(shopId, vehicleId, limit, VisitFilter.NONE);
+    }
+
+    /**
+     * API 11 + 선택 필터(chagok-docs#317 03-2). 확인 순서: {@code from} > {@code to} 400 → 차량 소유 404(X2).
+     * 거르기·쪽 나누기·건수 모두 서버가 한다(화면이 받은 쪽만 거르지 않게). 방문 머리 값은 거르기 전 묶음 전체 기준이다.
+     */
+    public VisitListResponse listVisits(long shopId, long vehicleId, PageLimit limit, VisitFilter filter) {
+        if (filter.from() != null && filter.to() != null && filter.from().isAfter(filter.to())) {
+            throw BusinessException.invalidField("from", "시작일은 종료일보다 늦을 수 없습니다.");
+        }
         customers.getOwnedVehicle(shopId, vehicleId);
 
         // LIMIT: 한 차량의 기록 전부를 읽어 메모리에서 묶는다. 차량당 기록은 수십~수백 건 이하 가정.
-        // 넘으면 visit_key 단위 집계 쿼리로 바꾼다.
+        // 넘으면 visit_key 단위 집계 쿼리로 바꾼다. 필터도 같은 한 번의 조회 결과를 거른다(조회 수 그대로).
         List<VisitGroup> visits = visitsNewestFirst(records.findByShopIdAndVehicleId(shopId, vehicleId));
-        long total = visits.size();
+        // visitCount는 필터와 무관한 차량 전체 값(countVisits와 같은 규칙, chagok-docs#317 ⑳)
+        long visitCount = countShopVisits(visits);
+        List<VisitGroup> matched = visits.stream()
+            .filter(v -> filter.matchesDate(v.visitDate()))
+            .map(v -> filter.itemId() == null ? v : v.onlyItem(filter.itemId()))
+            .filter(v -> !v.rows().isEmpty())
+            .toList();
+        long total = matched.size();
+        long recordCount = matched.stream().mapToLong(v -> v.rows().size()).sum();
         int totalPages = (int) ((total + limit.size() - 1) / limit.size());
         long from = Math.min((long) limit.page() * limit.size(), total);
         long to = Math.min(from + limit.size(), total);
 
-        List<VisitRef> page = toRefs(shopId, visits.subList((int) from, (int) to));
-        // visitCount는 이미 읽은 묶음으로 센다(조회를 늘리지 않음). countVisits와 같은 규칙(chagok-docs#317 ⑳)
-        return new VisitListResponse(page, limit.page(), limit.size(), total, totalPages, countShopVisits(visits));
+        List<VisitRef> page = toRefs(shopId, matched.subList((int) from, (int) to));
+        return new VisitListResponse(page, limit.page(), limit.size(), total, totalPages, visitCount, recordCount);
     }
 
     @Override
@@ -483,7 +502,9 @@ public class MaintenanceService implements MaintenanceReader {
             .collect(Collectors.toSet());
         Map<Long, ItemRef> itemRefs = items.findItems(shopId, itemIds);
         Set<Long> recordIds = visits.stream().flatMap(v -> v.rows().stream())
-            .map(MaintenanceRecord::getId).collect(Collectors.toSet());
+            .map(MaintenanceRecord::getId).collect(Collectors.toCollection(HashSet::new));
+        // 묶음 이름의 기준(첫 기록)은 항목 필터로 rows에서 빠졌을 수 있어 따로 넣는다(03-2: 필터로 머리 값이 바뀌지 않게)
+        visits.forEach(v -> recordIds.add(v.firstRecordId()));
         // 수정 이력이 있는 기록(edited)과 그 기록의 처음 담당. 묶음의 staffName은 담당을 고쳐도 바뀌지 않게 처음 담당으로 정한다(08 11)
         Map<Long, Long> originalStaff = revisions.findOriginalStaff(shopId, recordIds).stream()
             .collect(Collectors.toMap(MaintenanceRecordRevisionRepository.OriginalStaff::getRecordId,
@@ -497,7 +518,7 @@ public class MaintenanceService implements MaintenanceReader {
         return visits.stream()
             .map(v -> new VisitRef(v.visitKey(), v.visitDate(), v.mileage(),
                 // 근거: staff_id는 NOT NULL FK라 항상 존재한다. 08 11의 staffName은 필수 문자열이라 방어용 "".
-                staffNames.getOrDefault(originalStaff.getOrDefault(v.rows().get(0).getId(), v.staffId()), ""),
+                staffNames.getOrDefault(originalStaff.getOrDefault(v.firstRecordId(), v.staffId()), ""),
                 v.rows().stream()
                     .map(r -> new VisitRef.VisitRecord(r.getId(), r.getServiceItemId(),
                         // 근거: (shop_id, service_item_id) 복합 FK로 항목은 항상 존재한다. ""는 방어용이다.
@@ -510,9 +531,20 @@ public class MaintenanceService implements MaintenanceReader {
             .toList();
     }
 
-    /** 같은 {@code visit_key}의 기록 묶음과 그 묶음의 파생 값. */
+    /**
+     * 같은 {@code visit_key}의 기록 묶음과 그 묶음의 파생 값. 파생 값(방문일·주행거리·담당·첫 기록)은 묶음 전체로 정하고,
+     * {@link #onlyItem}으로 기록을 걸러도 바뀌지 않는다(03-2).
+     */
     private record VisitGroup(String visitKey, List<MaintenanceRecord> rows, LocalDate visitDate, Integer mileage,
-                              LocalDateTime savedAt, long lastRecordId, long staffId, boolean hasShopRecord) {
+                              LocalDateTime savedAt, long lastRecordId, long staffId, boolean hasShopRecord,
+                              long firstRecordId) {
+
+        /** 그 항목 기록만 남긴 같은 묶음(머리 값은 그대로). 남는 기록이 없으면 rows가 빈 목록 */
+        VisitGroup onlyItem(long itemId) {
+            List<MaintenanceRecord> kept = rows.stream().filter(r -> r.getServiceItemId() == itemId).toList();
+            return new VisitGroup(visitKey, kept, visitDate, mileage, savedAt, lastRecordId, staffId, hasShopRecord,
+                firstRecordId);
+        }
 
         static VisitGroup of(List<MaintenanceRecord> group) {
             List<MaintenanceRecord> rows = group.stream()
@@ -526,7 +558,7 @@ public class MaintenanceService implements MaintenanceReader {
             LocalDateTime savedAt = rows.stream().map(MaintenanceRecord::getCreatedAt).max(Comparator.naturalOrder()).orElseThrow();
             long lastId = rows.get(rows.size() - 1).getId();
             return new VisitGroup(rows.get(0).getVisitKey(), rows, visitDate, mileage, savedAt, lastId,
-                rows.get(0).getStaffId(), !shopRows.isEmpty());
+                rows.get(0).getStaffId(), !shopRows.isEmpty(), rows.get(0).getId());
         }
     }
 }

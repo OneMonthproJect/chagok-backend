@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.wanted.chagok.domain.maintenance.api.VisitRef;
 import com.wanted.chagok.domain.maintenance.controller.VisitController;
+import com.wanted.chagok.domain.maintenance.dto.VisitFilter;
 import com.wanted.chagok.domain.maintenance.dto.VisitListResponse;
 import com.wanted.chagok.domain.maintenance.service.MaintenanceService;
 import com.wanted.chagok.global.auth.TestJwts;
@@ -66,8 +67,8 @@ class VisitControllerTest {
                     "SHOP", "CAUTION", 2, true, new VisitRef.RecordStaff(2, "김정비"), 52000),
                 new VisitRef.VisitRecord(18, 2, "에어클리너", "EXTERNAL", LocalDate.parse("2026-06-01"), null,
                     "CUSTOMER_STATEMENT", null, 0, false, new VisitRef.RecordStaff(2, "김정비"), null)));
-        when(maintenanceService.listVisits(eq(1L), eq(4L), any(PageLimit.class)))
-            .thenReturn(new VisitListResponse(List.of(visit), 0, 20, 3, 1, 2));
+        when(maintenanceService.listVisits(eq(1L), eq(4L), any(PageLimit.class), any(VisitFilter.class)))
+            .thenReturn(new VisitListResponse(List.of(visit), 0, 20, 3, 1, 2, 3));
 
         mvc.perform(get("/api/vehicles/4/visits").header("Authorization", token(1, "MECHANIC")))
             .andExpect(status().isOk())
@@ -101,18 +102,20 @@ class VisitControllerTest {
             .andExpect(jsonPath("$.data.totalElements").value(3))
             .andExpect(jsonPath("$.data.totalPages").value(1))
             // chagok-docs#317 ⑳: 방문 횟수(외부만 있는 방문 제외)는 totalElements(묶음 수)와 따로 온다
-            .andExpect(jsonPath("$.data.visitCount").value(2));
+            .andExpect(jsonPath("$.data.visitCount").value(2))
+            // chagok-docs#317 03-2: 거른 결과의 기록 행 수
+            .andExpect(jsonPath("$.data.recordCount").value(3));
     }
 
     @Test
     @DisplayName("쪽 크기는 최대 50으로 자르고, 쪽 번호 음수는 400 INVALID_INPUT")
     void list_paging() throws Exception {
-        when(maintenanceService.listVisits(anyLong(), anyLong(), any(PageLimit.class)))
-            .thenReturn(new VisitListResponse(List.of(), 0, 50, 0, 0, 0));
+        when(maintenanceService.listVisits(anyLong(), anyLong(), any(PageLimit.class), any(VisitFilter.class)))
+            .thenReturn(new VisitListResponse(List.of(), 0, 50, 0, 0, 0, 0));
 
         mvc.perform(get("/api/vehicles/4/visits").param("size", "999").header("Authorization", token(1, "OWNER")))
             .andExpect(status().isOk());
-        verify(maintenanceService).listVisits(1L, 4L, new PageLimit(0, 50));
+        verify(maintenanceService).listVisits(1L, 4L, new PageLimit(0, 50), VisitFilter.NONE);
 
         mvc.perform(get("/api/vehicles/4/visits").param("page", "-1").header("Authorization", token(1, "OWNER")))
             .andExpect(status().isBadRequest())
@@ -121,9 +124,40 @@ class VisitControllerTest {
     }
 
     @Test
+    @DisplayName("03-2 필터: itemId·from·to를 그대로 넘기고, 주지 않으면 필터 없음(지금과 같음)")
+    void list_passesFilter() throws Exception {
+        when(maintenanceService.listVisits(anyLong(), anyLong(), any(PageLimit.class), any(VisitFilter.class)))
+            .thenReturn(new VisitListResponse(List.of(), 0, 20, 0, 0, 3, 0));
+
+        mvc.perform(get("/api/vehicles/4/visits").param("itemId", "1").param("from", "2026-01-01").param("to", "2026-12-31")
+                .header("Authorization", token(1, "MECHANIC")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.items").isEmpty())
+            .andExpect(jsonPath("$.data.visitCount").value(3))
+            .andExpect(jsonPath("$.data.recordCount").value(0));
+        verify(maintenanceService).listVisits(1L, 4L, new PageLimit(0, 20),
+            new VisitFilter(1L, LocalDate.parse("2026-01-01"), LocalDate.parse("2026-12-31")));
+
+        mvc.perform(get("/api/vehicles/4/visits").param("from", "2026-05-01").header("Authorization", token(1, "OWNER")))
+            .andExpect(status().isOk());
+        verify(maintenanceService).listVisits(1L, 4L, new PageLimit(0, 20), new VisitFilter(null, LocalDate.parse("2026-05-01"), null));
+    }
+
+    @Test
+    @DisplayName("03-2 필터 형식 오류: itemId·from·to가 형식에 맞지 않으면 400 INVALID_INPUT, field = 그 쿼리(0.3 타입 불일치)")
+    void list_filterTypeMismatch() throws Exception {
+        for (String[] bad : new String[][] {{"itemId", "abc"}, {"from", "2026-13-01"}, {"to", "20261231"}}) {
+            mvc.perform(get("/api/vehicles/4/visits").param(bad[0], bad[1]).header("Authorization", token(1, "OWNER")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value(bad[0]));
+        }
+    }
+
+    @Test
     @DisplayName("X2: 없거나 남의 정비소 차량이면 404 NOT_FOUND")
     void list_notFound() throws Exception {
-        when(maintenanceService.listVisits(anyLong(), anyLong(), any(PageLimit.class)))
+        when(maintenanceService.listVisits(anyLong(), anyLong(), any(PageLimit.class), any(VisitFilter.class)))
             .thenThrow(new BusinessException(ErrorCode.NOT_FOUND));
 
         mvc.perform(get("/api/vehicles/999/visits").header("Authorization", token(1, "OWNER")))

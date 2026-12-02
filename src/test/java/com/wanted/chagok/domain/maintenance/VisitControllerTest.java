@@ -173,4 +173,69 @@ class VisitControllerTest {
         String admin = "Bearer " + TestJwts.sign(SECRET, TestJwts.admin(1, Instant.now().plusSeconds(3_600)));
         mvc.perform(get("/api/vehicles/4/visits").header("Authorization", admin)).andExpect(status().isForbidden());
     }
+
+    private static final String KEY = "5eed0000-0000-4000-8000-000000000015";
+
+    @Test
+    @DisplayName("55: 토큰의 shopId·경로의 vehicleId·visitKey로 조회하고 data = 11 items[] 한 줄 모양(쪽 나누기·visitCount 없음)")
+    void get_returnsSingleVisitShape() throws Exception {
+        VisitRef visit = new VisitRef(KEY, LocalDate.parse("2026-10-24"), null, "김정비",
+            List.of(new VisitRef.VisitRecord(16, 1, "엔진오일", "REPLACE", LocalDate.parse("2026-10-24"), null,
+                "SHOP", null, 0, false, new VisitRef.RecordStaff(2, "김정비"), null)));
+        when(maintenanceService.getVisit(1L, 4L, KEY)).thenReturn(visit);
+
+        mvc.perform(get("/api/vehicles/4/visits/" + KEY).header("Authorization", token(1, "MECHANIC")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.error").isEmpty())
+            .andExpect(jsonPath("$.data.visitKey").value(KEY))
+            .andExpect(jsonPath("$.data.visitDate").value("2026-10-24"))
+            .andExpect(jsonPath("$.data.mileage").hasJsonPath())
+            .andExpect(jsonPath("$.data.mileage").isEmpty())
+            .andExpect(jsonPath("$.data.staffName").value("김정비"))
+            .andExpect(jsonPath("$.data.records[0].recordId").value(16))
+            .andExpect(jsonPath("$.data.records[0].itemId").value(1))
+            .andExpect(jsonPath("$.data.records[0].itemName").value("엔진오일"))
+            .andExpect(jsonPath("$.data.records[0].type").value("REPLACE"))
+            .andExpect(jsonPath("$.data.records[0].date").value("2026-10-24"))
+            .andExpect(jsonPath("$.data.records[0].memo").isEmpty())
+            .andExpect(jsonPath("$.data.records[0].source").value("SHOP"))
+            .andExpect(jsonPath("$.data.records[0].inspectResult").hasJsonPath())
+            .andExpect(jsonPath("$.data.records[0].version").value(0))
+            .andExpect(jsonPath("$.data.records[0].edited").value(false))
+            .andExpect(jsonPath("$.data.records[0].staff.staffId").value(2))
+            .andExpect(jsonPath("$.data.records[0].staff.name").value("김정비"))
+            .andExpect(jsonPath("$.data.records[0].mileage").hasJsonPath())
+            .andExpect(jsonPath("$.data.items").doesNotExist())
+            .andExpect(jsonPath("$.data.visitCount").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("55: vehicleId가 정수가 아니면 400 field vehicleId, visitKey 형식 오류(Service)는 400 field visitKey")
+    void get_badInput() throws Exception {
+        mvc.perform(get("/api/vehicles/abc/visits/" + KEY).header("Authorization", token(1, "OWNER")))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+            .andExpect(jsonPath("$.error.fieldErrors[0].field").value("vehicleId"));
+
+        when(maintenanceService.getVisit(anyLong(), anyLong(), eq("not-a-key")))
+            .thenThrow(BusinessException.invalidField("visitKey", "방문 식별자 형식이 올바르지 않습니다."));
+        mvc.perform(get("/api/vehicles/4/visits/not-a-key").header("Authorization", token(1, "OWNER")))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+            .andExpect(jsonPath("$.error.fieldErrors[0].field").value("visitKey"));
+    }
+
+    @Test
+    @DisplayName("55: 차량·방문이 없거나 남의 것이면 404 NOT_FOUND, 토큰 없음 401, 서비스 관리자 403")
+    void get_notFoundAndAuth() throws Exception {
+        when(maintenanceService.getVisit(anyLong(), anyLong(), eq(KEY))).thenThrow(new BusinessException(ErrorCode.NOT_FOUND));
+        mvc.perform(get("/api/vehicles/4/visits/" + KEY).header("Authorization", token(1, "OWNER")))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+
+        mvc.perform(get("/api/vehicles/4/visits/" + KEY)).andExpect(status().isUnauthorized());
+        String admin = "Bearer " + TestJwts.sign(SECRET, TestJwts.admin(1, Instant.now().plusSeconds(3_600)));
+        mvc.perform(get("/api/vehicles/4/visits/" + KEY).header("Authorization", admin)).andExpect(status().isForbidden());
+    }
 }

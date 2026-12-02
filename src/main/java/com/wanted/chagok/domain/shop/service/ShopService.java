@@ -3,6 +3,8 @@ package com.wanted.chagok.domain.shop.service;
 import com.wanted.chagok.domain.shop.api.ShopReader;
 import com.wanted.chagok.domain.shop.api.ShopRef;
 import com.wanted.chagok.domain.shop.api.ShopRegistrar;
+import com.wanted.chagok.domain.shop.dto.ShopInfoResponse;
+import com.wanted.chagok.domain.shop.dto.ShopInfoUpdateRequest;
 import com.wanted.chagok.domain.shop.dto.ShopListItem;
 import com.wanted.chagok.domain.shop.dto.ShopStatusResponse;
 import com.wanted.chagok.domain.shop.entity.Shop;
@@ -57,6 +59,22 @@ public class ShopService implements ShopReader, ShopRegistrar {
         Shop shop = getShop(shopId);
         shop.resume();
         return ShopStatusResponse.from(shop);
+    }
+
+    /** API 53: 정비소 정보(수정 화면이 최신 값을 채울 때). 없는 정비소 404. */
+    public ShopInfoResponse findInfo(long shopId) {
+        return ShopInfoResponse.from(getShop(shopId));
+    }
+
+    /**
+     * API 54: 없는 정비소 404 → 네 칸만 바꿔 저장(한 트랜잭션, chagok-docs#301). 형식 검증(400)은 그보다 앞에서 {@code @Valid}가 했다.
+     * 정지 정비소도 바꿀 수 있고, 동시 수정은 마지막 저장이 이긴다({@code shop}에 {@code version} 없음, DB 변경 없음).
+     */
+    @Transactional
+    public ShopInfoResponse updateInfo(long shopId, ShopInfoUpdateRequest request) {
+        Shop shop = getShop(shopId);
+        shop.changeInfo(request.name(), request.phone(), request.brn(), request.shopAddress());
+        return ShopInfoResponse.from(shop);
     }
 
     // 서비스 관리자 API라 정비소 소유 확인(getOwned)이 아니라 id로 직접 찾는다

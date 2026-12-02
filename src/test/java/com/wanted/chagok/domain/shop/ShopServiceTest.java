@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.wanted.chagok.domain.shop.dto.ShopInfoResponse;
+import com.wanted.chagok.domain.shop.dto.ShopInfoUpdateRequest;
 import com.wanted.chagok.domain.shop.dto.ShopListItem;
 import com.wanted.chagok.domain.shop.dto.ShopStatusResponse;
 import com.wanted.chagok.domain.shop.entity.Shop;
@@ -78,6 +80,41 @@ class ShopServiceTest {
         assertThatThrownBy(() -> service.suspend(999))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
         assertThatThrownBy(() -> service.resume(999))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("53: 정보 조회는 { shopId, name, phone, brn, shopAddress } — V2 이전 정비소는 brn·주소가 빈 문자열")
+    void findInfo() {
+        Shop legacy = shop(1, "차곡카센터", "ACTIVE");
+        ReflectionTestUtils.setField(legacy, "brn", "");
+        ReflectionTestUtils.setField(legacy, "shopAddress", "");
+        when(repository.findById(1L)).thenReturn(Optional.of(legacy));
+
+        assertThat(service.findInfo(1)).isEqualTo(new ShopInfoResponse(1, "차곡카센터", "02-000-0000", "", ""));
+    }
+
+    @Test
+    @DisplayName("54: 정보 수정 응답은 바뀐 뒤 값(사업자등록번호는 숫자만), 정지 정비소도 바뀌고 상태는 그대로")
+    void updateInfo() {
+        Shop shop = shop(3, "새길카센터", "SUSPENDED");
+        when(repository.findById(3L)).thenReturn(Optional.of(shop));
+
+        ShopInfoResponse response = service.updateInfo(3,
+            new ShopInfoUpdateRequest("새길모터스", "02-0000-0033", "123-45-67890", "서울시 새길구 새길로 2"));
+
+        assertThat(response).isEqualTo(new ShopInfoResponse(3, "새길모터스", "02-0000-0033", "1234567890", "서울시 새길구 새길로 2"));
+        assertThat(shop.getStatus()).isEqualTo("SUSPENDED");
+    }
+
+    @Test
+    @DisplayName("53·54: 없는 정비소는 404 NOT_FOUND")
+    void infoNotFound() {
+        when(repository.findById(999L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.findInfo(999))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+        assertThatThrownBy(() -> service.updateInfo(999, new ShopInfoUpdateRequest("이름", "02-0000-0033", "1234567890", "주소")))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
     }
 

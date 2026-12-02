@@ -46,9 +46,7 @@ jobs:
       - name: 운영 의존성 목록 (runtimeClasspath)
         run: ./gradlew dependencies --configuration runtimeClasspath -q --no-daemon > dependencies.txt
       - name: 의존성 취약점 검사 (OSV, HIGH·CRITICAL 차단)
-        run: |
-          set -o pipefail
-          python3 .github/scripts/osv-audit.py dependencies.txt .github/osv-ignore.txt | tee -a "$GITHUB_STEP_SUMMARY"
+        run: python3 .github/scripts/osv-audit.py dependencies.txt .github/osv-ignore.txt
 
   build:
     needs: wrapper

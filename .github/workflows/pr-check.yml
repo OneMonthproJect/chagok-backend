@@ -103,6 +103,10 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash .github/scripts/secret-scan.sh "$BASE_SHA" "$HEAD_SHA"
 
+      - name: Actions 권한 검사 (차단)
+        # 워크플로마다 최상단 permissions, 통째 권한 금지, pull_request_target + checkout 금지 (D-97 S3, chagok-docs#318)
+        run: bash .github/scripts/workflow-permissions.sh
+
       - name: AI 공동 작성자 표기 검사
         if: github.base_ref != 'main'
         env:

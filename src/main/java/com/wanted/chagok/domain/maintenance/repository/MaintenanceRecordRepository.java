@@ -1,12 +1,16 @@
 package com.wanted.chagok.domain.maintenance.repository;
 
 import com.wanted.chagok.domain.maintenance.entity.MaintenanceRecord;
+import com.wanted.chagok.domain.maintenance.entity.RecordType;
+import java.time.LocalDate;
 import java.util.Collection;
 import jakarta.persistence.LockModeType;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 /** 모든 조회에 {@code shopId}가 들어간다 (08 0.1, 07 I-3). */
 public interface MaintenanceRecordRepository extends JpaRepository<MaintenanceRecord, Long> {
@@ -35,4 +39,23 @@ public interface MaintenanceRecordRepository extends JpaRepository<MaintenanceRe
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     List<MaintenanceRecord> findByShopIdAndVisitKeyOrderByIdAsc(long shopId, String visitKey);
+
+    /** 운영 분석(04): 기록일이 기간 안인 기록을 항목·구분별로 센다. */
+    @Query("""
+        select r.serviceItemId as itemId, r.recordType as type, count(r) as cnt
+        from MaintenanceRecord r
+        where r.shopId = :shopId and r.recordDate >= :from and r.recordDate <= :to
+        group by r.serviceItemId, r.recordType
+        """)
+    List<ItemTypeCount> countByItemAndType(@Param("shopId") long shopId, @Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    /** {@link #countByItemAndType}의 한 행. */
+    interface ItemTypeCount {
+
+        Long getItemId();
+
+        RecordType getType();
+
+        Long getCnt();
+    }
 }

@@ -13,6 +13,7 @@ import com.wanted.chagok.domain.reservation.api.ReservationDay;
 import com.wanted.chagok.domain.reservation.api.ReservationDetail;
 import com.wanted.chagok.domain.reservation.api.ReservationReader;
 import com.wanted.chagok.domain.reservation.api.ReservationRef;
+import com.wanted.chagok.domain.reservation.api.ReservationStat;
 import com.wanted.chagok.domain.reservation.api.ReservationSummary;
 import com.wanted.chagok.domain.reservation.dto.ReservationCorrectRequest;
 import com.wanted.chagok.domain.reservation.dto.ReservationCreateRequest;
@@ -110,6 +111,32 @@ public class ReservationService implements ReservationReader {
             active.putIfAbsent(r.getVehicleId(), new ReservationRef(r.getId(), r.getVehicleId(), r.getReservedAt()));
         }
         return active;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ReservationStat> findStatsInPeriod(long shopId, LocalDateTime from, LocalDateTime toExclusive) {
+        return reservationRepository.findInPeriod(shopId, from, toExclusive).stream().map(ReservationService::toStat).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ReservationStat> findStatsByVehicleIds(long shopId, Collection<Long> vehicleIds) {
+        if (vehicleIds == null || vehicleIds.isEmpty()) {
+            return List.of();
+        }
+        return reservationRepository.findAllByVehicles(shopId, vehicleIds).stream().map(ReservationService::toStat).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ReservationStat> findNeedsAction(long shopId) {
+        return reservationRepository.findNeedsAction(shopId, LocalDateTime.now(clock)).stream().map(ReservationService::toStat).toList();
+    }
+
+    private static ReservationStat toStat(Reservation r) {
+        return new ReservationStat(r.getId(), r.getVehicleId(), r.getReservedAt(), r.getStatus().name(), r.getAssigneeStaffId(),
+            r.getCreatedAt());
     }
 
     /** 담당 정비사의 유효 예약 중 가장 이른 것(API 50 K10). 유효 예약의 정의는 {@link #activeCandidates}와 같다. */

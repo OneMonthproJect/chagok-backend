@@ -1,7 +1,9 @@
 package com.wanted.chagok.domain.reservation.api;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -65,4 +67,16 @@ public interface ReservationReader {
      * (04 F-CUS-10 K11). 입력이 비어 있으면 false.
      */
     boolean existsAnyReservation(long shopId, Collection<Long> vehicleIds);
+
+    /**
+     * 운영 집계(P1-보완 04, API 57·58): 예약 일시가 {@code from} 이상 {@code toExclusive} 미만인 예약 전부(상태 무관). 기간 범위 조회
+     * ({@code (shop_id, reserved_at)} 인덱스). 입력 기간 상한은 호출하는 쪽이 정한다.
+     */
+    List<ReservationStat> findStatsInPeriod(long shopId, LocalDateTime from, LocalDateTime toExclusive);
+
+    /** 운영 집계(04): 그 차량들의 예약 전부(상태·날짜 무관). 입력이 비어 있으면 빈 목록. */
+    List<ReservationStat> findStatsByVehicleIds(long shopId, Collection<Long> vehicleIds);
+
+    /** 운영 브리핑(57): 「처리 필요」 예약 — {@code RESERVED}인데 예약 시각이 지금보다 이전(D-23, {@code Reservation.needsAction}과 같은 판정). */
+    List<ReservationStat> findNeedsAction(long shopId);
 }

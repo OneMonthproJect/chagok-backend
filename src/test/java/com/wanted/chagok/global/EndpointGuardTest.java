@@ -136,6 +136,17 @@ class EndpointGuardTest {
     }
 
     @Test
+    @DisplayName("57·58 운영 지원은 사장만: 정비사·서비스 관리자 403, 토큰 없음 401, 사장은 200 (P1-보완 04, chagok-docs#315 ⑯)")
+    void insights_ownerOnly() throws Exception {
+        for (String path : new String[] {"/api/insights/briefing", "/api/insights/report"}) {
+            expectError(mvc.perform(get(path)), 401, "AUTH_REQUIRED");
+            expectError(mvc.perform(get(path).header("Authorization", mechanicToken())), 403, "FORBIDDEN");
+            expectError(mvc.perform(get(path).header("Authorization", adminToken())), 403, "FORBIDDEN");
+            mvc.perform(get(path).header("Authorization", ownerToken())).andExpect(status().isOk());
+        }
+    }
+
+    @Test
     @DisplayName("E5 /actuator/health만 인증 없이 200")
     void e5_healthIsPublic() throws Exception {
         mvc.perform(get("/actuator/health"))

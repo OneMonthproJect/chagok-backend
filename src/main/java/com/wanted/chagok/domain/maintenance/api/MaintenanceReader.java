@@ -42,4 +42,7 @@ public interface MaintenanceReader {
      * 입력이 비어 있으면 false.
      */
     boolean existsAnyRecord(long shopId, Collection<Long> vehicleIds);
+
+    /** 운영 분석(04, API 58): 기록일이 {@code from}~{@code to}(둘 다 포함)인 그 정비소 기록을 항목·구분별로 센 수. */
+    List<RecordCount> countRecordsByItemAndType(long shopId, LocalDate from, LocalDate to);
 }

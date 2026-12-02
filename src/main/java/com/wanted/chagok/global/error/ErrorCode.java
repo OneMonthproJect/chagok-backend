@@ -46,7 +46,11 @@ public enum ErrorCode {
     /** 보관 5년이 지나지 않아 익명화 불가 (D-56). */
     RETENTION_NOT_REACHED(HttpStatus.CONFLICT, "보관 기간 5년이 지나지 않아 익명화할 수 없습니다."),
     /** 비활성 정비사 계정 로그인(D-57), 비활성화 전에 받은 토큰으로 정비소 API 호출(D-62). 문구는 09 S-01. */
-    ACCOUNT_INACTIVE(HttpStatus.FORBIDDEN, "사용할 수 없는 계정입니다. 사장에게 문의해 주세요.");
+    ACCOUNT_INACTIVE(HttpStatus.FORBIDDEN, "사용할 수 없는 계정입니다. 사장에게 문의해 주세요."),
+
+    // D-97 보안 (08 0.3, chagok-docs#319)
+    /** 01·02 로그인 시도 제한(계정 기준 연속 실패·접속 IP 기준 요청 수, 08 0.1). 계정이 있는지와 관계없이 같은 문구. {@code Retry-After} 헤더는 {@link TooManyRequestsException}. */
+    LOGIN_TOO_MANY_ATTEMPTS(HttpStatus.TOO_MANY_REQUESTS, "로그인 시도가 너무 많습니다. 잠시 뒤 다시 시도해 주세요.");
 
     private final HttpStatus status;
     private final String message;

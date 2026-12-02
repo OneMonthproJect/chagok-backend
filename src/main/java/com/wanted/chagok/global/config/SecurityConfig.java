@@ -7,6 +7,7 @@ import com.wanted.chagok.global.auth.SecurityErrorResponder;
 import jakarta.servlet.DispatcherType;
 import java.time.Clock;
 import java.util.Arrays;
+import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,11 +19,14 @@ import org.springframework.security.oauth2.server.resource.web.BearerTokenResolv
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.DispatcherTypeRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -40,6 +44,10 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>로그인 API는 토큰이 필요 없으므로, 로그인 요청에 붙어 온 {@code Authorization} 헤더는 읽지 않는다. 읽으면 화면이 남겨 둔
  * 만료된 토큰 때문에 로그인 자체가 401로 막힌다. P1 사장 전용 경로는 그 API가 생기는 이슈(P1)에서 더한다.
  * 인증 실패 401·권한 부족 403의 본문은 {@link SecurityErrorResponder}.
+ *
+ * <p>응답 보안 헤더·CORS (08 0.1, D-97): Spring Security 기본 헤더(nosniff·frame DENY·no-store)에 CSP·Referrer-Policy·Permissions-Policy를
+ * 더한다. HSTS는 {@code chagok.security.hsts-enabled}(운영 프로필 {@code prod}만 true)일 때 HTTPS 요청에만. CORS는 기본으로 켜지 않고,
+ * {@code chagok.cors.allowed-origins}에 출처가 있을 때만 그 출처에 열어 준다(자격 정보 없음).
  */
 @Configuration
 public class SecurityConfig {
@@ -56,6 +64,30 @@ public class SecurityConfig {
         return request -> loginRequest.matches(request) ? null : defaultResolver.resolve(request);
     }
 
+    /** API 응답 CSP (08 0.1). JSON만 내보내므로 어떤 자원도 불러오지 않고 액자(frame) 안에 넣을 수 없게 한다. */
+    static final String API_CSP = "default-src 'none'; frame-ancestors 'none'";
+    /** 08 0.1 Permissions-Policy. */
+    static final String PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=()";
+    /** HSTS 1년, 하위 도메인은 배포 도메인이 정해지기 전이라 넣지 않는다 (08 0.1). */
+    static final long HSTS_MAX_AGE_SECONDS = 31_536_000L;
+
+    /** 쉼표로 받은 허용 출처. 비어 있으면 CORS를 켜지 않는다(지금처럼 다른 출처 차단). */
+    static List<String> allowedOrigins(String[] configured) {
+        return configured == null ? List.of()
+            : Arrays.stream(configured).map(String::trim).filter(origin -> !origin.isEmpty()).toList();
+    }
+
+    private static UrlBasedCorsConfigurationSource corsSource(List<String> origins) {
+        CorsConfiguration cors = new CorsConfiguration();
+        cors.setAllowedOrigins(origins);
+        cors.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE"));
+        cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        cors.setAllowCredentials(false);
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/api/**", cors);
+        return source;
+    }
+
     /** ERROR 디스패치 + {@code /error}. 오류 페이지가 늘어나도 자동으로 열리지 않게 경로도 함께 본다. */
     private static RequestMatcher errorDispatchOfErrorPath() {
         return new AndRequestMatcher(
@@ -65,13 +97,26 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtDecoder jwtDecoder,
-        SecurityErrorResponder errorResponder, AccountStatusReader accountStatusReader) throws Exception {
+        SecurityErrorResponder errorResponder, AccountStatusReader accountStatusReader,
+        @Value("${chagok.security.hsts-enabled:false}") boolean hstsEnabled,
+        @Value("${chagok.cors.allowed-origins:}") String[] corsAllowedOrigins) throws Exception {
         http
             .csrf(csrf -> csrf.disable())
             .httpBasic(basic -> basic.disable())
             .formLogin(form -> form.disable())
             .logout(logout -> logout.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .headers(headers -> headers
+                .contentSecurityPolicy(csp -> csp.policyDirectives(API_CSP))
+                .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER))
+                .permissionsPolicyHeader(permissions -> permissions.policy(PERMISSIONS_POLICY))
+                .httpStrictTransportSecurity(hsts -> {
+                    if (hstsEnabled) {
+                        hsts.includeSubDomains(false).maxAgeInSeconds(HSTS_MAX_AGE_SECONDS);
+                    } else {
+                        hsts.disable();
+                    }
+                }))
             .authorizeHttpRequests(auth -> auth
                 // 컨테이너가 오류를 /error로 넘기는 ERROR 디스패치만 연다(경로도 /error일 때만). 막으면 원래 상태 코드(400 등)가 401·403으로 바뀐다 (#17).
                 // /error를 직접 부르는 요청(REQUEST 디스패치)은 아래 anyRequest().denyAll()이 그대로 막는다.
@@ -107,6 +152,10 @@ public class SecurityConfig {
                 .accessDeniedHandler(errorResponder))
             // 계정 상태 확인(08 0.6): 토큰 검증 뒤, 역할·경로 규칙(AuthorizationFilter) 앞. 빈이 아니라 new로 만들어 두 번 돌지 않게 한다 (D-79)
             .addFilterAfter(new AccountStatusFilter(accountStatusReader, errorResponder), BearerTokenAuthenticationFilter.class);
+        List<String> origins = allowedOrigins(corsAllowedOrigins);
+        if (!origins.isEmpty()) {
+            http.cors(cors -> cors.configurationSource(corsSource(origins)));
+        }
         return http.build();
     }
 

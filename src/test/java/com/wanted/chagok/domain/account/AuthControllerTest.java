@@ -2,6 +2,7 @@ package com.wanted.chagok.domain.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -64,7 +65,7 @@ class AuthControllerTest {
     @DisplayName("01 성공 응답이 08 예시와 같은 모양 (accessToken·tokenType·expiresIn·staff)")
     void loginResponseShape() throws Exception {
         MeResponse staff = new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터", false, false, null);
-        when(authService.login(new LoginRequest("owner_a", "1234")))
+        when(authService.login(eq(new LoginRequest("owner_a", "1234")), any()))
             .thenReturn(new LoginResponse("token-value", "Bearer", 43_200, staff));
 
         postJson("/api/auth/login", "{\"loginId\":\"owner_a\",\"password\":\"1234\"}")
@@ -84,7 +85,7 @@ class AuthControllerTest {
     @Test
     @DisplayName("01 LOGIN_FAILED → 401, 08 오류 모양 (아이디 없음·비밀번호 틀림을 구분하지 않는 문구)")
     void loginFailed() throws Exception {
-        when(authService.login(any())).thenThrow(new BusinessException(ErrorCode.LOGIN_FAILED));
+        when(authService.login(any(), any())).thenThrow(new BusinessException(ErrorCode.LOGIN_FAILED));
 
         postJson("/api/auth/login", "{\"loginId\":\"owner_a\",\"password\":\"wrong\"}")
             .andExpect(status().isUnauthorized())
@@ -118,13 +119,13 @@ class AuthControllerTest {
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
 
-        verify(authService, never()).login(any());
+        verify(authService, never()).login(any(), any());
     }
 
     @Test
     @DisplayName("01 경계: 아이디 50자·비밀번호 100자, 짧은 시연 비밀번호 1234는 검증을 통과한다 (신규 비밀번호 규칙 미적용)")
     void loginBoundariesPassValidation() throws Exception {
-        when(authService.login(any())).thenThrow(new BusinessException(ErrorCode.LOGIN_FAILED));
+        when(authService.login(any(), any())).thenThrow(new BusinessException(ErrorCode.LOGIN_FAILED));
 
         postJson("/api/auth/login", "{\"loginId\":\"" + "a".repeat(50) + "\",\"password\":\"" + "b".repeat(100) + "\"}")
             .andExpect(status().isUnauthorized());
@@ -149,7 +150,7 @@ class AuthControllerTest {
     @Test
     @DisplayName("02 성공 응답이 08 예시와 같은 모양 (admin.role = ADMIN, staff 없음)")
     void adminLoginResponseShape() throws Exception {
-        when(authService.adminLogin(new LoginRequest("admin", "1234")))
+        when(authService.adminLogin(eq(new LoginRequest("admin", "1234")), any()))
             .thenReturn(new AdminLoginResponse("admin-token", "Bearer", 43_200, new AdminInfo(1, "운영관리자", "ADMIN")));
 
         postJson("/api/admin/auth/login", "{\"loginId\":\"admin\",\"password\":\"1234\"}")
@@ -167,7 +168,7 @@ class AuthControllerTest {
     @Test
     @DisplayName("02 LOGIN_FAILED → 401, 입력 검증은 01과 같다")
     void adminLoginFailureAndValidation() throws Exception {
-        when(authService.adminLogin(any())).thenThrow(new BusinessException(ErrorCode.LOGIN_FAILED));
+        when(authService.adminLogin(any(), any())).thenThrow(new BusinessException(ErrorCode.LOGIN_FAILED));
 
         postJson("/api/admin/auth/login", "{\"loginId\":\"admin\",\"password\":\"wrong\"}")
             .andExpect(status().isUnauthorized())

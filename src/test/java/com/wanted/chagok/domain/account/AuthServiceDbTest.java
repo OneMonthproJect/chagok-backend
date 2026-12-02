@@ -103,7 +103,7 @@ class AuthServiceDbTest {
     @Test
     @DisplayName("01 사장 로그인: 실제 표에서 읽은 정비소명·이름·역할, 토큰은 그 계정·정비소·역할")
     void ownerLogin() {
-        LoginResponse response = authService.login(new LoginRequest(ownerLoginId, PASSWORD));
+        LoginResponse response = authService.login(new LoginRequest(ownerLoginId, PASSWORD), "127.0.0.1");
 
         assertThat(response.staff()).isEqualTo(new MeResponse(ownerId, "박사장", StaffRole.OWNER, shopId, "테스트카센터" + suffix, false, true, "2026-11-23"));
         assertThat(response.tokenType()).isEqualTo("Bearer");
@@ -115,7 +115,7 @@ class AuthServiceDbTest {
     @Test
     @DisplayName("01 정비사 로그인: 토큰 role = MECHANIC")
     void mechanicLogin() {
-        LoginResponse response = authService.login(new LoginRequest(mechanicLoginId, PASSWORD));
+        LoginResponse response = authService.login(new LoginRequest(mechanicLoginId, PASSWORD), "127.0.0.1");
 
         assertThat(TokenClaims.principalOf(jwtDecoder.decode(response.accessToken())))
             .contains(new LoginStaff(mechanicId, shopId, StaffRole.MECHANIC));
@@ -124,15 +124,15 @@ class AuthServiceDbTest {
     @Test
     @DisplayName("01 비밀번호 틀림·없는 아이디 → 둘 다 LOGIN_FAILED")
     void loginFailures() {
-        assertCode(() -> authService.login(new LoginRequest(ownerLoginId, "wrong")), ErrorCode.LOGIN_FAILED);
-        assertCode(() -> authService.login(new LoginRequest("t_nobody_" + suffix, PASSWORD)), ErrorCode.LOGIN_FAILED);
-        assertCode(() -> authService.login(new LoginRequest(ownerLoginId, "a".repeat(100))), ErrorCode.LOGIN_FAILED);
+        assertCode(() -> authService.login(new LoginRequest(ownerLoginId, "wrong"), "127.0.0.1"), ErrorCode.LOGIN_FAILED);
+        assertCode(() -> authService.login(new LoginRequest("t_nobody_" + suffix, PASSWORD), "127.0.0.1"), ErrorCode.LOGIN_FAILED);
+        assertCode(() -> authService.login(new LoginRequest(ownerLoginId, "a".repeat(100)), "127.0.0.1"), ErrorCode.LOGIN_FAILED);
     }
 
     @Test
     @DisplayName("02 서비스 관리자 로그인: admin.role = ADMIN, 토큰에 shopId 없음 (07 I-5)")
     void adminLogin() {
-        AdminLoginResponse response = authService.adminLogin(new LoginRequest(adminLoginId, PASSWORD));
+        AdminLoginResponse response = authService.adminLogin(new LoginRequest(adminLoginId, PASSWORD), "127.0.0.1");
 
         assertThat(response.admin()).isEqualTo(new AdminLoginResponse.AdminInfo(adminId, "운영관리자", "ADMIN"));
         Jwt jwt = jwtDecoder.decode(response.accessToken());
@@ -143,9 +143,9 @@ class AuthServiceDbTest {
     @Test
     @DisplayName("계정 표가 다르다: 사장·정비사 아이디는 02로, 서비스 관리자 아이디는 01로 로그인할 수 없다 (LOGIN_FAILED)")
     void accountsAreSeparatedByLoginApi() {
-        assertCode(() -> authService.adminLogin(new LoginRequest(ownerLoginId, PASSWORD)), ErrorCode.LOGIN_FAILED);
-        assertCode(() -> authService.adminLogin(new LoginRequest(mechanicLoginId, PASSWORD)), ErrorCode.LOGIN_FAILED);
-        assertCode(() -> authService.login(new LoginRequest(adminLoginId, PASSWORD)), ErrorCode.LOGIN_FAILED);
+        assertCode(() -> authService.adminLogin(new LoginRequest(ownerLoginId, PASSWORD), "127.0.0.1"), ErrorCode.LOGIN_FAILED);
+        assertCode(() -> authService.adminLogin(new LoginRequest(mechanicLoginId, PASSWORD), "127.0.0.1"), ErrorCode.LOGIN_FAILED);
+        assertCode(() -> authService.login(new LoginRequest(adminLoginId, PASSWORD), "127.0.0.1"), ErrorCode.LOGIN_FAILED);
     }
 
     @Test

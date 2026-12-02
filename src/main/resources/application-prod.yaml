@@ -1,0 +1,4 @@
+# 운영 프로필 (spring.profiles.active=prod). 공개 배포는 하지 않지만(D-87) HTTPS 뒤에 둘 때 켤 설정만 둔다 (08 0.1, D-97)
+chagok:
+  security:
+    hsts-enabled: true   # HTTPS 요청에만 Strict-Transport-Security max-age=31536000

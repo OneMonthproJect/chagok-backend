@@ -142,8 +142,9 @@ public class Customer {
     }
 
     /**
-     * 고객·차량 정보 수정(API 22·23) 전 상태 확인. 익명화된 고객이면 409 {@code INVALID_STATUS_TRANSITION}: 지운 이름·연락처·차량 번호가
-     * 수정으로 되살아나면 안 된다(05 POL-43). 비활성 고객은 수정할 수 있다.
+     * 고객·차량 정보 수정(API 22·23, K21)과 그 고객 차량의 정비 기록 수정(37)·지난 예약 정정(40, K22) 전 상태 확인.
+     * 익명화된 고객이면 409 {@code INVALID_STATUS_TRANSITION}: 지운 이름·연락처·차량 번호가 수정으로 되살아나거나 되돌릴 수 없는
+     * 익명화 뒤 기록·예약이 바뀌면 안 된다(05 POL-43, chagok-docs#305). 비활성 고객은 수정·정정할 수 있다.
      */
     public void requireEditable() {
         if (status == CustomerStatus.ANONYMIZED) {

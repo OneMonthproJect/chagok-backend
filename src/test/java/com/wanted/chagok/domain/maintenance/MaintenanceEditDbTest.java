@@ -143,6 +143,28 @@ class MaintenanceEditDbTest {
     }
 
     @Test
+    @DisplayName("K22: 원래 403인 요청(담당이 아닌 정비사)도 익명화 뒤에는 409 — 익명화 확인이 권한보다 먼저. 다른 정비소 사장은 익명화 뒤에도 404(X14, 소유 확인이 먼저)")
+    void edit_anonymizedCustomer_checkedBeforePermission_ownershipFirst() {
+        long recordId = savedRecord();
+        LoginStaff notAssignee = new LoginStaff(mechanicA2, shopA, StaffRole.MECHANIC);
+        LoginStaff otherShopOwner = new LoginStaff(ownerB, shopB, StaffRole.OWNER);
+
+        // 익명화 전: 담당이 아닌 정비사는 403 (이 요청이 원래 권한에서 막힌다는 대조)
+        assertThatThrownBy(() -> service.editRecord(notAssignee, recordId, memo(0, "남의 기록", null)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.FORBIDDEN));
+
+        anonymizeCustomerA();
+        em.clear(); // 첫 호출이 영속성 컨텍스트에 올린 낡은 고객(ACTIVE)을 비운다 — 다음 잠금 읽기가 DB의 익명화 상태를 보게
+
+        assertThatThrownBy(() -> service.editRecord(notAssignee, recordId, memo(0, "남의 기록", null)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_STATUS_TRANSITION));
+        assertThatThrownBy(() -> service.editRecord(otherShopOwner, recordId, memo(0, "남의 정비소", null)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+        assertThat(versionOf(recordId)).isZero();
+        assertThat(revisionCount(recordId)).isZero();
+    }
+
+    @Test
     @DisplayName("K22: 비활성 고객 차량의 기록은 그대로 고칠 수 있다(익명화만 막는다)")
     void edit_inactiveCustomer_allowed() {
         long recordId = savedRecord();

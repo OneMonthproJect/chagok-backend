@@ -67,6 +67,27 @@ class ShopTest {
     }
 
     @Test
+    @DisplayName("54: 정보 수정은 네 칸만 바꾸고 사업자등록번호는 하이픈을 뺀 숫자로 저장 — 상태·id·생성일·개설 관리자는 그대로, 정지여도 된다")
+    void changeInfoOnlyTouchesFourFields() {
+        Shop shop = shop("SUSPENDED");
+        java.time.LocalDateTime createdAt = java.time.LocalDateTime.of(2026, 11, 24, 10, 0);
+        ReflectionTestUtils.setField(shop, "id", 3L);
+        ReflectionTestUtils.setField(shop, "createdAt", createdAt);
+        ReflectionTestUtils.setField(shop, "createdByAdminId", 7L);
+
+        shop.changeInfo("새길모터스", "02-0000-0033", "-123-45-67890-", "서울시 새길구 새길로 2");
+
+        assertThat(shop.getName()).isEqualTo("새길모터스");
+        assertThat(shop.getPhone()).isEqualTo("02-0000-0033");
+        assertThat(shop.getBrn()).isEqualTo("1234567890");
+        assertThat(shop.getShopAddress()).isEqualTo("서울시 새길구 새길로 2");
+        assertThat(shop.getStatus()).isEqualTo("SUSPENDED");
+        assertThat(shop.getId()).isEqualTo(3L);
+        assertThat(shop.getCreatedAt()).isEqualTo(createdAt);
+        assertThat((Long) ReflectionTestUtils.getField(shop, "createdByAdminId")).isEqualTo(7L);
+    }
+
+    @Test
     @DisplayName("34: 이미 이용 중인 정비소를 재개하면 409 INVALID_STATUS_TRANSITION, 상태는 그대로")
     void resumeActiveFails() {
         Shop shop = shop("ACTIVE");

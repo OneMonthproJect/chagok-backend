@@ -10,14 +10,20 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.LocalDateTime;
+import org.hibernate.annotations.DynamicUpdate;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 /**
- * shop 표 (07 3.2, V1·V2). 읽기·개설(API 32)·정지·재개에 필요한 칼럼을 매핑한다.
+ * shop 표 (07 3.2, V1·V2). 읽기·개설(API 32)·정지·재개·정보 수정(54)에 필요한 칼럼을 매핑한다.
  * setter는 두지 않는다 (CONVENTIONS 5장). 상태 전이는 이 Entity가 한다.
+ *
+ * <p>{@code @DynamicUpdate}: UPDATE에 바뀐 칼럼만 쓴다. 정보 수정(54)이 읽은 뒤 정지(33)가 먼저 커밋돼도 54가 옛 {@code status}로
+ * 덮어써 정지를 풀지 않게, 반대로 33·34가 옛 이름·연락처로 되돌리지 않게 한다(chagok-docs#301 「상태는 바뀌지 않는다」).
+ * 네 칸끼리는 마지막 저장이 이긴다(version 없음, DB 변경 없음).
  */
 @Entity
+@DynamicUpdate
 @Table(name = "shop")
 @EntityListeners(AuditingEntityListener.class)
 public class Shop {
@@ -63,10 +69,26 @@ public class Shop {
         shop.name = name;
         shop.phone = phone;
         shop.status = "ACTIVE";
-        shop.brn = brn.replace("-", "");
+        shop.brn = digitsOnly(brn);
         shop.shopAddress = shopAddress;
         shop.createdByAdminId = createdByAdminId;
         return shop;
+    }
+
+    /**
+     * 정비소 정보 수정 (API 54, chagok-docs#301): 이름·연락처·사업자등록번호·주소 네 칸만 바꾼다. 상태·id·생성일·개설한 관리자는 그대로이고,
+     * 정지 정비소도 바꿀 수 있다. 형식 검증은 호출하는 쪽이 먼저 했다는 전제이고, 사업자등록번호는 32와 같이 하이픈을 뺀 숫자로 저장한다.
+     * 값이 모두 같으면 바뀌는 것이 없어 UPDATE도 나가지 않는다.
+     */
+    public void changeInfo(String name, String phone, String brn, String shopAddress) {
+        this.name = name;
+        this.phone = phone;
+        this.brn = digitsOnly(brn);
+        this.shopAddress = shopAddress;
+    }
+
+    private static String digitsOnly(String brn) {
+        return brn.replace("-", "");
     }
 
     public Long getId() {
@@ -83,6 +105,14 @@ public class Shop {
 
     public String getStatus() {
         return status;
+    }
+
+    public String getBrn() {
+        return brn;
+    }
+
+    public String getShopAddress() {
+        return shopAddress;
     }
 
     public LocalDateTime getCreatedAt() {

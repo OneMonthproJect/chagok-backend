@@ -126,6 +126,10 @@ class EndpointGuardTest {
     void e4_shopAccountCannotUseAdminApi() throws Exception {
         expectError(mvc.perform(get("/api/admin/shops").header("Authorization", ownerToken())), 403, "FORBIDDEN");
         expectError(mvc.perform(get("/api/admin/shops").header("Authorization", mechanicToken())), 403, "FORBIDDEN");
+        // 53·54 정비소 정보 조회·수정(chagok-docs#301)도 같은 /api/admin/** 규칙으로 막는다
+        expectError(mvc.perform(get("/api/admin/shops/1").header("Authorization", ownerToken())), 403, "FORBIDDEN");
+        expectError(mvc.perform(patch("/api/admin/shops/1").header("Authorization", mechanicToken())
+            .contentType(MediaType.APPLICATION_JSON).content("{}")), 403, "FORBIDDEN");
     }
 
     @Test

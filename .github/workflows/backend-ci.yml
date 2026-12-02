@@ -5,6 +5,7 @@
 #  wrapper : Gradle Wrapper가 있고 공식 파일인지 (없으면 실패)
 #  build   : 컴파일 + DB 없이 도는 테스트(ArchitectureTest·단위 테스트)   ./gradlew build
 #  db-test : MySQL이 필요한 테스트(@Tag("db"): 앱 기동·Flyway·JPA validate)  ./gradlew dbTest
+#  dependency-audit : 운영 의존성(runtimeClasspath, 직접·전이) 취약점 — OSV 조회, HIGH·CRITICAL이면 실패 (D-97 S3)
 name: backend-ci
 on:
   pull_request:
@@ -27,6 +28,25 @@ jobs:
           done
       - name: Gradle Wrapper 검증 (공식 jar인지)
         uses: gradle/actions/wrapper-validation@v4
+
+  dependency-audit:
+    # 운영에 들어가는 의존성(직접·전이)을 실제 해석된 버전으로 뽑아 OSV(GitHub Advisory 포함, 키 불필요)에 조회한다.
+    # HIGH·CRITICAL → 실패, 그 밖은 경고. 받아들인 위험은 .github/osv-ignore.txt(사유·기한)에 적고 PR에서 리뷰한다.
+    # 기존 build·db-test와 따로 돈다(필수 검사를 바꾸지 않음). chagok-docs#318
+    needs: wrapper
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - run: chmod +x gradlew
+      - name: 운영 의존성 목록 (runtimeClasspath)
+        run: ./gradlew dependencies --configuration runtimeClasspath -q --no-daemon > dependencies.txt
+      - name: 의존성 취약점 검사 (OSV, HIGH·CRITICAL 차단)
+        run: python3 .github/scripts/osv-audit.py dependencies.txt .github/osv-ignore.txt
 
   build:
     needs: wrapper

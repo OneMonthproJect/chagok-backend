@@ -1,8 +1,8 @@
 -- 차곡 시연 시드 (시연 전용 DB 전용)
 --
 -- 직접 실행하지 않는다. db/seed/run-demo-seed.sh 로만 실행한다 (DB 이름 _demo, Flyway 적용, shop 비어 있음 확인).
--- 원본: chagok-docs docs/07_data_ERD_DB설계서.md 7장 (7.1 정비소·계정, 7.2 A 고객·차량, 7.3 A 예약, 7.4 B, 7.5 기대값)
--- 구조: V1__init.sql (chagok-backend#5) + V2__p0_remaining.sql (chagok-backend#31). 이 파일은 테이블·칼럼을 만들지 않는다.
+-- 원본: chagok-docs docs/07_data_ERD_DB설계서.md 7장 (7.1 정비소·계정, 7.2 A 고객·차량, 7.3 A 예약, 7.4 B, 7.5 기대값, 7.6 A 연락 기록)
+-- 구조: V1__init.sql (chagok-backend#5) + V2__p0_remaining.sql (chagok-backend#31) + V3__p1_schema.sql(contact_log, chagok-backend#134). 이 파일은 테이블·칼럼을 만들지 않는다.
 -- 규칙: db/seed/README.md
 --   - DELETE·TRUNCATE·DROP·ALTER·CREATE·UPDATE 문장 없음. 다시 넣으려면 시연 DB를 새로 만든다
 --   - 날짜는 모두 오늘(@today, 서울 날짜) 기준 상대값. created_at·updated_at 은 DB 기본값이 없으므로 모든 행에 직접 넣는다
@@ -308,3 +308,26 @@ VALUES (@shop_a, @v_90ma, @at, 'IN_PROGRESS', FALSE, NULL, @mech_a, @mech_a, 0,
 SET @r5 = LAST_INSERT_ID();
 INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at)
 VALUES (@shop_a, @r5, @a_engine_oil, TIMESTAMP(DATE(@at) - INTERVAL 3 DAY, '09:00:00'));
+
+-- ---------------------------------------------------------------------
+-- 7.6 A 정비소 연락 기록 4행 (P1, V3 contact_log — chagok-backend#138, 07 4.3·7.6)
+--     시드를 실행하는 DB는 V3까지 적용된 시연 DB다. 연락일은 오늘(@today) 기준 상대값, 11:00. created_at 은 contacted_at 과 같은 값.
+--     "연락함(날짜)" 꼬리표는 30일 이내의 가장 최근 기록이라 D-30 경계에서 1주 이상 떨어뜨렸다.
+--     대상 판정에는 쓰지 않으므로 7.5 기대값(연락할 고객 5명·대상 6대)은 바뀌지 않는다. 이영희·윤하늘은 시연 중 직접 기록한다.
+-- ---------------------------------------------------------------------
+-- 김민수 연락함 D-3일(mech_a) — 「연락함(날짜)」 꼬리표
+INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at)
+VALUES (@shop_a, @c_kim, 'CONTACTED', NULL,
+        TIMESTAMP(@today - INTERVAL 3 DAY, '11:00:00'), @mech_a, TIMESTAMP(@today - INTERVAL 3 DAY, '11:00:00'));
+-- 박철수 부재 D-10일(owner_a) — 꼬리표
+INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at)
+VALUES (@shop_a, @c_park, 'ABSENT', NULL,
+        TIMESTAMP(@today - INTERVAL 10 DAY, '11:00:00'), @owner_a, TIMESTAMP(@today - INTERVAL 10 DAY, '11:00:00'));
+-- 한가람 연락 거부 D-5일(owner_a), 메모 💡 — 꼬리표만 남는다. 동의는 Y 그대로(자동 해제 아님, 05 POL-112)
+INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at)
+VALUES (@shop_a, @c_han, 'REFUSED', '수신 거부 요청(시연용)',
+        TIMESTAMP(@today - INTERVAL 5 DAY, '11:00:00'), @owner_a, TIMESTAMP(@today - INTERVAL 5 DAY, '11:00:00'));
+-- 오세훈 이미 정비함 D-45일(mech_a) — 30일이 지나 꼬리표 없음
+INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at)
+VALUES (@shop_a, @c_oh, 'ALREADY_DONE', NULL,
+        TIMESTAMP(@today - INTERVAL 45 DAY, '11:00:00'), @mech_a, TIMESTAMP(@today - INTERVAL 45 DAY, '11:00:00'));

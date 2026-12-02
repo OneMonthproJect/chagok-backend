@@ -1,5 +1,6 @@
 package com.wanted.chagok.domain.item.service;
 
+import com.wanted.chagok.domain.item.api.ItemInitializer;
 import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
 import com.wanted.chagok.domain.item.dto.ItemListResponse;
@@ -24,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional(readOnly = true)
-public class ItemService implements ItemReader {
+public class ItemService implements ItemReader, ItemInitializer {
 
     private static final String NOT_USABLE = "사용할 수 없는 항목입니다.";
 
@@ -57,6 +58,13 @@ public class ItemService implements ItemReader {
             .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         item.update(request.cycleMonths(), request.cycleKm(), request.active());
         return ItemListResponse.from(item);
+    }
+
+    /** API 32 정비소 개설: 기본 기준표 6행(07 3.6 D-01)을 만든다. {@code UNIQUE(shop_id, code)}라 같은 정비소에 두 번 만들 수 없다. */
+    @Override
+    @Transactional
+    public void createDefaultItems(long shopId) {
+        items.saveAll(ServiceItem.defaultSet(shopId));
     }
 
     @Override

@@ -196,7 +196,8 @@ class EndpointGuardTest {
         // 구현된 API(예: /api/home)는 실제 응답을 내므로 "보안은 통과했지만 처리기가 없다"를 보는 데 쓸 수 없다. 앞으로도 만들지 않을 경로를 쓴다
         expectError(mvc.perform(get("/api/no-such-endpoint").header("Authorization", ownerToken())), 404, "NOT_FOUND");
         expectError(mvc.perform(get("/api/no-such-endpoint").header("Authorization", mechanicToken())), 404, "NOT_FOUND");
-        expectError(mvc.perform(get("/api/admin/shops").header("Authorization", adminToken())), 404, "NOT_FOUND");
+        // 서비스 관리자 API(31~35)는 이제 구현돼 있어 /api/admin/shops는 실제 응답을 낸다 — 앞으로도 만들지 않을 관리자 경로를 쓴다
+        expectError(mvc.perform(get("/api/admin/no-such-endpoint").header("Authorization", adminToken())), 404, "NOT_FOUND");
     }
 
     @Test

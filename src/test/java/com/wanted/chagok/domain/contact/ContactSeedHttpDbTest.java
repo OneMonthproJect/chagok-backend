@@ -37,7 +37,8 @@ import org.springframework.transaction.annotation.Transactional;
  * customer·maintenance·item·shop 구현과 V3의 {@code contact_log}·MySQL이 모두 연결된다. 앱 전체가 뜨므로 빈 MySQL이 필요하다
  * ({@code ./gradlew dbTest}). 시드는 {@code DemoSeedTest}와 같은 방식으로 테스트 트랜잭션 안에서 실행하고 끝나면 롤백한다.
  *
- * <p>시드의 {@code contact_log} 행은 없다(chagok-backend#138 착수 때 정한다). 이 테스트가 필요한 행을 직접 넣는다. 날짜는 시드의 오늘
+ * <p>시드에는 {@code contact_log} 4행이 있다(07 7.6: 김민수 연락함 D-3, 박철수 부재 D-10, 한가람 연락 거부 D-5, 오세훈 이미 정비함 D-45).
+ * 기록 확인(N3·N6·N7·N8·N9)은 시드에 연락 기록이 없는 이영희를 대상으로 하고, 시드 행 자체는 N10이 확인한다. 날짜는 시드의 오늘
  * (서울 날짜) 기준 상대값이라 고정하지 않는다.
  */
 @Tag("db")
@@ -75,8 +76,8 @@ class ContactSeedHttpDbTest {
         ownerA = login("owner_a");
         mechA = login("mech_a");
         ownerB = login("owner_b");
-        // API 14의 첫 줄(도래가 있는 차량 먼저)의 고객 — 동의했고 대상인 고객이다
-        targetCustomer = JsonPath.<Number>read(targets(ownerA), "$.data.items[0].customerId").longValue();
+        // 동의했고 대상(엔진오일 도래)이면서 시드에 연락 기록이 없는 고객(07 7.6: 이영희·윤하늘은 시연 중 직접 기록)
+        targetCustomer = customerId("이영희");
     }
 
     private String login(String loginId) throws Exception {
@@ -111,6 +112,12 @@ class ContactSeedHttpDbTest {
             + "VALUES (?, ?, 'CONTACTED', NULL, ?, ?, ?)", shopA, customerId, date.atTime(10, 0), mechStaffId, LocalDateTime.now());
     }
 
+    /** 대상 목록에서 targetCustomer의 첫 줄에 있는 값 */
+    private String firstOfTarget(String body, String field) {
+        List<String> values = JsonPath.read(body, "$.data.items[?(@.customerId==" + targetCustomer + ")]." + field);
+        return values.get(0);
+    }
+
     private List<String> contactedAtOf(String body, long customerId) {
         return JsonPath.read(body, "$.data.items[?(@.customerId==" + customerId + ")].contactedAt");
     }
@@ -129,27 +136,64 @@ class ContactSeedHttpDbTest {
         List<String> saved = jdbc.queryForList("SELECT result FROM contact_log WHERE customer_id = ? ORDER BY id", String.class, targetCustomer);
         assertThat(saved).containsExactly(results);
         assertThat(jdbc.queryForList("SELECT DISTINCT shop_id FROM contact_log", Long.class)).containsExactly(shopA);
-        assertThat(jdbc.queryForList("SELECT staff_id FROM contact_log ORDER BY id", Long.class))
+        assertThat(jdbc.queryForList("SELECT staff_id FROM contact_log WHERE customer_id = ? ORDER BY id", Long.class, targetCustomer))
             .containsExactly(jdbc.queryForObject("SELECT id FROM staff WHERE login_id = 'owner_a'", Long.class), mechStaffId,
                 jdbc.queryForObject("SELECT id FROM staff WHERE login_id = 'owner_a'", Long.class), mechStaffId,
                 jdbc.queryForObject("SELECT id FROM staff WHERE login_id = 'owner_a'", Long.class), mechStaffId);
-        assertThat(jdbc.queryForObject("SELECT MIN(DATE(contacted_at)) FROM contact_log", java.sql.Date.class).toLocalDate())
-            .isEqualTo(today);
+        assertThat(jdbc.queryForObject("SELECT MIN(DATE(contacted_at)) FROM contact_log WHERE customer_id = ?",
+            java.sql.Date.class, targetCustomer).toLocalDate()).isEqualTo(today);
     }
 
     @Test
-    @DisplayName("N8 14 contactedAt: 기록 없음 null → 기록하면 그 고객의 모든 차량 줄이 오늘 날짜, 다른 고객은 null (결과와 관계없이)")
+    @DisplayName("N8 14 contactedAt: 기록 없음 null → 기록하면 그 고객의 모든 차량 줄이 오늘 날짜, 다른 고객은 그대로 (결과와 관계없이)")
     void contactedAtAppearsAfterRecording() throws Exception {
-        assertThat(contactedAtOf(targets(ownerA), targetCustomer)).isNotEmpty().containsOnlyNulls();
+        String before = targets(ownerA);
+        assertThat(contactedAtOf(before, targetCustomer)).isNotEmpty().containsOnlyNulls();
+        List<String> othersBefore = JsonPath.read(before, "$.data.items[?(@.customerId!=" + targetCustomer + ")].contactedAt");
 
         record(ownerA, "{\"customerId\":" + targetCustomer + ",\"result\":\"WRONG_NUMBER\"}").andExpect(status().isOk());
 
         String after = targets(ownerA);
         assertThat(contactedAtOf(after, targetCustomer)).isNotEmpty().containsOnly(today.toString());
         List<Number> others = JsonPath.read(after, "$.data.items[?(@.customerId!=" + targetCustomer + ")].customerId");
-        List<String> othersContacted = JsonPath.read(after, "$.data.items[?(@.customerId!=" + targetCustomer + ")].contactedAt");
+        List<String> othersAfter = JsonPath.read(after, "$.data.items[?(@.customerId!=" + targetCustomer + ")].contactedAt");
         assertThat(others).isNotEmpty();
-        assertThat(othersContacted).containsOnlyNulls();
+        assertThat(othersAfter).isEqualTo(othersBefore);
+    }
+
+    @Test
+    @DisplayName("N10 시드의 연락 기록 4행(07 7.6): 결과·연락일·기록 계정·메모, 꼬리표는 김민수 D-3·박철수 D-10·한가람 D-5, 오세훈(D-45)·이영희·윤하늘은 없음")
+    void seededContactLogs() throws Exception {
+        assertThat(contactCount()).isEqualTo(4);
+        long ownerAId = jdbc.queryForObject("SELECT id FROM staff WHERE login_id = 'owner_a'", Long.class);
+        assertSeededContact("김민수", "CONTACTED", 3, mechStaffId, null);
+        assertSeededContact("박철수", "ABSENT", 10, ownerAId, null);
+        assertSeededContact("한가람", "REFUSED", 5, ownerAId, "수신 거부 요청(시연용)");
+        assertSeededContact("오세훈", "ALREADY_DONE", 45, mechStaffId, null);
+
+        String list = targets(ownerA);
+        assertThat(contactedAtOf(list, customerId("김민수"))).isNotEmpty().containsOnly(today.minusDays(3).toString());
+        assertThat(contactedAtOf(list, customerId("박철수"))).isNotEmpty().containsOnly(today.minusDays(10).toString());
+        assertThat(contactedAtOf(list, customerId("한가람"))).isNotEmpty().containsOnly(today.minusDays(5).toString());
+        assertThat(contactedAtOf(list, customerId("오세훈"))).isNotEmpty().containsOnlyNulls(); // 30일이 지나 꼬리표 없음
+        assertThat(contactedAtOf(list, customerId("이영희"))).isNotEmpty().containsOnlyNulls();
+        assertThat(contactedAtOf(list, customerId("윤하늘"))).isNotEmpty().containsOnlyNulls();
+        // 연락 거부는 동의를 자동으로 해제하지 않는다(05 POL-112)
+        assertThat(jdbc.queryForObject("SELECT consent FROM customer WHERE id = ?", Boolean.class, customerId("한가람"))).isTrue();
+        // 연락 기록은 대상 판정에 쓰지 않는다: 대상 목록의 차량 줄 수는 7.5 기대값(6대) 그대로
+        List<Number> vehicleIds = JsonPath.read(list, "$.data.items[*].vehicleId");
+        assertThat(vehicleIds).hasSize(6);
+    }
+
+    private void assertSeededContact(String customerName, String result, int daysAgo, long staffId, String memo) {
+        var row = jdbc.queryForMap("SELECT shop_id, result, memo, DATE(contacted_at) AS d, staff_id, created_at = contacted_at AS same "
+            + "FROM contact_log WHERE customer_id = ?", customerId(customerName));
+        assertThat(((Number) row.get("shop_id")).longValue()).isEqualTo(shopA);
+        assertThat(row.get("result")).isEqualTo(result);
+        assertThat(row.get("memo")).isEqualTo(memo);
+        assertThat(((java.sql.Date) row.get("d")).toLocalDate()).isEqualTo(today.minusDays(daysAgo));
+        assertThat(((Number) row.get("staff_id")).longValue()).isEqualTo(staffId);
+        assertThat(((Number) row.get("same")).intValue()).isEqualTo(1);
     }
 
     @Test
@@ -192,6 +236,7 @@ class ContactSeedHttpDbTest {
     @Test
     @DisplayName("N6·X15 없는 고객·다른 정비소 고객에 기록하면 404이고 저장되지 않는다, 토큰 없이는 401")
     void isolationAndAuthentication() throws Exception {
+        int baseline = contactCount(); // 시드 4행(07 7.6)
         record(ownerB, "{\"customerId\":" + targetCustomer + ",\"result\":\"ABSENT\"}")
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
@@ -201,16 +246,16 @@ class ContactSeedHttpDbTest {
                 .content("{\"customerId\":" + targetCustomer + ",\"result\":\"ABSENT\"}"))
             .andExpect(status().isUnauthorized());
 
-        assertThat(contactCount()).isZero();
+        assertThat(contactCount()).isEqualTo(baseline);
     }
 
     @Test
     @DisplayName("N1 대상 고객의 문자 초안(28): 200, phone 전체 번호, text에 정비소명·고객명·차량번호·항목이 있고 마지막 줄이 수신거부 안내, 정비사도 가능")
     void messageDraftForATarget() throws Exception {
         String body = targets(ownerA);
-        String name = JsonPath.read(body, "$.data.items[0].customerName");
-        String plate = JsonPath.read(body, "$.data.items[0].plateNumber");
-        String itemName = JsonPath.read(body, "$.data.items[0].targetItems[0].name");
+        String name = firstOfTarget(body, "customerName");
+        String plate = firstOfTarget(body, "plateNumber");
+        String itemName = firstOfTarget(body, "targetItems[0].name");
         String phone = jdbc.queryForObject("SELECT phone FROM customer WHERE id = ?", String.class, targetCustomer);
 
         for (String token : List.of(ownerA, mechA)) {

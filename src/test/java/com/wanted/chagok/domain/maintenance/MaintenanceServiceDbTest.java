@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceRecordRef;
 import com.wanted.chagok.domain.maintenance.api.VisitRef;
+import com.wanted.chagok.domain.maintenance.dto.VisitFilter;
 import com.wanted.chagok.domain.maintenance.dto.VisitListResponse;
 import com.wanted.chagok.domain.maintenance.service.MaintenanceService;
 import com.wanted.chagok.global.error.BusinessException;
@@ -80,6 +81,9 @@ class MaintenanceServiceDbTest {
         VisitListResponse result = service.listVisits(shopA, vehicleA, PageLimit.of(null, null));
 
         assertThat(result.totalElements()).isEqualTo(3);
+        // chagok-docs#317 ⑳: 방문 횟수는 외부만 있는 KEY_EXT를 빼고 2 — 17 totalVisitCount(countVisits)와 같다
+        assertThat(result.visitCount()).isEqualTo(2);
+        assertThat(result.visitCount()).isEqualTo(reader.countVisits(shopA, vehicleA));
         assertThat(result.items()).extracting(VisitRef::visitKey).containsExactly(KEY_NEW, KEY_OLD, KEY_EXT);
         VisitRef latest = result.items().get(0);
         assertThat(latest.visitDate()).isEqualTo(LocalDate.parse("2026-10-24"));
@@ -90,6 +94,27 @@ class MaintenanceServiceDbTest {
         assertThat(latest.records().get(0).memo()).isEqualTo("교체");
         assertThat(result.items().get(1).mileage()).isEqualTo(10_000);
         assertThat(result.items().get(2).visitDate()).isEqualTo(LocalDate.parse("2026-01-02"));
+    }
+
+    @Test
+    @DisplayName("API 11 필터(chagok-docs#317 03-2): 실제 DB에서 항목·기간으로 거르고 건수·방문 횟수가 맞다, 다른 정비소 항목 id는 빈 결과")
+    void listVisits_filterOnDb() {
+        VisitListResponse air = service.listVisits(shopA, vehicleA, PageLimit.of(null, null), new VisitFilter(filter, null, null));
+        assertThat(air.items()).extracting(VisitRef::visitKey).containsExactly(KEY_NEW, KEY_EXT);
+        assertThat(air.items().get(0).records()).extracting(VisitRef.VisitRecord::itemName).containsExactly("에어클리너");
+        assertThat(air.items().get(0).staffName()).isEqualTo("김정비"); // 머리 값 그대로
+        assertThat(air.recordCount()).isEqualTo(2);
+        assertThat(air.visitCount()).isEqualTo(2);
+
+        VisitListResponse spring = service.listVisits(shopA, vehicleA, PageLimit.of(null, null),
+            new VisitFilter(null, LocalDate.parse("2026-01-02"), LocalDate.parse("2026-05-14")));
+        assertThat(spring.items()).extracting(VisitRef::visitKey).containsExactly(KEY_OLD, KEY_EXT);
+        assertThat(spring.recordCount()).isEqualTo(2);
+
+        long oilOfShopB = jdbc.queryForObject("SELECT id FROM service_item WHERE shop_id = ? AND code = 'ENGINE_OIL'", Long.class, shopB);
+        VisitListResponse foreign = service.listVisits(shopA, vehicleA, PageLimit.of(null, null), new VisitFilter(oilOfShopB, null, null));
+        assertThat(foreign.items()).isEmpty();
+        assertThat(foreign.totalElements()).isZero();
     }
 
     @Test

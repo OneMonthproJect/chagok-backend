@@ -22,6 +22,14 @@ public interface CustomerWriter {
     VehicleRef getOwnedVehicleForVisit(long shopId, long vehicleId);
 
     /**
+     * 정비 기록 수정(API 37)·지난 예약 정정(API 40) 준비 (04 F-CUS-10·K22, chagok-docs#305 PM 결정, chagok-backend#195).
+     * 그 차량 → 고객을 잠그고, 고객이 익명화됐으면 409 {@code INVALID_STATUS_TRANSITION}이다(되돌릴 수 없는 익명화 뒤 기록·예약이 바뀌지 않게).
+     * 비활성 고객·비활성 차량은 통과한다(기존 기록 수정·정정은 막지 않는다 — {@link #getOwnedVehicleForVisit}와 다른 점).
+     * 없거나 다른 정비소 차량이면 404 {@code NOT_FOUND}. 잠금 순서는 차량 → 고객이고, 호출한 쪽의 쓰기 트랜잭션에 참여한다.
+     */
+    void lockVehicleForRecordEdit(long shopId, long vehicleId);
+
+    /**
      * 방문·정비 기록을 저장할 때 차량에 연식과 최근 주행거리를 반영한다 (08 12, 04 F-MNT-01, D-58, 05 POL-60).
      * 호출하는 쪽의 트랜잭션에 참여하므로, 기록 저장이 실패하면 이 변경도 함께 취소된다.
      *

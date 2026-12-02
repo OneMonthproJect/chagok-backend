@@ -533,7 +533,7 @@ public class ReservationService implements ReservationReader {
 
     /**
      * API 40 지난 예약 정정 (04 F-RSV-10, R25~R29, X14, D-53). 순서(08 7.1 40번): 형식(400: 정정할 수 없는 상태 값) → 정비소 소유
-     * (404) → 끝난 예약인지(409) → {@code version}(409) → 권한({@link ReservationCorrectionPolicy}, 403) → 지금 값과 같은 필드를
+     * (404) → 익명화한 고객(409, K22) → 끝난 예약인지(409) → {@code version}(409) → 권한({@link ReservationCorrectionPolicy}, 403) → 지금 값과 같은 필드를
      * 뺀 뒤 바뀐 것이 있는지(400, 둘 다 안 보낸 요청도 여기) → 상태 허용표(409) → {@code @Version} 조건으로 저장. 하나라도 어긋나면 상태·메모·{@code version}·이력
      * 모두 그대로다. 상태와 메모를 함께 고치면 둘 다 허용될 때만 적용하고, 이력은 {@code STATUS}·{@code MEMO} 두 행을 같은
      * 사유·수정자로 같은 트랜잭션에 남긴다.
@@ -546,6 +546,8 @@ public class ReservationService implements ReservationReader {
         }
         long shopId = staff.shopId();
         Reservation reservation = getOwned(shopId, reservationId);
+        // 익명화한 고객 차량의 예약은 정정하지 않는다(409, K22, chagok-docs#305). 끝난 예약·version 확인보다 먼저
+        customerWriter.lockVehicleForRecordEdit(shopId, reservation.getVehicleId());
         reservation.assertCorrectable(request.version());
         ReservationCorrectionPolicy.requireAllowed(staff.isOwner(), staff.staffId() == reservation.getAssigneeStaffId(),
             target != null, request.purposeMemo() != null, LocalDate.now(clock), reservation.getReservedAt().toLocalDate());

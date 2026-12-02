@@ -240,6 +240,14 @@ public class CustomerService implements CustomerReader, CustomerWriter {
         return toVehicleRef(vehicle);
     }
 
+    /** 37·40 준비: 차량 → 고객을 잠가 읽고 익명화한 고객이면 409(K22). 상태 판정은 Entity({@link Customer#requireEditable}, 22·23과 같은 규칙). */
+    @Override
+    @Transactional
+    public void lockVehicleForRecordEdit(long shopId, long vehicleId) {
+        Vehicle vehicle = findOwnedVehicle(shopId, vehicleId, true);
+        lockOwnedCustomer(shopId, vehicle.getCustomerId()).requireEditable();
+    }
+
     @Override
     public Map<Long, VehicleSummary> findVehicleSummaries(long shopId, Collection<Long> vehicleIds) {
         if (vehicleIds == null || vehicleIds.isEmpty()) {

@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.wanted.chagok.domain.shop.api.ShopReader;
 import com.wanted.chagok.domain.shop.api.ShopRef;
+import com.wanted.chagok.domain.shop.entity.Shop;
+import com.wanted.chagok.domain.shop.repository.ShopRepository;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -53,6 +55,9 @@ class ShopAdminDbTest {
 
     @Autowired
     private ShopReader shopReader;
+
+    @Autowired
+    private ShopRepository shopRepository;
 
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager em;
@@ -298,6 +303,21 @@ class ShopAdminDbTest {
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.error.code").value("AUTH_REQUIRED"));
         assertThat(jdbc.queryForObject("SELECT name FROM shop WHERE id = ?", String.class, shopA)).isEqualTo("A정비소" + suffix);
+    }
+
+    @Test
+    @DisplayName("54 동시 실행: 정보 수정이 읽은 뒤 다른 요청이 정지를 커밋해도, 54의 UPDATE는 네 칸만 써서 정지를 풀지 않는다(@DynamicUpdate)")
+    void infoUpdateDoesNotOverwriteConcurrentStatusChange() {
+        Shop shop = shopRepository.findById(shopA).orElseThrow(); // 54가 ACTIVE로 읽은 상태
+        assertThat(shop.getStatus()).isEqualTo("ACTIVE");
+        jdbc.update("UPDATE shop SET status = 'SUSPENDED' WHERE id = ?", shopA); // 그 사이 33이 커밋된 것과 같은 DB 상태
+
+        shop.changeInfo("새이름" + suffix, "02-1234-5678", "1234567890", "주소");
+        em.flush();
+
+        Map<String, Object> row = jdbc.queryForMap("SELECT name, status FROM shop WHERE id = ?", shopA);
+        assertThat(row.get("name")).isEqualTo("새이름" + suffix);
+        assertThat(row.get("status")).isEqualTo("SUSPENDED");
     }
 
     // ---- helpers ----

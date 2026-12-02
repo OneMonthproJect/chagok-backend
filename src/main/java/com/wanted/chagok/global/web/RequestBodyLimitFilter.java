@@ -14,7 +14,6 @@ import java.io.IOException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -29,10 +28,14 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>길이를 모르는 본문(chunked)은 읽는 만큼 세다가 넘는 순간 {@link RequestBodyTooLargeException} → 전역 처리기가 같은 400</li>
  * </ul>
  *
- * <p>요청 ID 필터 다음, 보안 필터보다 먼저 돈다. 그래서 토큰 없는 큰 요청도 401이 아니라 400이다(본문을 읽기 전에 끊는 것이 목적).
+ * <p>보안 필터 체인(order -100) <b>다음</b>에 돈다(order 0). 그래서 이 400에도 응답 보안 헤더(08 0.1)가 붙고, 토큰이 필요한 경로의 큰 요청은
+ * 먼저 401이다. 어느 경우든 본문은 읽지 않는다(보안 필터는 본문을 읽지 않음, chagok-backend#200 계약 점검 1).
+ *
+ * <p>LIMIT: 길이를 모르는 본문은 읽을 때만 센다. 본문을 읽지 않는 요청(GET 등)에 붙은 큰 chunked 본문은 400 없이 그대로 처리되지만,
+ * 읽지 않으므로 자원을 쓰지 않는다(계약 점검 4). 컨테이너의 연결·헤더 한도는 그대로다.
  */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE + 1)
+@Order(0)
 public class RequestBodyLimitFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(RequestBodyLimitFilter.class);

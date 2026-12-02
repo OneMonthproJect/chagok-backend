@@ -122,7 +122,7 @@ class SecurityHeadersTest {
     }
 
     @Test
-    @DisplayName("요청 본문 1MB 초과는 본문을 읽지 않고 400 INVALID_INPUT(fieldErrors 빈 배열), 서비스까지 가지 않는다 (08 0.1)")
+    @DisplayName("요청 본문 1MB 초과는 본문을 읽지 않고 400 INVALID_INPUT(fieldErrors 빈 배열), 서비스까지 가지 않고, 이 400에도 보안 헤더 (08 0.1)")
     void bodyOverLimitIsRejected() throws Exception {
         byte[] body = new byte[1_048_577];
         Arrays.fill(body, (byte) ' ');
@@ -130,8 +130,23 @@ class SecurityHeadersTest {
         mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(body))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
-            .andExpect(jsonPath("$.error.fieldErrors").isEmpty());
+            .andExpect(jsonPath("$.error.fieldErrors").isEmpty())
+            .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+            .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-cache, no-store, max-age=0, must-revalidate"))
+            .andExpect(header().string("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"))
+            .andExpect(header().string("Referrer-Policy", "no-referrer"));
         verify(authService, never()).login(any(), any());
+    }
+
+    @Test
+    @DisplayName("토큰이 필요한 경로의 1MB 초과 요청은 보안 필터가 먼저 401 (본문은 읽지 않음)")
+    void bodyOverLimitWithoutTokenIsUnauthorizedFirst() throws Exception {
+        byte[] body = new byte[1_048_577];
+        Arrays.fill(body, (byte) ' ');
+
+        mvc.perform(post("/api/customers").contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.error.code").value("AUTH_REQUIRED"));
     }
 
     @Test

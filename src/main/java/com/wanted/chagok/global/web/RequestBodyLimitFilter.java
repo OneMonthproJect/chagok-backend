@@ -1,8 +1,8 @@
 package com.wanted.chagok.global.web;
 
+import com.wanted.chagok.global.auth.SecurityErrorResponder;
 import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.global.error.RequestBodyTooLargeException;
-import com.wanted.chagok.global.response.ApiResponse;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletException;
@@ -10,12 +10,15 @@ import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.annotation.Order;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.json.JsonMapper;
@@ -41,14 +44,15 @@ public class RequestBodyLimitFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(RequestBodyLimitFilter.class);
 
     private final long maxBytes;
-    private final JsonMapper jsonMapper;
+    private final SecurityErrorResponder errorResponder;
 
+    /** 오류 JSON은 보안 필터와 같은 {@link SecurityErrorResponder}로 쓴다(같은 모양, 중복 코드 없음). 빈이 아니라 new — 보안 설정 없이 뜨는 시험에서도 필요 없게 */
     public RequestBodyLimitFilter(@Value("${chagok.request.max-body-bytes}") long maxBytes, JsonMapper jsonMapper) {
         if (maxBytes < 1) {
             throw new IllegalArgumentException("chagok.request.max-body-bytes는 1 이상이어야 한다");
         }
         this.maxBytes = maxBytes;
-        this.jsonMapper = jsonMapper;
+        this.errorResponder = new SecurityErrorResponder(jsonMapper);
     }
 
     @Override
@@ -57,11 +61,7 @@ public class RequestBodyLimitFilter extends OncePerRequestFilter {
         long length = request.getContentLengthLong();
         if (length > maxBytes) {
             log.debug("request body too large: {} bytes", length);
-            ErrorCode code = ErrorCode.INVALID_INPUT;
-            response.setStatus(code.status().value());
-            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-            response.setCharacterEncoding("UTF-8");
-            jsonMapper.writeValue(response.getOutputStream(), ApiResponse.fail(code));
+            errorResponder.respond(response, ErrorCode.INVALID_INPUT);
             return;
         }
         chain.doFilter(length < 0 ? new LimitedBodyRequest(request, maxBytes) : request, response);
@@ -84,6 +84,14 @@ public class RequestBodyLimitFilter extends OncePerRequestFilter {
                 limited = new LimitedInputStream(super.getInputStream(), maxBytes);
             }
             return limited;
+        }
+
+        /** {@code getReader}로 읽어도 같은 상한을 거친다. */
+        @Override
+        public BufferedReader getReader() throws IOException {
+            String encoding = getCharacterEncoding();
+            Charset charset = encoding == null ? StandardCharsets.UTF_8 : Charset.forName(encoding);
+            return new BufferedReader(new InputStreamReader(getInputStream(), charset));
         }
     }
 

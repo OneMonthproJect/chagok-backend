@@ -149,6 +149,18 @@ class LoginAttemptLimiterTest {
     }
 
     @Test
+    @DisplayName("없는 아이디 키는 DB 콜레이션(ai_ci)처럼 악센트·전각·대소문자를 무시한다 — ówner_a·ｏｗｎｅｒ_Ａ·OWNER_A가 같은 기록 (계정 존재 노출 방지)")
+    void unknownLoginIdIsNormalizedLikeCollation() {
+        LoginAttemptLimiter limiter = defaults();
+        failTimes(limiter, unknown("ówner_a"), 2);
+        failTimes(limiter, unknown("ｏｗｎｅｒ_Ａ"), 2);
+        failTimes(limiter, unknown("OWNER_A"), 1);
+
+        limitedOf(() -> limiter.checkAccount(unknown("owner_a")));
+        assertThat(unknown("Nóbódy").value()).isEqualTo(unknown("nobody").value());
+    }
+
+    @Test
     @DisplayName("다른 계정, 그리고 01(STAFF)과 02(ADMIN)의 같은 id는 서로 영향이 없다")
     void keysAreIndependent() {
         LoginAttemptLimiter limiter = defaults();

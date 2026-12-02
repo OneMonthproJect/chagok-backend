@@ -40,6 +40,8 @@ management:
 
 server:
   port: 8080
+  # X-Forwarded-For 등 전달 헤더로 접속 주소를 바꾸지 않는다(로그인 시도 제한의 IP 기준, 08 0.1, D-97). 프록시 뒤 배포는 11 5장에서 다시 정한다
+  forward-headers-strategy: none
 
 # JWT 서명 키(HS256, 32바이트 이상)는 환경변수로만 받는다. 기본값이 없으므로 빠지면 기동에 실패한다 (README 「환경변수」)
 chagok:

@@ -7,8 +7,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.Locale;
+import java.text.Normalizer;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -20,7 +22,9 @@ import org.springframework.stereotype.Component;
  * <ul>
  *   <li><b>접속 IP 기준</b>: 형식 검증을 통과한 01·02 요청을 IP마다 합쳐 센다(성공·실패 모두). 창(기본 1분) 안에서 한도(기본 30)를
  *       넘으면 그 창이 끝날 때까지 429. IP는 서버가 받은 연결 주소만 쓴다 — {@code X-Forwarded-For} 같은 헤더는 믿지 않는다</li>
- *   <li><b>계정 기준</b>: 01·02를 따로 센다. 있는 계정은 계정 id, 없는 아이디는 받은 아이디의 소문자 — <b>없는 아이디도 똑같이 센다</b>
+ *   <li><b>계정 기준</b>: 01·02를 따로 센다. 있는 계정은 계정 id, 없는 아이디는 받은 아이디를 호환 분해(NFKD)·결합 부호 제거·소문자로
+ *       바꾼 값 — DB 콜레이션 {@code utf8mb4_0900_ai_ci}(악센트·전각·대소문자 무시, D-72)와 같게 보려는 것이다. 그러지 않으면
+ *       {@code ówner_a}로 5회 틀린 뒤 {@code owner_a}를 보내 429/401 차이로 계정 존재가 드러난다(chagok-backend#200 자가 점검). <b>없는 아이디도 똑같이 센다</b>
  *       (제한 응답으로 계정 존재가 드러나지 않게). {@code LOGIN_FAILED}가 연속 한도(기본 5)에 닿으면 그 뒤 잠금 시간(기본 5분) 동안
  *       비밀번호를 확인하지 않고 429. 마지막 실패 뒤 기본 15분이 지나면 기록을 지우고, 로그인에 성공하면 그 계정 기록을 지운다.
  *       영구 잠금은 없다</li>
@@ -77,10 +81,18 @@ public class LoginAttemptLimiter {
     /** 계정 기준 기록의 키. {@code accountId}가 없으면(없는 아이디) 받은 아이디의 소문자로 센다. */
     public record AccountKey(Scope scope, boolean known, String value) {
 
+        private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{M}+");
+
         public static AccountKey of(Scope scope, Long accountId, String loginId) {
             return accountId != null
                 ? new AccountKey(scope, true, scope + ":" + accountId)
-                : new AccountKey(scope, false, scope + ":" + loginId.toLowerCase(Locale.ROOT));
+                : new AccountKey(scope, false, scope + ":" + normalize(loginId));
+        }
+
+        /** 악센트·전각·대소문자 차이를 없앤다(ai_ci 근사). 계정 아이디는 {@code [a-z0-9_]}(05 11장)라 이것으로 충분하다. */
+        static String normalize(String loginId) {
+            String decomposed = Normalizer.normalize(loginId, Normalizer.Form.NFKD);
+            return COMBINING_MARKS.matcher(decomposed).replaceAll("").toLowerCase(Locale.ROOT);
         }
     }
 

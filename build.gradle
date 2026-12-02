@@ -76,7 +76,7 @@ tasks.register('dbTest', Test) {
 tasks.withType(Test).configureEach {
     systemProperty 'user.timezone', 'Asia/Seoul'
     // 로그인 시도 제한(D-97): 시험은 같은 IP·같은 계정으로 로그인을 많이 부르므로 한도를 크게 둔다.
-    // 기본값(5회·30회) 동작은 LoginAttemptLimiterTest·LoginLimitHttpTest가 값을 직접 넣어 본다 (chagok-docs#319 PM 리뷰 비차단 1)
+    // 기본값(5회·5분·15분·30회·1분) 동작은 LoginAttemptLimiterTest·AuthServiceTest가 값을 직접 넣어 본다 (chagok-docs#319 PM 리뷰 비차단 1)
     systemProperty 'chagok.login-limit.account-max-failures', '1000000'
     systemProperty 'chagok.login-limit.ip-max-requests', '1000000'
 }

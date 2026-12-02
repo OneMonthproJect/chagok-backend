@@ -67,6 +67,19 @@ class RequestBodyLimitFilterTest {
     }
 
     @Test
+    @DisplayName("getReader로 읽어도 같은 상한을 거친다")
+    void chunkedReaderOverLimit() {
+        RequestBodyLimitFilter filter = new RequestBodyLimitFilter(10, JsonMapper.builder().build());
+
+        assertThatThrownBy(() -> filter.doFilter(chunked(new byte[11]), new MockHttpServletResponse(), (req, res) -> {
+            java.io.BufferedReader reader = req.getReader();
+            while (reader.read() >= 0) {
+                // 끝까지 읽는다
+            }
+        })).isInstanceOf(RequestBodyTooLargeException.class);
+    }
+
+    @Test
     @DisplayName("Content-Length가 상한을 넘으면 다음 필터를 부르지 않고 400 JSON")
     void knownLengthOverLimit() throws Exception {
         RequestBodyLimitFilter filter = new RequestBodyLimitFilter(10, JsonMapper.builder().build());

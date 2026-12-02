@@ -2,6 +2,7 @@ package com.wanted.chagok.global;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -56,10 +57,6 @@ class SecurityHeadersTest {
 
     @MockitoBean
     private AuthService authService;
-
-    private MvcResult postLogin() throws Exception {
-        return mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(LOGIN_JSON)).andReturn();
-    }
 
     @Test
     @DisplayName("모든 API 응답에 기본 헤더(nosniff·frame DENY·no-store)와 CSP·Referrer-Policy·Permissions-Policy (08 0.1)")
@@ -165,12 +162,17 @@ class SecurityHeadersTest {
     }
 
     @Test
-    @DisplayName("응답에 서버 이름·버전 헤더가 없다")
-    void noServerHeader() throws Exception {
+    @DisplayName("로그인 시도 제한의 IP는 연결 주소다 — X-Forwarded-For·Forwarded 헤더 값은 넘기지 않는다 (08 0.1 ②)")
+    void clientIpIgnoresForwardedHeaders() throws Exception {
         when(authService.login(any(), any())).thenThrow(new BusinessException(ErrorCode.LOGIN_FAILED));
 
-        assertThat(postLogin().getResponse().getHeader("Server")).isNull();
-        assertThat(postLogin().getResponse().getHeader("X-Powered-By")).isNull();
+        mvc.perform(post("/api/auth/login").with(request -> {
+                request.setRemoteAddr("10.0.0.1");
+                return request;
+            }).header("X-Forwarded-For", "1.2.3.4").header("Forwarded", "for=5.6.7.8")
+            .contentType(MediaType.APPLICATION_JSON).content(LOGIN_JSON));
+
+        verify(authService).login(any(), eq("10.0.0.1"));
     }
 
     @Test

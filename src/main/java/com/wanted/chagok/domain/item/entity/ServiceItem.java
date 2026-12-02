@@ -79,6 +79,14 @@ public class ServiceItem {
             new ServiceItem(shopId, "BATTERY", "배터리", 36, 60000, 6));
     }
 
+    /**
+     * API 56 정비소가 추가한 항목 (P1-보완 03-4, chagok-docs#316). {@code code}({@code CUSTOM_n})·{@code sort_order}(맨 뒤)는 서비스가 정한다.
+     * 쓰는({@code active}) 상태로 만든다. 도면 위치는 없다(기본 6개 code에만 있음).
+     */
+    public static ServiceItem custom(long shopId, String code, String name, int cycleMonths, int cycleKm, int sortOrder) {
+        return new ServiceItem(shopId, code, name, cycleMonths, cycleKm, sortOrder);
+    }
+
     public Long getId() {
         return id;
     }

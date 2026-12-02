@@ -40,10 +40,14 @@ public class Customer {
     @Column(nullable = false)
     private boolean consent;
 
-    /** 고객 상태 (07 3.4, V4). 익명화({@code anonymized_at})는 F-CUS-11 몫이라 여기서 매핑하지 않는다. */
+    /** 고객 상태 (07 3.4, V4). {@code ANONYMIZED}는 {@link #anonymize}로만 되고 되돌릴 수 없다. */
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private CustomerStatus status = CustomerStatus.ACTIVE;
+
+    /** 익명화 시각 (07 3.4, V4). {@code status = ANONYMIZED}일 때만 값이 있다(DB CHECK {@code ck_customer_status_anonymized_at}). */
+    @Column(name = "anonymized_at")
+    private LocalDateTime anonymizedAt;
 
     /** 동시 수정 확인용 번호 (07 4장, POL-124). 0에서 시작하고, 값이 바뀌어 저장될 때마다 JPA가 1 올린다. */
     @Version
@@ -111,8 +115,37 @@ public class Customer {
         this.status = CustomerStatus.ACTIVE;
     }
 
+    /** 익명화한 고객의 이름 (04 F-CUS-11, 07 1장). */
+    public static final String ANONYMIZED_NAME = "(삭제된 고객)";
+
+    /**
+     * 익명화 (F-CUS-11, API 49). 이름·연락처를 지우고 동의를 해제하며 {@code status}와 {@code anonymizedAt}을 <b>한 번에</b> 바꾼다
+     * (07 3.4: 한쪽만 바뀐 행은 DB가 막는다). 되돌릴 수 없다. 이미 익명화된 고객이면 409 {@code INVALID_STATUS_TRANSITION}(멱등 아님).
+     * 5년 경과·유효 예약 같은 업무 조건은 호출하는 쪽이 확인한다.
+     */
+    public void anonymize(LocalDateTime now) {
+        if (status == CustomerStatus.ANONYMIZED) {
+            throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION);
+        }
+        this.name = ANONYMIZED_NAME;
+        this.phone = "";
+        this.consent = false;
+        this.status = CustomerStatus.ANONYMIZED;
+        this.anonymizedAt = now;
+    }
+
     /** 삭제(API 45) 전 상태 확인. 익명화된 고객이면 409 {@code INVALID_STATUS_TRANSITION}. */
     public void requireDeletable() {
+        if (status == CustomerStatus.ANONYMIZED) {
+            throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION);
+        }
+    }
+
+    /**
+     * 고객·차량 정보 수정(API 22·23) 전 상태 확인. 익명화된 고객이면 409 {@code INVALID_STATUS_TRANSITION}: 지운 이름·연락처·차량 번호가
+     * 수정으로 되살아나면 안 된다(05 POL-43). 비활성 고객은 수정할 수 있다.
+     */
+    public void requireEditable() {
         if (status == CustomerStatus.ANONYMIZED) {
             throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION);
         }
@@ -151,6 +184,14 @@ public class Customer {
 
     public CustomerStatus getStatus() {
         return status;
+    }
+
+    public LocalDateTime getAnonymizedAt() {
+        return anonymizedAt;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
     }
 
     public Integer getVersion() {

@@ -128,6 +128,14 @@ public class Vehicle {
         }
     }
 
+    /**
+     * 고객 익명화(API 49) 때 차량 번호를 {@code 익명-{vehicleId}}로 바꾼다 (D-82, 05 POL-43). 번호가 남으면 고객을 다시 알아볼 수 있다.
+     * 차종·연식·주행거리와 {@code active}는 바꾸지 않는다.
+     */
+    public void anonymizePlate() {
+        this.plateNumber = "익명-" + id;
+    }
+
     /** 비활성화 (F-CUS-10, API 46). 이미 비활성이면 409 {@code INVALID_STATUS_TRANSITION}(멱등 아님). */
     public void deactivate() {
         if (!active) {

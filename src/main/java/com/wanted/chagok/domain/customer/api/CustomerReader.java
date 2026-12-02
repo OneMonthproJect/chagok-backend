@@ -70,6 +70,16 @@ public interface CustomerReader {
     long countRegistered(long shopId, LocalDate from, LocalDate to);
 
     /**
+     * 보관 기간 경과 목록(API 48)의 후보: 그 정비소의 {@code ACTIVE}·{@code INACTIVE} 고객 전부와 차량(비활성 차량 포함)이다.
+     * 비활성 고객도 포함하고(08 8.4: 익명화할 수 있다) 익명화 고객은 나오지 않는다(K20). 판정은 호출하는 쪽이 한다.
+     * 고객은 id 오름차순이다.
+     *
+     * <p>LIMIT: 기준일이 다른 도메인(방문)에서 계산돼 SQL로 걸러·정렬·쪽 나누기를 못 하므로 전부 돌려준다. 정비소당 고객 수백 명
+     * 단위라고 가정한다(문서 근거 없음). 넘으면 방문일 집계를 쿼리로 내리는 방식을 결정 이슈로 정한다.
+     */
+    List<RetentionCandidate> findRetentionCandidates(long shopId);
+
+    /**
      * 그 정비소 차량 전부의 차량 id → 고객 id (F-STAT-01 재방문 집계에서 방문을 고객으로 묶는 재료). 차량이 없으면 빈 Map.
      */
     Map<Long, Long> findVehicleCustomerIds(long shopId);

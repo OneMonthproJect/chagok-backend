@@ -5,6 +5,7 @@ import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.customer.api.CustomerRef;
 import com.wanted.chagok.domain.customer.api.CustomerStatus;
 import com.wanted.chagok.domain.customer.api.CustomerWriter;
+import com.wanted.chagok.domain.customer.api.RetentionCandidate;
 import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.customer.dto.CustomerCreateRequest;
@@ -25,6 +26,7 @@ import com.wanted.chagok.global.web.MileageRange;
 import com.wanted.chagok.global.web.PageLimit;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -90,6 +92,24 @@ public class CustomerService implements CustomerReader, CustomerWriter {
             result.getTotalPages());
     }
 
+    // LIMIT: CustomerReader.findRetentionCandidates 참고(정비소당 고객 수백 명 단위 가정, 전부 읽음)
+    @Override
+    public List<RetentionCandidate> findRetentionCandidates(long shopId) {
+        List<Customer> found = customers.findByShopIdAndStatusInOrderByIdAsc(shopId,
+            List.of(CustomerStatus.ACTIVE, CustomerStatus.INACTIVE));
+        if (found.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<VehicleRef>> byCustomer = vehicles
+            .findByShopIdAndCustomerIdInOrderByIdAsc(shopId, found.stream().map(Customer::getId).toList()).stream()
+            .collect(Collectors.groupingBy(Vehicle::getCustomerId,
+                Collectors.mapping(CustomerService::toVehicleRef, Collectors.toList())));
+        return found.stream()
+            .map(c -> new RetentionCandidate(c.getId(), c.getName(), c.getCreatedAt().toLocalDate(),
+                byCustomer.getOrDefault(c.getId(), List.of())))
+            .toList();
+    }
+
     @Override
     public long countRegistered(long shopId, LocalDate from, LocalDate to) {
         return customers.countByShopIdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(shopId, from.atStartOfDay(),
@@ -141,11 +161,13 @@ public class CustomerService implements CustomerReader, CustomerWriter {
     /**
      * API 22. 보낸 필드만 바꾼다. 순서(08 22): 정비소 소유(404) → {@code version} 일치(409). 형식 검증(400)은 요청 DTO가 먼저 한다.
      * 값이 모두 같으면 저장해도 바뀐 게 없어 200 그대로 {@code version}도 오르지 않는다. 읽은 뒤 저장 사이의 충돌은
-     * {@code @Version}이 잡는다(flush 때 409). flush 뒤에야 {@code version}이 올라 있다.
+     * {@code @Version}이 잡는다(flush 때 409). flush 뒤에야 {@code version}이 올라 있다. 고객 행을 잠가 읽어서, 익명화(49)와 겹쳐도
+     * 판정과 저장 사이에 상태가 바뀌지 않는다(차량을 잠그지 않아 49의 차량 → 고객 잠금 순서와 서로 기다리지 않는다).
      */
     @Transactional
     public CustomerUpdateResponse updateCustomer(long shopId, long customerId, CustomerUpdateRequest request) {
-        Customer customer = getOwned(shopId, customerId);
+        Customer customer = lockOwnedCustomer(shopId, customerId);
+        customer.requireEditable(); // 익명화된 고객은 고치지 못한다(지운 이름·연락처가 되살아나지 않게). version 비교보다 먼저
         customer.requireVersion(request.version());
         customer.update(request.name(), request.phone(), request.consent());
         customers.saveAndFlush(customer);
@@ -154,11 +176,14 @@ public class CustomerService implements CustomerReader, CustomerWriter {
 
     /**
      * API 23. 순서(08 23): 정비소 소유(404) → 연식 상한(400) → {@code version} 일치(409). 방문 기록(12)이 최근 주행거리를 바꾸면
-     * {@code vehicle.version}도 올라가므로, 수정 폼을 연 사이 방문 기록이 저장되면 여기서 409다(의도된 동작).
+     * {@code vehicle.version}도 올라가므로, 수정 폼을 연 사이 방문 기록이 저장되면 여기서 409다(의도된 동작). 차량 → 고객 순으로
+     * 행을 잠가 읽어(43~49와 같은 순서) 익명화(49)와 겹쳐도 판정과 저장 사이에 상태가 바뀌지 않는다.
      */
     @Transactional
     public VehicleUpdateResponse updateVehicle(long shopId, long vehicleId, VehicleUpdateRequest request) {
-        Vehicle vehicle = findOwnedVehicle(shopId, vehicleId, false);
+        Vehicle vehicle = findOwnedVehicle(shopId, vehicleId, true);
+        // 익명화된 고객의 차량은 고치지 못한다(`익명-{id}` 번호가 실제 번호로 덮이지 않게). 소유 확인 다음, 연식·version 확인보다 먼저
+        lockOwnedCustomer(shopId, vehicle.getCustomerId()).requireEditable();
         checkModelYearUpperBound(request.modelYear(), "modelYear");
         vehicle.requireVersion(request.version());
         vehicle.update(request.plateNumber(), request.model(), request.modelYear(), request.latestMileage());
@@ -281,6 +306,39 @@ public class CustomerService implements CustomerReader, CustomerWriter {
         CustomerRef ref = lockCustomerWithVehicles(shopId, customerId);
         requireTransition(ref.status() != CustomerStatus.ANONYMIZED);
         return ref;
+    }
+
+    @Override
+    @Transactional
+    public CustomerRef lockCustomerForContact(long shopId, long customerId) {
+        Customer customer = lockOwnedCustomer(shopId, customerId);
+        return toCustomerRef(customer, List.of());
+    }
+
+    @Override
+    @Transactional
+    public RetentionCandidate lockCustomerForAnonymize(long shopId, long customerId) {
+        // 차량 → 고객 순으로 잠그는 것까지 43~45와 같다. 고객 등록일은 잠근 고객 행에서 읽는다.
+        List<Vehicle> locked = vehicles.findForUpdateByShopIdAndCustomerIdOrderByIdAsc(shopId, customerId);
+        Customer customer = lockOwnedCustomer(shopId, customerId);
+        requireTransition(customer.getStatus() != CustomerStatus.ANONYMIZED);
+        return new RetentionCandidate(customer.getId(), customer.getName(), customer.getCreatedAt().toLocalDate(),
+            locked.stream().map(CustomerService::toVehicleRef).toList());
+    }
+
+    @Override
+    @Transactional
+    public LocalDateTime anonymizeCustomer(long shopId, long customerId) {
+        Customer customer = lockOwnedCustomer(shopId, customerId);
+        // 앱 Clock(ClockConfig)이 초 단위로 틱하므로 DB DATETIME에 저장한 값과 응답 값이 같다
+        LocalDateTime now = LocalDateTime.now(clock);
+        customer.anonymize(now);
+        List<Vehicle> owned = vehicles.findByShopIdAndCustomerIdInOrderByIdAsc(shopId, List.of(customerId));
+        owned.forEach(Vehicle::anonymizePlate);
+        // 고객·차량은 한 트랜잭션이고, 한쪽이라도 실패하면 함께 취소된다 (D-82)
+        customers.saveAndFlush(customer);
+        vehicles.saveAllAndFlush(owned);
+        return now;
     }
 
     @Override

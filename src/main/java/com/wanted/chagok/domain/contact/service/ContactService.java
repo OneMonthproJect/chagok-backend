@@ -1,11 +1,12 @@
 package com.wanted.chagok.domain.contact.service;
 
 import com.wanted.chagok.domain.contact.api.ContactReader;
+import com.wanted.chagok.domain.contact.api.ContactWriter;
 import com.wanted.chagok.domain.contact.dto.ContactCreateRequest;
 import com.wanted.chagok.domain.contact.dto.ContactCreateResponse;
 import com.wanted.chagok.domain.contact.entity.ContactLog;
 import com.wanted.chagok.domain.contact.repository.ContactLogRepository;
-import com.wanted.chagok.domain.customer.api.CustomerReader;
+import com.wanted.chagok.domain.customer.api.CustomerWriter;
 import com.wanted.chagok.domain.customer.api.CustomerRef;
 import com.wanted.chagok.domain.customer.api.CustomerStatus;
 import com.wanted.chagok.global.error.BusinessException;
@@ -25,18 +26,18 @@ import org.springframework.transaction.annotation.Transactional;
  * 바꾸지 않는다: "연락 거부"도 동의를 자동으로 해제하지 않고(화면이 확인 대화상자를 띄운 뒤 22로 해제), 문자도 보내지 않는다.
  */
 @Service
-public class ContactService implements ContactReader {
+public class ContactService implements ContactReader, ContactWriter {
 
     /** "연락함(날짜)" 꼬리표를 보여 주는 기간(일, D-59). 이 기준은 이 상수 한 곳에만 둔다. */
     static final int TAG_DAYS = 30;
 
     private final ContactLogRepository contactLogRepository;
-    private final CustomerReader customerReader;
+    private final CustomerWriter customerWriter;
     private final Clock clock;
 
-    public ContactService(ContactLogRepository contactLogRepository, CustomerReader customerReader, Clock clock) {
+    public ContactService(ContactLogRepository contactLogRepository, CustomerWriter customerWriter, Clock clock) {
         this.contactLogRepository = contactLogRepository;
-        this.customerReader = customerReader;
+        this.customerWriter = customerWriter;
         this.clock = clock;
     }
 
@@ -47,7 +48,8 @@ public class ContactService implements ContactReader {
      */
     @Transactional
     public ContactCreateResponse record(long shopId, long staffId, ContactCreateRequest request) {
-        CustomerRef customer = customerReader.getOwnedCustomer(shopId, request.customerId());
+        // 고객 행을 잠가 읽는다: 익명화(49)와 겹쳐도 익명화 확인과 저장 사이에 고객 상태가 바뀌지 않는다(익명화된 고객에게 메모가 남지 않게).
+        CustomerRef customer = customerWriter.lockCustomerForContact(shopId, request.customerId());
         // 비활성 고객의 연락은 기록할 수 있지만 익명화 고객은 안 된다 (04 F-CUS-10 K16·K18)
         if (customer.status() == CustomerStatus.ANONYMIZED) {
             throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION);
@@ -55,6 +57,12 @@ public class ContactService implements ContactReader {
         ContactLog saved = contactLogRepository.save(ContactLog.record(shopId, request.customerId(), request.result(),
             request.memo(), LocalDateTime.now(clock), staffId));
         return new ContactCreateResponse(saved.getId());
+    }
+
+    @Override
+    @Transactional
+    public int clearMemosForAnonymization(long shopId, long customerId) {
+        return contactLogRepository.clearMemos(shopId, customerId);
     }
 
     @Override

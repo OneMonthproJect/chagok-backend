@@ -15,7 +15,7 @@ import com.wanted.chagok.domain.contact.entity.ContactLog;
 import com.wanted.chagok.domain.contact.entity.ContactResult;
 import com.wanted.chagok.domain.contact.repository.ContactLogRepository;
 import com.wanted.chagok.domain.contact.service.ContactService;
-import com.wanted.chagok.domain.customer.api.CustomerReader;
+import com.wanted.chagok.domain.customer.api.CustomerWriter;
 import com.wanted.chagok.domain.customer.api.CustomerRef;
 import com.wanted.chagok.domain.customer.api.CustomerStatus;
 import com.wanted.chagok.global.config.ClockConfig;
@@ -47,8 +47,8 @@ class ContactServiceTest {
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-24T06:00:00Z"), ClockConfig.SEOUL);
 
     private final ContactLogRepository repository = mock(ContactLogRepository.class);
-    private final CustomerReader customerReader = mock(CustomerReader.class);
-    private final ContactService service = new ContactService(repository, customerReader, clock);
+    private final CustomerWriter customerWriter = mock(CustomerWriter.class);
+    private final ContactService service = new ContactService(repository, customerWriter, clock);
 
     private static CustomerRef customerRef(CustomerStatus status) {
         return new CustomerRef(CUSTOMER, "김민수", "010-0000-0001", true, List.of(), 0, status);
@@ -56,13 +56,13 @@ class ContactServiceTest {
 
     @BeforeEach
     void ownedActiveCustomer() {
-        when(customerReader.getOwnedCustomer(SHOP, CUSTOMER)).thenReturn(customerRef(CustomerStatus.ACTIVE));
+        when(customerWriter.lockCustomerForContact(SHOP, CUSTOMER)).thenReturn(customerRef(CustomerStatus.ACTIVE));
     }
 
     @Test
     @DisplayName("K16 비활성 고객의 연락 결과는 기록할 수 있다")
     void recordForInactiveCustomer() {
-        when(customerReader.getOwnedCustomer(SHOP, CUSTOMER)).thenReturn(customerRef(CustomerStatus.INACTIVE));
+        when(customerWriter.lockCustomerForContact(SHOP, CUSTOMER)).thenReturn(customerRef(CustomerStatus.INACTIVE));
         saveAssignsId();
 
         assertThat(service.record(SHOP, STAFF, new ContactCreateRequest(CUSTOMER, ContactResult.CONTACTED, null)).contactId())
@@ -72,7 +72,7 @@ class ContactServiceTest {
     @Test
     @DisplayName("K18 익명화 고객의 연락 결과는 409 INVALID_STATUS_TRANSITION이고 저장하지 않는다")
     void recordForAnonymizedCustomer() {
-        when(customerReader.getOwnedCustomer(SHOP, CUSTOMER)).thenReturn(customerRef(CustomerStatus.ANONYMIZED));
+        when(customerWriter.lockCustomerForContact(SHOP, CUSTOMER)).thenReturn(customerRef(CustomerStatus.ANONYMIZED));
 
         assertThatThrownBy(() -> service.record(SHOP, STAFF, new ContactCreateRequest(CUSTOMER, ContactResult.CONTACTED, null)))
             .isInstanceOfSatisfying(BusinessException.class,
@@ -96,7 +96,7 @@ class ContactServiceTest {
         ContactCreateResponse response = service.record(SHOP, STAFF, new ContactCreateRequest(CUSTOMER, ContactResult.CONTACTED, "다음 주 방문 예정"));
 
         assertThat(response.contactId()).isEqualTo(15L);
-        verify(customerReader).getOwnedCustomer(SHOP, CUSTOMER);
+        verify(customerWriter).lockCustomerForContact(SHOP, CUSTOMER);
         ArgumentCaptor<ContactLog> saved = ArgumentCaptor.forClass(ContactLog.class);
         verify(repository).save(saved.capture());
         ContactLog log = saved.getValue();
@@ -122,8 +122,8 @@ class ContactServiceTest {
         assertThat(saved.getAllValues()).extracting(ContactLog::getResult)
             .containsExactly(ContactResult.RESERVED, ContactResult.ABSENT, ContactResult.ALREADY_DONE,
                 ContactResult.CONTACTED, ContactResult.WRONG_NUMBER, ContactResult.REFUSED);
-        verify(customerReader, org.mockito.Mockito.times(6)).getOwnedCustomer(SHOP, CUSTOMER);
-        org.mockito.Mockito.verifyNoMoreInteractions(customerReader); // 동의 해제(22)는 화면이 따로 부른다
+        verify(customerWriter, org.mockito.Mockito.times(6)).lockCustomerForContact(SHOP, CUSTOMER);
+        org.mockito.Mockito.verifyNoMoreInteractions(customerWriter); // 동의 해제(22)는 화면이 따로 부른다
     }
 
     @Test
@@ -157,7 +157,7 @@ class ContactServiceTest {
     @Test
     @DisplayName("X 격리: 다른 정비소·없는 고객이면 customer의 404가 그대로 나가고 저장하지 않는다")
     void otherShopsCustomer() {
-        when(customerReader.getOwnedCustomer(SHOP, CUSTOMER)).thenThrow(new BusinessException(ErrorCode.NOT_FOUND));
+        when(customerWriter.lockCustomerForContact(SHOP, CUSTOMER)).thenThrow(new BusinessException(ErrorCode.NOT_FOUND));
 
         assertThatThrownBy(() -> service.record(SHOP, STAFF, new ContactCreateRequest(CUSTOMER, ContactResult.CONTACTED, null)))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));

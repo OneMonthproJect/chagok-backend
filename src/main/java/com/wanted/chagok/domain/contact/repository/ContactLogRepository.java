@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -13,6 +14,16 @@ public interface ContactLogRepository extends JpaRepository<ContactLog, Long> {
 
     /** 그 고객의 연락 기록이 하나라도 있는지 (ContactReader.existsAnyContact). */
     boolean existsByShopIdAndCustomerId(Long shopId, Long customerId);
+
+    /**
+     * 그 고객의 연락 기록 memo를 비운다(익명화 49). 기록은 수정하지 않는다는 규칙(Entity의 {@code updatable = false})의 유일한 예외라
+     * Entity를 바꾸지 않고 한 번의 UPDATE로 한다. 결과·연락일·기록 계정은 건드리지 않는다.
+     */
+    // clearAutomatically: 이 호출이 영속성 컨텍스트 전체를 비운다. 호출한 트랜잭션에서 읽어 둔 엔티티는 이후 분리 상태가 되므로,
+    // 익명화(RetentionService.anonymize)처럼 그 트랜잭션의 마지막에 불러야 한다.
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update ContactLog c set c.memo = null where c.shopId = :shopId and c.customerId = :customerId and c.memo is not null")
+    int clearMemos(@Param("shopId") Long shopId, @Param("customerId") Long customerId);
 
     /**
      * 고객별 "최근 연락 시각": {@code since} 이후의 기록 가운데 가장 늦은 {@code contacted_at}. 고객마다 한 줄이고 기록이

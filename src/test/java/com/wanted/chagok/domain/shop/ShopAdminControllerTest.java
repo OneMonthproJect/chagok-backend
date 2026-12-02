@@ -1,13 +1,22 @@
 package com.wanted.chagok.domain.shop;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.wanted.chagok.domain.shop.controller.ShopAdminController;
+import com.wanted.chagok.domain.shop.dto.ShopInfoResponse;
+import com.wanted.chagok.domain.shop.dto.ShopInfoUpdateRequest;
+import org.springframework.http.MediaType;
 import com.wanted.chagok.domain.shop.dto.ShopListItem;
 import com.wanted.chagok.domain.shop.dto.ShopStatusResponse;
 import com.wanted.chagok.domain.shop.service.ShopService;
@@ -21,7 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-/** API 31·33·34 응답 모양과 오류 매핑 (08 8.1). 보안 필터 없이 MVC만 띄운다. 401·403·실제 DB는 ShopAdminDbTest. */
+/** API 31·33·34(08 8.1)·53·54(chagok-docs#301) 응답 모양과 오류 매핑. 보안 필터 없이 MVC만 띄운다. 401·403·실제 DB는 ShopAdminDbTest. */
 class ShopAdminControllerTest {
 
     private final ShopService shopService = mock(ShopService.class);
@@ -63,6 +72,79 @@ class ShopAdminControllerTest {
         mvc.perform(post("/api/admin/shops/3/resume"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.status").value("ACTIVE"));
+    }
+
+    @Test
+    @DisplayName("53 응답: data { shopId, name, phone, brn, shopAddress } — 상태·생성일 없음")
+    void infoShape() throws Exception {
+        when(shopService.findInfo(3)).thenReturn(new ShopInfoResponse(3, "새길카센터", "02-0000-0003", "1234567890", "서울시 새길구 새길로 1"));
+
+        mvc.perform(get("/api/admin/shops/3"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.shopId").value(3))
+            .andExpect(jsonPath("$.data.name").value("새길카센터"))
+            .andExpect(jsonPath("$.data.phone").value("02-0000-0003"))
+            .andExpect(jsonPath("$.data.brn").value("1234567890"))
+            .andExpect(jsonPath("$.data.shopAddress").value("서울시 새길구 새길로 1"))
+            .andExpect(jsonPath("$.data.status").doesNotExist())
+            .andExpect(jsonPath("$.data.createdAt").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("54: 네 칸을 공백 뺀 값으로 서비스에 넘기고, 네 칸 밖의 필드는 무시하며, 응답은 53과 같은 모양")
+    void updateInfoPassesOnlyFourFields() throws Exception {
+        ShopInfoUpdateRequest expected = new ShopInfoUpdateRequest("새길카센터", "02-0000-0033", "123-45-67890", "서울시 새길구 새길로 2");
+        when(shopService.updateInfo(3, expected))
+            .thenReturn(new ShopInfoResponse(3, "새길카센터", "02-0000-0033", "1234567890", "서울시 새길구 새길로 2"));
+
+        mvc.perform(patch("/api/admin/shops/3").contentType(MediaType.APPLICATION_JSON).content("""
+                { "name": " 새길카센터 ", "phone": "02-0000-0033", "brn": "123-45-67890", "shopAddress": "서울시 새길구 새길로 2",
+                  "shopId": 99, "status": "SUSPENDED", "createdAt": "2020-01-01T00:00:00", "owner": { "loginId": "x" } }
+                """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.shopId").value(3))
+            .andExpect(jsonPath("$.data.brn").value("1234567890"))
+            .andExpect(jsonPath("$.data.status").doesNotExist());
+        verify(shopService).updateInfo(3, expected);
+    }
+
+    @Test
+    @DisplayName("54: 형식 오류는 400 fieldErrors(문구 32와 같음)이고 서비스를 부르지 않는다 — 입력값은 응답에 싣지 않는다")
+    void updateInfoValidation() throws Exception {
+        mvc.perform(patch("/api/admin/shops/3").contentType(MediaType.APPLICATION_JSON)
+                .content("{ \"name\": \"\", \"phone\": \"02-0000-0033\", \"brn\": \"999-99-9999\", \"shopAddress\": \"주소\" }"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+            .andExpect(jsonPath("$.error.fieldErrors[?(@.field=='name')].reason").value("필수 입력입니다."))
+            .andExpect(jsonPath("$.error.fieldErrors[?(@.field=='brn')].reason").value("사업자등록번호는 숫자 10자리로 입력해 주세요."))
+            .andExpect(jsonPath("$.error.fieldErrors.length()").value(2))
+            .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("999-99-9999"))));
+        mvc.perform(patch("/api/admin/shops/3").contentType(MediaType.APPLICATION_JSON).content("not json"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
+        verify(shopService, never()).updateInfo(anyLong(), any());
+    }
+
+    @Test
+    @DisplayName("53·54: 없는 정비소 404, 경로 id가 숫자가 아니면 400")
+    void infoErrors() throws Exception {
+        when(shopService.findInfo(999)).thenThrow(new BusinessException(ErrorCode.NOT_FOUND));
+        when(shopService.updateInfo(anyLong(), any())).thenThrow(new BusinessException(ErrorCode.NOT_FOUND));
+        String valid = "{ \"name\": \"이름\", \"phone\": \"02-0000-0033\", \"brn\": \"1234567890\", \"shopAddress\": \"주소\" }";
+
+        mvc.perform(get("/api/admin/shops/999"))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+        mvc.perform(patch("/api/admin/shops/999").contentType(MediaType.APPLICATION_JSON).content(valid))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+        mvc.perform(get("/api/admin/shops/abc"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
+        mvc.perform(patch("/api/admin/shops/abc").contentType(MediaType.APPLICATION_JSON).content(valid))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
     @Test

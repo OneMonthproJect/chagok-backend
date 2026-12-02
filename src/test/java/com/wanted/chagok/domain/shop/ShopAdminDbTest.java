@@ -2,15 +2,19 @@ package com.wanted.chagok.domain.shop;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.wanted.chagok.domain.shop.api.ShopReader;
+import com.wanted.chagok.domain.shop.api.ShopRef;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -26,7 +30,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * API 31·33·34를 실제 보안 필터·MySQL로 이어서 본다 (08 8.1, F-ADM-01·02, X18, 04 L15). 서비스 관리자만 부를 수 있고(사장·정비사 403),
+ * API 31·33·34(08 8.1)·53·54(chagok-docs#301)를 실제 보안 필터·MySQL로 이어서 본다 (F-ADM-01·02, X18, 04 L15). 서비스 관리자만 부를 수 있고(사장·정비사 403),
  * 정지하면 새 로그인만 403 {@code SHOP_SUSPENDED}이며 이미 받은 토큰은 그대로 동작하고, 재개하면 다시 로그인된다. 앱 전체가 뜨므로 MySQL이
  * 필요하다({@code ./gradlew dbTest}). 정비소·계정은 이 테스트가 직접 넣고(시드 의존 없음) 트랜잭션이 롤백한다.
  */
@@ -46,6 +50,9 @@ class ShopAdminDbTest {
 
     @Autowired
     private PasswordEncoder encoder;
+
+    @Autowired
+    private ShopReader shopReader;
 
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager em;
@@ -179,7 +186,133 @@ class ShopAdminDbTest {
             .andExpect(jsonPath("$.error.code").value("AUTH_REQUIRED"));
     }
 
+    @Test
+    @DisplayName("53·54: V2 이전 정비소(빈 brn·주소)를 불러와 고치면 네 칸만 저장 — 정지 상태·생성일·개설 관리자·계정·고객·차량·다른 정비소는 그대로")
+    void legacySuspendedShopInfoUpdate() throws Exception {
+        String admin = adminToken();
+        long customer = insertCustomer(shopA);
+        long vehicle = insertVehicle(shopA, customer);
+        jdbc.update("UPDATE shop SET status = 'SUSPENDED' WHERE id = ?", shopA);
+        Map<String, Object> before = jdbc.queryForMap("SELECT status, created_at, created_by_admin_id FROM shop WHERE id = ?", shopA);
+
+        mvc.perform(get("/api/admin/shops/" + shopA).header("Authorization", admin))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.shopId").value(shopA))
+            .andExpect(jsonPath("$.data.name").value("A정비소" + suffix))
+            .andExpect(jsonPath("$.data.phone").value("02-000-0000"))
+            .andExpect(jsonPath("$.data.brn").value(""))
+            .andExpect(jsonPath("$.data.shopAddress").value(""))
+            .andExpect(jsonPath("$.data.status").doesNotExist());
+
+        // 네 칸 밖의 필드(id·상태·생성일·계정)는 보내도 무시한다
+        mvc.perform(patch("/api/admin/shops/" + shopA).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{ \"name\": \" 새이름" + suffix + " \", \"phone\": \"02-1234-5678\", \"brn\": \"123-45-67890\","
+                    + " \"shopAddress\": \"서울시 새길구 새길로 2\", \"shopId\": " + shopB + ", \"status\": \"ACTIVE\","
+                    + " \"createdAt\": \"2020-01-01T00:00:00\", \"createdByAdminId\": 1, \"owner\": { \"loginId\": \"hijack01\" } }"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.shopId").value(shopA))
+            .andExpect(jsonPath("$.data.name").value("새이름" + suffix))
+            .andExpect(jsonPath("$.data.brn").value("1234567890"))
+            .andExpect(jsonPath("$.data.shopAddress").value("서울시 새길구 새길로 2"));
+        em.flush();
+
+        Map<String, Object> after = jdbc.queryForMap(
+            "SELECT name, phone, brn, shop_address, status, created_at, created_by_admin_id FROM shop WHERE id = ?", shopA);
+        assertThat(after.get("name")).isEqualTo("새이름" + suffix);
+        assertThat(after.get("phone")).isEqualTo("02-1234-5678");
+        assertThat(after.get("brn")).isEqualTo("1234567890");
+        assertThat(after.get("shop_address")).isEqualTo("서울시 새길구 새길로 2");
+        assertThat(after.get("status")).isEqualTo(before.get("status")).isEqualTo("SUSPENDED");
+        assertThat(after.get("created_at")).isEqualTo(before.get("created_at"));
+        assertThat(after.get("created_by_admin_id")).isEqualTo(before.get("created_by_admin_id"));
+        // 다른 정비소·계정·고객·차량 관계는 그대로
+        assertThat(jdbc.queryForObject("SELECT name FROM shop WHERE id = ?", String.class, shopB)).isEqualTo("B정비소" + suffix);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM staff WHERE shop_id = ?", Long.class, shopA)).isEqualTo(2L);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM staff WHERE login_id = 'hijack01'", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT shop_id FROM customer WHERE id = ?", Long.class, customer)).isEqualTo(shopA);
+        assertThat(jdbc.queryForObject("SELECT customer_id FROM vehicle WHERE id = ? AND shop_id = ?", Long.class, vehicle, shopA)).isEqualTo(customer);
+        // 정지는 그대로라 새 로그인은 여전히 막힌다
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"loginId\":\"" + ownerALogin + "\",\"password\":\"" + TEMP + "\"}"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("SHOP_SUSPENDED"));
+
+        // 다시 불러와도 바뀐 값(새로 고침 뒤 유지), 문자 초안(28)이 읽는 shop.api도 바뀐 이름·연락처
+        em.clear();
+        mvc.perform(get("/api/admin/shops/" + shopA).header("Authorization", admin))
+            .andExpect(jsonPath("$.data.name").value("새이름" + suffix))
+            .andExpect(jsonPath("$.data.phone").value("02-1234-5678"));
+        ShopRef ref = shopReader.findById(shopA).orElseThrow();
+        assertThat(ref.name()).isEqualTo("새이름" + suffix);
+        assertThat(ref.phone()).isEqualTo("02-1234-5678");
+
+        // 31 목록에는 여전히 연락처·사업자등록번호·주소가 없다
+        String list = mvc.perform(get("/api/admin/shops").header("Authorization", admin))
+            .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(list).doesNotContain("brn").doesNotContain("shopAddress").doesNotContain("02-1234-5678");
+    }
+
+    @Test
+    @DisplayName("54: 같은 값이면 200·값 그대로, 형식 오류 400·없는 정비소 404·경로 형식 400이면 아무것도 바꾸지 않는다")
+    void sameValuesAndErrors() throws Exception {
+        String admin = adminToken();
+        String body = "{ \"name\": \"A정비소" + suffix + "\", \"phone\": \"02-000-0000\", \"brn\": \"1234567890\", \"shopAddress\": \"주소 1\" }";
+        mvc.perform(patch("/api/admin/shops/" + shopA).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isOk());
+        mvc.perform(patch("/api/admin/shops/" + shopA).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.name").value("A정비소" + suffix))
+            .andExpect(jsonPath("$.data.shopAddress").value("주소 1"));
+
+        mvc.perform(patch("/api/admin/shops/" + shopA).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{ \"name\": \"바뀌면안됨\", \"phone\": \"02-000-0000\", \"brn\": \"\", \"shopAddress\": \"주소 1\" }"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+            .andExpect(jsonPath("$.error.fieldErrors[0].field").value("brn"))
+            .andExpect(jsonPath("$.error.fieldErrors[0].reason").value("필수 입력입니다."));
+        mvc.perform(patch("/api/admin/shops/999999999").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+        mvc.perform(get("/api/admin/shops/999999999").header("Authorization", admin))
+            .andExpect(status().isNotFound());
+        mvc.perform(patch("/api/admin/shops/abc").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
+        em.flush();
+        assertThat(jdbc.queryForObject("SELECT name FROM shop WHERE id = ?", String.class, shopA)).isEqualTo("A정비소" + suffix);
+    }
+
+    @Test
+    @DisplayName("X18: 사장·정비사 토큰으로 53·54 → 403 FORBIDDEN이고 값은 그대로, 토큰 없음 401")
+    void infoForbiddenForShopAccounts() throws Exception {
+        String body = "{ \"name\": \"빼앗김\", \"phone\": \"02-000-0000\", \"brn\": \"1234567890\", \"shopAddress\": \"주소\" }";
+        for (String token : List.of(login(ownerALogin), login(mechanicALogin))) {
+            mvc.perform(get("/api/admin/shops/" + shopA).header("Authorization", token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+            mvc.perform(patch("/api/admin/shops/" + shopA).header("Authorization", token).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+        }
+        mvc.perform(patch("/api/admin/shops/" + shopA).contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.error.code").value("AUTH_REQUIRED"));
+        assertThat(jdbc.queryForObject("SELECT name FROM shop WHERE id = ?", String.class, shopA)).isEqualTo("A정비소" + suffix);
+    }
+
     // ---- helpers ----
+
+    private long insertCustomer(long shop) {
+        jdbc.update("INSERT INTO customer (shop_id, name, phone, consent, created_at, updated_at) VALUES (?, ?, ?, TRUE, NOW(), NOW())",
+            shop, "고객" + suffix, "010-0000-0000");
+        return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    }
+
+    private long insertVehicle(long shop, long customer) {
+        jdbc.update("INSERT INTO vehicle (shop_id, customer_id, plate_number, model, created_at, updated_at) VALUES (?, ?, ?, ?, NOW(), NOW())",
+            shop, customer, "99허" + suffix.substring(0, 4), "쏘나타");
+        return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    }
 
     private String login(String loginId) throws Exception {
         String body = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)

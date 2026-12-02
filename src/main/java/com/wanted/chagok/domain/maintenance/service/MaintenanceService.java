@@ -41,6 +41,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,6 +58,9 @@ public class MaintenanceService implements MaintenanceReader {
     private static final String REQUIRED = "필수 입력입니다.";
     private static final String EXTERNAL_ONLY = "외부 기록일 때만 입력할 수 있습니다.";
     private static final Set<String> INSPECT_RESULTS = Set.of("GOOD", "CAUTION");
+    /** 07 3.7 {@code visit_key CHAR(36)}: UUID 8-4-4-4-12 (API 55 경로 변수 형식 검사) */
+    private static final Pattern VISIT_KEY =
+        Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 
     private final MaintenanceRecordRepository records;
     private final MaintenanceRecordRevisionRepository revisions;
@@ -408,6 +412,23 @@ public class MaintenanceService implements MaintenanceReader {
 
         List<VisitRef> page = toRefs(shopId, matched.subList((int) from, (int) to));
         return new VisitListResponse(page, limit.page(), limit.size(), total, totalPages, visitCount, recordCount);
+    }
+
+    /**
+     * API 55 방문 한 건 (chagok-docs#317 03-3, S-11). 응답은 11 {@code items[]} 한 줄과 같은 모양·같은 규칙(같은 묶음 계산·toRefs).
+     * 확인 순서: {@code visitKey} 형식 400 → 차량 소유 404(X2) → 그 차량에 그 방문이 없으면 404(같은 정비소 다른 차량 방문 포함).
+     * 방문 식별자가 P2-B1에서 {@code visit} 테이블로 옮겨지면 이 메서드 한 곳에서 조회·변환을 바꾼다.
+     */
+    public VisitRef getVisit(long shopId, long vehicleId, String visitKey) {
+        if (visitKey == null || !VISIT_KEY.matcher(visitKey).matches()) {
+            throw BusinessException.invalidField("visitKey", "방문 식별자 형식이 올바르지 않습니다.");
+        }
+        customers.getOwnedVehicle(shopId, vehicleId);
+        List<MaintenanceRecord> rows = records.findByShopIdAndVehicleIdAndVisitKey(shopId, vehicleId, visitKey);
+        if (rows.isEmpty()) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        return toRefs(shopId, List.of(VisitGroup.of(rows))).get(0);
     }
 
     @Override

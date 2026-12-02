@@ -389,6 +389,55 @@ class MaintenanceServiceTest {
         verifyNoInteractions(repository);
     }
 
+    private static final String KEY = "5eed0000-0000-4000-8000-000000000015";
+
+    @Test
+    @DisplayName("API 55: 그 방문의 기록만 잠금 없는 조회로 읽어 11 items[] 한 줄과 같은 모양(방문일·주행거리·담당·기록)으로 돌려준다")
+    void getVisit_mapsLikeListRow() {
+        when(repository.findByShopIdAndVehicleIdAndVisitKey(SHOP, VEHICLE, KEY)).thenReturn(List.of(
+            record(2, KEY, 2, "2026-10-24", 52_000, RecordType.INSPECT, "2026-10-24T10:00:00"),
+            record(1, KEY, 1, "2026-10-24", null, RecordType.REPLACE, "2026-10-24T10:00:00")));
+        stubItems();
+        when(staff.findNames(SHOP, Set.of(11L))).thenReturn(Map.of(11L, "김정비"));
+
+        VisitRef visit = service().getVisit(SHOP, VEHICLE, KEY);
+
+        assertThat(visit.visitKey()).isEqualTo(KEY);
+        assertThat(visit.visitDate()).isEqualTo(LocalDate.parse("2026-10-24"));
+        assertThat(visit.mileage()).isEqualTo(52_000);
+        assertThat(visit.staffName()).isEqualTo("김정비");
+        assertThat(visit.records()).extracting(VisitRef.VisitRecord::recordId, VisitRef.VisitRecord::itemName)
+            .containsExactly(tuple(1L, "엔진오일"), tuple(2L, "에어클리너"));
+        verify(customers).getOwnedVehicle(SHOP, VEHICLE);
+    }
+
+    @Test
+    @DisplayName("API 55: visitKey 형식이 UUID 36자가 아니면 400(field visitKey) — 차량 확인·조회보다 먼저")
+    void getVisit_badKeyRejectedFirst() {
+        for (String bad : new String[] {"", "abc", KEY.toUpperCase().replace('-', ' '), KEY + "0", "g" + KEY.substring(1)}) {
+            assertThatThrownBy(() -> service().getVisit(SHOP, VEHICLE, bad))
+                .isInstanceOfSatisfying(BusinessException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT);
+                    assertThat(e.fieldErrors()).extracting(f -> f.field()).containsExactly("visitKey");
+                });
+        }
+        verifyNoInteractions(customers, repository);
+    }
+
+    @Test
+    @DisplayName("API 55: 차량이 남의 것이면 404이고 기록을 조회하지 않으며, 그 차량에 그 방문이 없으면 404")
+    void getVisit_notFound() {
+        when(customers.getOwnedVehicle(SHOP, 99L)).thenThrow(new BusinessException(ErrorCode.NOT_FOUND));
+        assertThatThrownBy(() -> service().getVisit(SHOP, 99L, KEY))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+        verifyNoInteractions(repository);
+
+        when(repository.findByShopIdAndVehicleIdAndVisitKey(SHOP, VEHICLE, KEY)).thenReturn(List.of());
+        assertThatThrownBy(() -> service().getVisit(SHOP, VEHICLE, KEY))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+        verifyNoInteractions(items);
+    }
+
     @Test
     @DisplayName("findRecordsByVehicle: 기록이 없는 차량도 키가 있고, 기록일·저장 시각·id 오름차순, resetsCycle은 RecordType 한 곳 값")
     void findRecordsByVehicle_keysSortAndResetsCycle() {

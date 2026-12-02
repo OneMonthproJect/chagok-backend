@@ -152,6 +152,38 @@ class MaintenanceServiceDbTest {
     }
 
     @Test
+    @DisplayName("API 55: 방문 한 건 = 11 items[]의 같은 방문과 같은 값(같은 묶음 계산), 외부만 있는 방문도 조회된다")
+    void getVisit_sameAsListRow() {
+        VisitListResponse list = service.listVisits(shopA, vehicleA, PageLimit.of(null, null));
+
+        assertThat(service.getVisit(shopA, vehicleA, KEY_NEW)).isEqualTo(list.items().get(0));
+        assertThat(service.getVisit(shopA, vehicleA, KEY_EXT)).isEqualTo(list.items().get(2));
+    }
+
+    @Test
+    @DisplayName("API 55 확인 순서: 형식 400(field visitKey, 남의 차량이어도 먼저) → 차량 404(X2) → 그 차량에 없는 방문 404(같은 정비소 다른 차량 방문·없는 키, X14 확장)")
+    void getVisit_validationOrderAndIsolation() {
+        for (String bad : new String[] {"abc", KEY_NEW + "0", KEY_NEW.replace('-', '_'), "zzzzzzzz-0000-4000-8000-000000000002"}) {
+            assertThatThrownBy(() -> service.getVisit(shopA, vehicleB, bad))
+                .isInstanceOfSatisfying(BusinessException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT);
+                    assertThat(e.fieldErrors()).extracting(f -> f.field()).containsExactly("visitKey");
+                });
+        }
+        // 남의 정비소 차량·없는 차량 (B 정비소 차량의 실제 방문 키여도 404)
+        for (long vehicle : new long[] {vehicleB, 999_999L}) {
+            assertThatThrownBy(() -> service.getVisit(shopA, vehicle, KEY_B))
+                .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+        }
+        // 같은 정비소의 다른 차량 방문은 그 차량 경로로 볼 수 없다
+        long otherVehicle = insertVehicle(shopA, insertCustomer(shopA, "이영희", "010-0000-0003"), "56다0003");
+        for (String key : new String[] {KEY_NEW, "00000000-0000-4000-8000-0000000000ff"}) {
+            assertThatThrownBy(() -> service.getVisit(shopA, otherVehicle, key))
+                .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+        }
+    }
+
+    @Test
     @DisplayName("MaintenanceReader: 정비소가 다르면 기록이 섞이지 않고, 기록 없는 차량도 키가 있다")
     void reader_isolatesShopAndKeepsEmptyKeys() {
         Map<Long, List<MaintenanceRecordRef>> result = reader.findRecordsByVehicle(shopA, List.of(vehicleA, vehicleB));

@@ -14,6 +14,12 @@ public interface MaintenanceRecordRepository extends JpaRepository<MaintenanceRe
     /** 한 차량의 기록 전부 (API 11 방문 묶음의 재료). */
     List<MaintenanceRecord> findByShopIdAndVehicleId(long shopId, long vehicleId);
 
+    /**
+     * API 55 방문 한 건의 기록 행 (chagok-docs#317 03-3). 같은 정비소의 다른 차량 방문이면 비어 있다(404, X14 확장).
+     * 읽기 전용이라 잠그지 않는다 — 37의 {@link #findByShopIdAndVisitKeyOrderByIdAsc}(FOR UPDATE)는 쓰지 않는다.
+     */
+    List<MaintenanceRecord> findByShopIdAndVehicleIdAndVisitKey(long shopId, long vehicleId, String visitKey);
+
     /** 차량 여러 대의 기록을 한 번에 (MaintenanceReader.findRecordsByVehicle, N+1 방지). */
     List<MaintenanceRecord> findByShopIdAndVehicleIdIn(long shopId, Collection<Long> vehicleIds);
 

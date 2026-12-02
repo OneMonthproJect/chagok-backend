@@ -161,11 +161,12 @@ public class CustomerService implements CustomerReader, CustomerWriter {
     /**
      * API 22. 보낸 필드만 바꾼다. 순서(08 22): 정비소 소유(404) → {@code version} 일치(409). 형식 검증(400)은 요청 DTO가 먼저 한다.
      * 값이 모두 같으면 저장해도 바뀐 게 없어 200 그대로 {@code version}도 오르지 않는다. 읽은 뒤 저장 사이의 충돌은
-     * {@code @Version}이 잡는다(flush 때 409). flush 뒤에야 {@code version}이 올라 있다.
+     * {@code @Version}이 잡는다(flush 때 409). flush 뒤에야 {@code version}이 올라 있다. 고객 행을 잠가 읽어서, 익명화(49)와 겹쳐도
+     * 판정과 저장 사이에 상태가 바뀌지 않는다(차량을 잠그지 않아 49의 차량 → 고객 잠금 순서와 서로 기다리지 않는다).
      */
     @Transactional
     public CustomerUpdateResponse updateCustomer(long shopId, long customerId, CustomerUpdateRequest request) {
-        Customer customer = getOwned(shopId, customerId);
+        Customer customer = lockOwnedCustomer(shopId, customerId);
         customer.requireEditable(); // 익명화된 고객은 고치지 못한다(지운 이름·연락처가 되살아나지 않게). version 비교보다 먼저
         customer.requireVersion(request.version());
         customer.update(request.name(), request.phone(), request.consent());
@@ -175,13 +176,14 @@ public class CustomerService implements CustomerReader, CustomerWriter {
 
     /**
      * API 23. 순서(08 23): 정비소 소유(404) → 연식 상한(400) → {@code version} 일치(409). 방문 기록(12)이 최근 주행거리를 바꾸면
-     * {@code vehicle.version}도 올라가므로, 수정 폼을 연 사이 방문 기록이 저장되면 여기서 409다(의도된 동작).
+     * {@code vehicle.version}도 올라가므로, 수정 폼을 연 사이 방문 기록이 저장되면 여기서 409다(의도된 동작). 차량 → 고객 순으로
+     * 행을 잠가 읽어(43~49와 같은 순서) 익명화(49)와 겹쳐도 판정과 저장 사이에 상태가 바뀌지 않는다.
      */
     @Transactional
     public VehicleUpdateResponse updateVehicle(long shopId, long vehicleId, VehicleUpdateRequest request) {
-        Vehicle vehicle = findOwnedVehicle(shopId, vehicleId, false);
+        Vehicle vehicle = findOwnedVehicle(shopId, vehicleId, true);
         // 익명화된 고객의 차량은 고치지 못한다(`익명-{id}` 번호가 실제 번호로 덮이지 않게). 소유 확인 다음, 연식·version 확인보다 먼저
-        getOwned(shopId, vehicle.getCustomerId()).requireEditable();
+        lockOwnedCustomer(shopId, vehicle.getCustomerId()).requireEditable();
         checkModelYearUpperBound(request.modelYear(), "modelYear");
         vehicle.requireVersion(request.version());
         vehicle.update(request.plateNumber(), request.model(), request.modelYear(), request.latestMileage());

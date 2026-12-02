@@ -553,6 +553,46 @@ class RetentionApiDbTest {
             .isEqualTo(200);
     }
 
+    @Test
+    @DisplayName("22·23은 다른 트랜잭션이 고객 행을 잡고 있으면 기다리고, 익명화가 커밋되면 409다 (차량 번호가 이미 `익명-{id}` 꼴이어도 되돌리지 못한다)")
+    void editWaitsForCustomerRowLock() throws Exception {
+        long customer = newCustomer(shopA, today.minusYears(7), "ACTIVE");
+        long vehicle = newVehicle(shopA, customer, "익명-" + suffix); // 49가 차량 행을 바꾸지 않는 드문 경우(번호가 이미 같은 꼴)를 흉내 낸다
+        int customerVersion = jdbc.queryForObject("SELECT version FROM customer WHERE id = ?", Integer.class, customer);
+        int vehicleVersion = jdbc.queryForObject("SELECT version FROM vehicle WHERE id = ?", Integer.class, vehicle);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        Future<Outcome> editCustomer;
+        Future<Outcome> editVehicle;
+        try (Connection holder = jdbc.getDataSource().getConnection()) {
+            holder.setAutoCommit(false);
+            try (Statement st = holder.createStatement()) {
+                st.executeQuery("SELECT id FROM customer WHERE id = " + customer + " FOR UPDATE").close();
+
+                editCustomer = pool.submit(() -> call(patch("/api/customers/" + customer), ownerToken(),
+                    "{\"version\":" + customerVersion + ",\"name\":\"" + SECRET_NAME + "\"}"));
+                editVehicle = pool.submit(() -> call(patch("/api/vehicles/" + vehicle), ownerToken(),
+                    "{\"version\":" + vehicleVersion + ",\"plateNumber\":\"REAL" + suffix + "\"}"));
+
+                // 고객 행이 잠겨 있는 동안 둘 다 끝나지 못한다(잠금 없이 읽었다면 곧바로 200으로 끝났을 것이다)
+                assertThatThrownBy(() -> editCustomer.get(1500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                assertThatThrownBy(() -> editVehicle.get(100, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+
+                st.executeUpdate("UPDATE customer SET name = '(삭제된 고객)', phone = '', consent = FALSE, status = 'ANONYMIZED', "
+                    + "anonymized_at = NOW() WHERE id = " + customer);
+                holder.commit();
+            }
+            holder.setAutoCommit(true);
+        }
+        try {
+            assertThat(editCustomer.get(30, TimeUnit.SECONDS)).isEqualTo(new Outcome(409, "INVALID_STATUS_TRANSITION"));
+            assertThat(editVehicle.get(30, TimeUnit.SECONDS)).isEqualTo(new Outcome(409, "INVALID_STATUS_TRANSITION"));
+            assertThat(plate(vehicle)).isEqualTo("익명-" + suffix);
+            assertThat(jdbc.queryForObject("SELECT name FROM customer WHERE id = ?", String.class, customer)).isEqualTo("(삭제된 고객)");
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private record Outcome(int status, String code) {

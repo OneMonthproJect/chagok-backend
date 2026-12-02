@@ -1,6 +1,7 @@
 package com.wanted.chagok.screen.lifecycle;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -9,6 +10,7 @@ import com.wanted.chagok.global.auth.TestJwts;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import com.wanted.chagok.global.config.ClockConfig;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.Instant;
@@ -23,6 +25,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -476,6 +479,37 @@ class RetentionApiDbTest {
                 .as("라운드 %d: 연락 기록 %s", round, contact).isTrue();
             assertThat(customerStatus(customer)).isEqualTo("ANONYMIZED");
             assertThat(memos).as("라운드 %d: 익명화된 고객의 메모", round).isZero();
+        }
+    }
+
+    @Test
+    @DisplayName("연락 결과 기록(29)은 다른 트랜잭션이 고객 행을 잡고 있으면 기다리고, 익명화가 커밋되면 409다")
+    void recordContactWaitsForCustomerRowLock() throws Exception {
+        long customer = newCustomer(shopA, today.minusYears(7), "ACTIVE");
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        Future<Outcome> contact;
+        try (Connection holder = jdbc.getDataSource().getConnection()) {
+            holder.setAutoCommit(false);
+            try (Statement st = holder.createStatement()) {
+                st.executeQuery("SELECT id FROM customer WHERE id = " + customer + " FOR UPDATE").close();
+
+                contact = pool.submit(() -> call(post("/api/contacts"), ownerToken(),
+                    "{\"customerId\":" + customer + ",\"result\":\"CONTACTED\",\"memo\":\"" + SECRET_NAME + "\"}"));
+
+                // 고객 행이 잠겨 있는 동안 29는 끝나지 못한다(잠금 없이 읽었다면 곧바로 200으로 끝났을 것이다)
+                assertThatThrownBy(() -> contact.get(1500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+
+                st.executeUpdate("UPDATE customer SET status = 'ANONYMIZED', anonymized_at = NOW() WHERE id = " + customer);
+                holder.commit();
+            }
+            holder.setAutoCommit(true);
+        }
+        try {
+            // 잠금이 풀린 뒤 29는 커밋된 익명화 상태를 보고 409다
+            assertThat(contact.get(30, TimeUnit.SECONDS)).isEqualTo(new Outcome(409, "INVALID_STATUS_TRANSITION"));
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM contact_log WHERE customer_id = ?", Integer.class, customer)).isZero();
+        } finally {
+            pool.shutdownNow();
         }
     }
 

@@ -69,7 +69,8 @@ class CustomerMetricsSeedHttpDbTest {
     void listMatchesDetailForEveryCustomer() throws Exception {
         String list = body(get("/api/customers").param("size", "50"));
         List<Map<String, Object>> items = JsonPath.read(list, "$.data.items");
-        assertThat(items).hasSize(10);
+        // A 정비소 고객 27명 중 익명화 2명·비활성 1명은 목록에 나오지 않는다 (05, F-CUS-10·11)
+        assertThat(items).hasSize(24);
 
         int upcoming = 0;
         for (Map<String, Object> item : items) {

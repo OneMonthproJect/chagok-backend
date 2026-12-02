@@ -99,10 +99,10 @@ class CustomerDetailSeedHttpDbTest {
     }
 
     @Test
-    @DisplayName("A 정비소 고객 10명·차량 11대 모두에서 07의 dueCount·soonCount가 API 10(주행거리 없이)의 DUE·SOON 수와 같다")
+    @DisplayName("A 정비소 고객 27명·차량 30대(익명화·비활성 포함) 모두에서 07의 dueCount·soonCount가 API 10(주행거리 없이)의 DUE·SOON 수와 같다")
     void countsMatchApi10ForEverySeedVehicle() throws Exception {
         List<Long> customers = jdbc.queryForList("SELECT id FROM customer WHERE shop_id = ? ORDER BY id", Long.class, shopA);
-        assertThat(customers).hasSize(10);
+        assertThat(customers).hasSize(27);
 
         int vehicles = 0;
         int withDueOrSoon = 0;
@@ -127,7 +127,7 @@ class CustomerDetailSeedHttpDbTest {
                 }
             }
         }
-        assertThat(vehicles).isEqualTo(11);
+        assertThat(vehicles).isEqualTo(30);
         // 시드가 모든 숫자가 0인 채로 우연히 일치하지 않도록: 도래·임박이 있는 차량이 실제로 있어야 한다
         assertThat(withDueOrSoon).isGreaterThan(0);
     }

@@ -155,10 +155,10 @@ class ItemStatusSeedHttpDbTest {
     }
 
     @Test
-    @DisplayName("A 정비소 차량 11대 전체에서 미확인·여유·임박·도래 네 상태가 모두 보이고, 항목은 6개씩 sortOrder 순이다")
+    @DisplayName("A 정비소 차량 30대 전체에서 미확인·여유·임박·도래 네 상태가 모두 보이고, 항목은 6개씩 sortOrder 순이다")
     void allFourStatesAppear() throws Exception {
         List<Long> vehicles = jdbc.queryForList("SELECT id FROM vehicle WHERE shop_id = ? ORDER BY id", Long.class, shopA);
-        assertThat(vehicles).hasSize(11);
+        assertThat(vehicles).hasSize(30);
 
         Set<String> seen = new HashSet<>();
         for (long vehicle : vehicles) {

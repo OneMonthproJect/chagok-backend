@@ -27,7 +27,10 @@ import org.springframework.transaction.annotation.Transactional;
  * 실제·개발·시연 DB에는 실행하지 않는다(시연 DB에는 {@code run-demo-seed.sh}로만 넣는다, README).
  *
  * <p>확인하는 것: 시드가 V1 제약(FK·CHECK·NOT NULL·UNIQUE)에 걸리지 않고 들어간다, 07 7.1~7.4의 건수·계정·담당·격리·상대 날짜,
- * 07 7.5 중 DB만으로 확인할 수 있는 값(오늘 예약 3건, A 고객 10명·차량 11대).
+ * 07 7.5 중 DB만으로 확인할 수 있는 값(오늘 예약 3건, A 고객 27명·차량 30대).
+ *
+ * <p>07 7.2~7.3 표의 행은 id 순서 앞부분(정비 기록 17행·예약 5건·연락 기록 4행)이고, 그 뒤는 #191 「서비스 사용 점검용 보강」 행이다.
+ * 보강 행의 모양은 {@link DemoSeedBoostTest}가 본다.
  *
  * <p>LIMIT: 07 7.5의 "오늘 연락할 고객 5명"·"재점검 대상 6대"와 차량별 기대 상태(도래·임박·여유·미확인)는 주기 계산(cycle)과
  * 대상 목록 API가 생긴 뒤 그 테스트에서 확인한다. 여기서는 그 상태를 만들 기록 날짜가 07대로 들어갔는지까지만 본다.
@@ -47,7 +50,7 @@ class DemoSeedTest {
     private DataSource dataSource;
 
     @Test
-    @DisplayName("V1-11 시연 시드를 V1·V2 위에 적용 → 성공, 07 7장 건수·계정·담당·격리·상대 날짜·V2 값, 7.5 오늘 예약 3건·A 고객 10·차량 11")
+    @DisplayName("V1-11 시연 시드를 V1~V4 위에 적용 → 성공, 07 7장 건수·계정·담당·격리·상대 날짜·V2 값, 7.5 오늘 예약 3건·A 고객 27·차량 30")
     void demoSeedAppliesOnV1AndMatchesSeedTable() {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         // run-demo-seed.sh와 같은 전제: shop이 비어 있는 DB
@@ -62,8 +65,8 @@ class DemoSeedTest {
 
         // 건수 (07 7.1~7.4)
         Map<String, Integer> expectedCounts = Map.of(
-            "platform_admin", 1, "shop", 2, "staff", 3, "service_item", 12, "customer", 11,
-            "vehicle", 12, "maintenance_record", 17, "reservation", 5, "reservation_item", 4);
+            "platform_admin", 1, "shop", 2, "staff", 6, "service_item", 12, "customer", 28,
+            "vehicle", 31, "maintenance_record", 117, "reservation", 36, "reservation_item", 36);
         expectedCounts.forEach((table, expected) ->
             assertThat(count(jdbc, "SELECT COUNT(*) FROM " + table)).as("rows of %s", table).isEqualTo(expected));
 
@@ -73,9 +76,9 @@ class DemoSeedTest {
                 "바른카센터|0000000002|서울특별시 시연구 바른로 2 (시연용)");
         assertThat(jdbc.queryForList("SELECT brn FROM shop", String.class)).allMatch(b -> b.matches("\\d{10}"));
 
-        // 7.5: A 정비소 고객 10명·차량 11대, B는 1·1
-        assertThat(count(jdbc, "SELECT COUNT(*) FROM customer WHERE shop_id = ?", shopA)).isEqualTo(10);
-        assertThat(count(jdbc, "SELECT COUNT(*) FROM vehicle WHERE shop_id = ?", shopA)).isEqualTo(11);
+        // 7.5: A 정비소 고객 27명·차량 30대(#191 보강 뒤), B는 1·1
+        assertThat(count(jdbc, "SELECT COUNT(*) FROM customer WHERE shop_id = ?", shopA)).isEqualTo(27);
+        assertThat(count(jdbc, "SELECT COUNT(*) FROM vehicle WHERE shop_id = ?", shopA)).isEqualTo(30);
         assertThat(count(jdbc, "SELECT COUNT(*) FROM customer WHERE shop_id = ?", shopB)).isEqualTo(1);
         assertThat(count(jdbc, "SELECT COUNT(*) FROM vehicle WHERE shop_id = ?", shopB)).isEqualTo(1);
 
@@ -85,7 +88,8 @@ class DemoSeedTest {
             "SELECT s.login_id, s.name, s.role, s.password_hash, s.password_change_required, sh.name AS shop"
                 + " FROM staff s JOIN shop sh ON sh.id = s.shop_id ORDER BY s.id");
         assertThat(accounts).extracting(a -> a.get("login_id") + "/" + a.get("name") + "/" + a.get("role") + "/" + a.get("shop"))
-            .containsExactly("owner_a/박사장/OWNER/차곡카센터", "mech_a/김정비/MECHANIC/차곡카센터", "owner_b/최사장/OWNER/바른카센터");
+            .containsExactly("owner_a/박사장/OWNER/차곡카센터", "mech_a/김정비/MECHANIC/차곡카센터", "owner_b/최사장/OWNER/바른카센터",
+                "mech_a2/이정비/MECHANIC/차곡카센터", "mech_a3/정정비/MECHANIC/차곡카센터", "mech_old/이퇴사/MECHANIC/차곡카센터");
         for (Map<String, Object> a : accounts) {
             assertThat(encoder.matches("1234", (String) a.get("password_hash"))).as("password of %s", a.get("login_id")).isTrue();
             assertThat(a.get("password_change_required")).as("change required of %s", a.get("login_id")).isIn(false, 0, (byte) 0);
@@ -105,8 +109,9 @@ class DemoSeedTest {
                     "BRAKE_PAD:12:20000", "TIRE:6:10000", "BATTERY:36:60000");
         }
 
-        // 7.2 동의: 장미래만 N
-        assertThat(jdbc.queryForList("SELECT name FROM customer WHERE NOT consent", String.class)).containsExactly("장미래");
+        // 7.2 동의: 07 표의 10명 중 장미래만 N (id 순서 앞 10명). 보강 고객의 동의는 DemoSeedBoostTest가 본다
+        assertThat(jdbc.queryForList("SELECT name FROM customer WHERE NOT consent AND id IN"
+            + " (SELECT id FROM (SELECT id FROM customer ORDER BY id LIMIT 10) first_ten)", String.class)).containsExactly("장미래");
 
         // 7.2 차량: 차종은 모두 값 있음(D-58), 연식·주행거리 비움 확인용 차량
         assertThat(count(jdbc, "SELECT COUNT(*) FROM vehicle WHERE model IS NULL")).isZero();
@@ -153,17 +158,19 @@ class DemoSeedTest {
         assertThat(jdbc.queryForList(
             "SELECT CONCAT_WS('|', sh.name, v.plate_number, si.code, r.record_type, r.source, r.record_date, COALESCE(r.mileage, '-'))"
                 + " FROM maintenance_record r JOIN shop sh ON sh.id = r.shop_id JOIN vehicle v ON v.id = r.vehicle_id"
-                + " JOIN service_item si ON si.id = r.service_item_id ORDER BY r.id", String.class))
+                + " JOIN service_item si ON si.id = r.service_item_id ORDER BY r.id LIMIT 17", String.class))
             .containsExactlyElementsOf(expectedRecords);
         // 7.2 (V2): 점검 결과 "주의"는 윤하늘 33아0008의 점검 기록 1건뿐이고 메모가 붙는다. 나머지 기록은 점검 결과·메모가 없다
         assertThat(jdbc.queryForList(
             "SELECT CONCAT_WS('|', v.plate_number, r.record_type, r.inspect_result, r.memo) FROM maintenance_record r"
-                + " JOIN vehicle v ON v.id = r.vehicle_id WHERE r.inspect_result IS NOT NULL OR r.memo IS NOT NULL", String.class))
+                + " JOIN vehicle v ON v.id = r.vehicle_id WHERE r.id IN (SELECT id FROM (SELECT id FROM maintenance_record ORDER BY id LIMIT 17) first_seventeen)"
+                + " AND (r.inspect_result IS NOT NULL OR r.memo IS NOT NULL)", String.class))
             .containsExactly("33아0008|INSPECT|CAUTION|타이어 트레드 마모 진행, 다음 방문 때 교체 권장");
         // 기록의 담당: A는 mech_a, B는 owner_b (시드 선택값). 이력 많은 차량 55차0010은 방문 3회
         assertThat(jdbc.queryForList(
             "SELECT DISTINCT CONCAT(sh.name, ':', s.login_id) FROM maintenance_record r JOIN shop sh ON sh.id = r.shop_id"
-                + " JOIN staff s ON s.id = r.staff_id ORDER BY 1", String.class))
+                + " JOIN staff s ON s.id = r.staff_id"
+                + " WHERE r.id IN (SELECT id FROM (SELECT id FROM maintenance_record ORDER BY id LIMIT 17) first_seventeen) ORDER BY 1", String.class))
             .containsExactly("바른카센터:owner_b", "차곡카센터:mech_a");
         assertThat(count(jdbc, "SELECT COUNT(DISTINCT r.visit_key) FROM maintenance_record r JOIN vehicle v ON v.id = r.vehicle_id"
             + " WHERE v.shop_id = ? AND v.plate_number = '55차0010'", shopA)).isEqualTo(3);
@@ -175,7 +182,7 @@ class DemoSeedTest {
                 + " WHERE ri.reservation_id = r.id), '-'), a.login_id, c.login_id)"
                 + " FROM reservation r JOIN vehicle v ON v.id = r.vehicle_id"
                 + " JOIN staff a ON a.id = r.assignee_staff_id JOIN staff c ON c.id = r.created_by_staff_id"
-                + " WHERE r.shop_id = ? ORDER BY r.id", String.class, shopA))
+                + " WHERE r.shop_id = ? ORDER BY r.id LIMIT 5", String.class, shopA))
             .containsExactly(
                 "78라0004|" + datetime(jdbc, "TIMESTAMP(" + TODAY + ", '10:00:00')") + "|RESERVED|0|-|ENGINE_OIL|mech_a|mech_a",
                 "22사0007|" + datetime(jdbc, "TIMESTAMP(" + TODAY + ", '14:30:00')") + "|RESERVED|1|에어컨 냄새|-|owner_a|owner_a",

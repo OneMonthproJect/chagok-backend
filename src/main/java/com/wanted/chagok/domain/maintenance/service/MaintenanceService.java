@@ -195,7 +195,7 @@ public class MaintenanceService implements MaintenanceReader {
     }
 
     /**
-     * API 37 정비 기록 수정 (04 F-MNT-04, D-55). 순서(08 37번): 형식(400) → 정비소 소유(404, X14) → {@code version}(409) →
+     * API 37 정비 기록 수정 (04 F-MNT-04, D-55). 순서(08 37번): 형식(400) → 정비소 소유(404, X14) → 익명화한 고객(409, K22) → {@code version}(409) →
      * 권한({@link MaintenanceEditRule}, 403) → 항목·담당(400, X11·X13) → 구분·점검 결과 짝(400) → 바뀐 필드가 있는지(400) →
      * 같은 방문 항목 중복(400) → 저장. 하나라도 어긋나면 기록·{@code version}·이력이 모두 그대로다.
      * 수정 전 값 전체를 이력 1행으로 같은 트랜잭션에 남기고, 바뀐 주행거리가 차량의 최근 주행거리보다 크면 차량을 갱신한다(POL-60).
@@ -208,6 +208,8 @@ public class MaintenanceService implements MaintenanceReader {
 
         MaintenanceRecord record = records.findByShopIdAndId(shopId, recordId)
             .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        // 익명화한 고객 차량의 기록은 고치지 않는다(409, K22, chagok-docs#305). version·권한보다 먼저(22·23 K21과 같은 순서)
+        vehicleWriter.lockVehicleForRecordEdit(shopId, record.getVehicleId());
         record.requireVersion(request.version());
         MaintenanceEditRule.requireAllowed(staff.isOwner(), staff.staffId() == record.getStaffId(), today,
             record.editPeriodBaseDate());

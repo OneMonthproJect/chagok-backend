@@ -195,6 +195,41 @@ class ReservationCorrectionDbTest {
     }
 
     @Test
+    @DisplayName("K22 익명화한 고객 차량의 예약 정정은 409 INVALID_STATUS_TRANSITION — 낡은 version이어도, 담당 정비사 메모여도 같고 예약·이력은 그대로 (chagok-docs#305)")
+    void anonymizedCustomerCannotBeCorrected() throws Exception {
+        long id = finished("12가0010", 1, "NO_SHOW", "기존 메모");
+        jdbc.update("UPDATE customer SET status = 'ANONYMIZED', anonymized_at = NOW(), name = '(삭제된 고객)', phone = '', consent = FALSE WHERE id = ?",
+            customerA);
+
+        correct(ownerToken(), id, "{\"version\":0,\"status\":\"CANCELED\"}")
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
+        correct(ownerToken(), id, "{\"version\":9,\"purposeMemo\":\"낡은 화면\"}")
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
+        correct(token(assigneeA, shopA, "MECHANIC"), id, "{\"version\":0,\"purposeMemo\":\"담당이 고침\"}")
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
+        em.clear();
+
+        assertThat(statusOf(id)).isEqualTo("NO_SHOW");
+        assertThat(jdbc.queryForObject("SELECT purpose_memo FROM reservation WHERE id = ?", String.class, id)).isEqualTo("기존 메모");
+        assertThat(jdbc.queryForObject("SELECT version FROM reservation WHERE id = ?", Integer.class, id)).isZero();
+        assertThat(revisionCount(id)).isZero();
+    }
+
+    @Test
+    @DisplayName("K22 비활성 고객 차량의 예약은 그대로 정정할 수 있다(익명화만 막는다)")
+    void inactiveCustomerCanStillBeCorrected() throws Exception {
+        long id = finished("12가0009", 5, "NO_SHOW", null);
+        jdbc.update("UPDATE customer SET status = 'INACTIVE' WHERE id = ?", customerA);
+
+        correct(ownerToken(), id, "{\"version\":0,\"status\":\"CANCELED\",\"reason\":\"비활성 고객 정정\"}")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value("CANCELED"));
+    }
+
+    @Test
     @DisplayName("R27·R29 정비사의 상태 정정은 403 FORBIDDEN(담당이어도), 담당이 아닌 정비사의 메모 정정도 403 — 역할은 토큰에서 온다")
     void roleFromTheToken() throws Exception {
         long id = finished("12가0004", 1, "NO_SHOW", "기존");

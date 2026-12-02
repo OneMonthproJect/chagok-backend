@@ -540,6 +540,33 @@ class RetentionApiDbTest {
     }
 
     @Test
+    @DisplayName("22·23 확인 순서: 익명화 409가 version·연식 검사보다 먼저이고, 다른 정비소의 익명화 고객은 404다")
+    void editOrderForAnonymizedCustomer() throws Exception {
+        long customer = newCustomer(shopA, today.minusYears(7), "ACTIVE");
+        long vehicle = newVehicle(shopA, customer, "OR" + suffix);
+        assertThat(call(post("/api/customers/" + customer + "/anonymize"), ownerToken()).status()).isEqualTo(200);
+        int customerVersion = jdbc.queryForObject("SELECT version FROM customer WHERE id = ?", Integer.class, customer);
+        int vehicleVersion = jdbc.queryForObject("SELECT version FROM vehicle WHERE id = ?", Integer.class, vehicle);
+
+        // version이 낡아도 409 CONCURRENT_MODIFICATION이 아니라 익명화 409다
+        assertThat(call(patch("/api/customers/" + customer), ownerToken(), "{\"version\":" + (customerVersion + 5) + ",\"name\":\"x\"}"))
+            .isEqualTo(new Outcome(409, "INVALID_STATUS_TRANSITION"));
+        // 연식이 상한을 넘고 version도 낡아도 400·409 CONCURRENT_MODIFICATION이 아니라 익명화 409다
+        assertThat(call(patch("/api/vehicles/" + vehicle), ownerToken(),
+            "{\"version\":" + (vehicleVersion + 5) + ",\"modelYear\":" + (today.getYear() + 5) + "}"))
+            .isEqualTo(new Outcome(409, "INVALID_STATUS_TRANSITION"));
+
+        // 다른 정비소의 익명화 고객은 404다 (소유 확인이 익명화 확인보다 먼저라 남의 상태가 드러나지 않는다)
+        long customerB = newCustomer(shopB, today.minusYears(7), "ACTIVE");
+        long vehicleB = newVehicle(shopB, customerB, "OB" + suffix);
+        jdbc.update("UPDATE customer SET status = 'ANONYMIZED', anonymized_at = NOW() WHERE id = ?", customerB);
+        assertThat(call(patch("/api/customers/" + customerB), ownerToken(), "{\"version\":0,\"name\":\"x\"}"))
+            .isEqualTo(new Outcome(404, "NOT_FOUND"));
+        assertThat(call(patch("/api/vehicles/" + vehicleB), ownerToken(), "{\"version\":0,\"plateNumber\":\"ZZ" + suffix + "\"}"))
+            .isEqualTo(new Outcome(404, "NOT_FOUND"));
+    }
+
+    @Test
     @DisplayName("비활성 고객·차량은 22·23으로 계속 수정할 수 있다 (막는 것은 익명화뿐)")
     void inactiveCustomerCanStillBeEdited() throws Exception {
         long customer = newCustomer(shopA, today.minusYears(1), "INACTIVE");

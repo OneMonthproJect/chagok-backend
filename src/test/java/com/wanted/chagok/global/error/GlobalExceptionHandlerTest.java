@@ -127,6 +127,10 @@ class GlobalExceptionHandlerTest {
             .andExpect(jsonPath("$.error.fieldErrors").isEmpty())
             .andReturn().getResponse().getContentAsString();
         assertThat(body).doesNotContain("Character decoding failed").doesNotContain("MalformedInput");
+        // 파라미터 수 초과(Tomcat errorCode 413)도 08 0.3대로 400 INVALID_INPUT
+        mvc.perform(get("/probe/too-many-params"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 
     @Test
@@ -235,6 +239,11 @@ class GlobalExceptionHandlerTest {
             // Tomcat이 쿼리 문자열을 디코딩하지 못할 때 getParameter에서 던지는 예외와 같은 모양
             throw new org.apache.tomcat.util.http.InvalidParameterException("Character decoding failed",
                 new java.nio.charset.MalformedInputException(1));
+        }
+
+        @GetMapping("/probe/too-many-params")
+        ApiResponse<Void> tooManyParams() {
+            throw new org.apache.tomcat.util.http.InvalidParameterException("too many", 413);
         }
 
         @GetMapping("/probe/business")

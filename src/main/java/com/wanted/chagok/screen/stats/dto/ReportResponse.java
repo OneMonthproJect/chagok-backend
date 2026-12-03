@@ -15,8 +15,10 @@ public record ReportResponse(
     Period previousPeriod,
     boolean sampleSufficient,
     Reservations reservations,
+    List<DayCount> byDay,
     List<WeekdayCount> byWeekday,
     List<HourCount> byHour,
+    List<WeekdayHourCount> byWeekdayHour,
     Visits visits,
     Contacts contacts,
     CanceledNotRebooked canceledNotRebooked,
@@ -37,6 +39,14 @@ public record ReportResponse(
      */
     public record Reservations(long total, Map<String, Long> byStatus, Double cancelRate, Double noShowRate, long previousTotal,
                                long previousCanceled) {
+    }
+
+    /** 날짜별 추이(기간의 모든 날짜, 0 포함). @param reservations 취소 제외 예약, @param canceled 취소 예약 */
+    public record DayCount(LocalDate date, long reservations, long canceled) {
+    }
+
+    /** 요일×시(時) 예약 수(취소 제외, 0인 칸은 싣지 않음) — 히트맵 재료 */
+    public record WeekdayHourCount(String weekday, int hour, long count) {
     }
 
     /** @param days 기간 안 그 요일 날짜 수(영업일 데이터 없음 — 휴무일 포함), @param average count / days, days 0이면 null */

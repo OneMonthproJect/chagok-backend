@@ -106,6 +106,13 @@ public class ReportService {
 
         ReportResponse.Reservations reservationStats = reservationStats(reservations, previous, now);
         List<ReportResponse.WeekdayCount> byWeekday = byWeekday(live, start, end);
+        List<ReportResponse.DayCount> byDay = byDay(reservations, start, end);
+        List<ReportResponse.WeekdayHourCount> byWeekdayHour = live.stream()
+            .collect(Collectors.groupingBy(r -> r.reservedAt().getDayOfWeek().getValue() * 100 + r.reservedAt().getHour(), TreeMap::new,
+                Collectors.counting()))
+            .entrySet().stream()
+            .map(e -> new ReportResponse.WeekdayHourCount(DayOfWeek.of(e.getKey() / 100).name(), e.getKey() % 100, e.getValue()))
+            .toList();
         List<ReportResponse.HourCount> byHour = live.stream()
             .collect(Collectors.groupingBy(r -> r.reservedAt().getHour(), TreeMap::new, Collectors.counting()))
             .entrySet().stream().map(e -> new ReportResponse.HourCount(e.getKey(), e.getValue())).toList();
@@ -119,7 +126,7 @@ public class ReportService {
 
         List<Suggestion> suggestions = suggestions(shopId, sample, canceled, contacts, byWeekday, byAssignee, live.size());
         return new ReportResponse(new ReportResponse.Period(start, end, days), new ReportResponse.Period(prevStart, prevEnd, days),
-            sample, reservationStats, byWeekday, byHour, visits, contacts, canceled, byAssignee, byItem, suggestions);
+            sample, reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts, canceled, byAssignee, byItem, suggestions);
     }
 
     private static ReportResponse.Reservations reservationStats(List<ReservationStat> reservations, List<ReservationStat> previous,
@@ -134,6 +141,21 @@ public class ReportService {
         long previousCanceled = previous.stream().filter(ReservationStat::canceled).count();
         return new ReportResponse.Reservations(total, byStatus, rate(canceled, total), rate(byStatus.get("NO_SHOW"), past),
             previous.size(), previousCanceled);
+    }
+
+    /** 날짜별 예약(취소 제외)·취소 수 — 기간의 모든 날짜를 0으로 채워 선 그래프가 끊기지 않게 한다 */
+    private static List<ReportResponse.DayCount> byDay(List<ReservationStat> reservations, LocalDate start, LocalDate end) {
+        Map<LocalDate, long[]> counts = new TreeMap<>();
+        for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {
+            counts.put(d, new long[2]);
+        }
+        reservations.forEach(r -> {
+            long[] c = counts.get(r.reservedAt().toLocalDate());
+            if (c != null) {
+                c[r.canceled() ? 1 : 0]++;
+            }
+        });
+        return counts.entrySet().stream().map(e -> new ReportResponse.DayCount(e.getKey(), e.getValue()[0], e.getValue()[1])).toList();
     }
 
     /** 요일별 평균 = 그 요일 예약(취소 제외) / 기간 안 그 요일 날짜 수. 영업일 데이터가 없어 휴무일도 분모에 든다 */

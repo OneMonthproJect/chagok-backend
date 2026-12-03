@@ -141,6 +141,12 @@ class ReportServiceTest {
         assertThat(tuesday.days()).isEqualTo(2);
         assertThat(tuesday.average()).isEqualTo(1.5);
         assertThat(report.byHour()).containsExactly(new ReportResponse.HourCount(10, 2), new ReportResponse.HourCount(14, 1));
+        // 요일×시 히트맵(취소 제외, 0 칸 없음), 날짜별 추이(14일 전부, 취소 따로)
+        assertThat(report.byWeekdayHour()).containsExactly(new ReportResponse.WeekdayHourCount("TUESDAY", 10, 2),
+            new ReportResponse.WeekdayHourCount("TUESDAY", 14, 1));
+        assertThat(report.byDay()).hasSize(14);
+        assertThat(report.byDay().get(7)).isEqualTo(new ReportResponse.DayCount(LocalDate.of(2026, 11, 24), 2, 1));
+        assertThat(report.byDay().get(1)).isEqualTo(new ReportResponse.DayCount(LocalDate.of(2026, 11, 18), 0, 0));
     }
 
     @Test

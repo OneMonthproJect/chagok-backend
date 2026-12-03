@@ -31,4 +31,12 @@ public interface ContactReader {
      * 메모는 싣지 않는다. 기간 상한은 호출하는 쪽이 정한다.
      */
     List<ContactRef> findContactsInPeriod(long shopId, LocalDateTime from, LocalDateTime toExclusive);
+
+    /**
+     * 「연락 후 미예약」의 연락 쪽 후보 한 곳 (P1-보완 04 — 57 {@code CONTACTED_NO_RESERVATION}과 58 제안 R3가 같은 판정을 쓴다,
+     * chagok-docs#315 issuecomment-7368697732 ③). 오늘 포함 최근 30일(연락함 꼬리표 D-59와 같은 길이) 안 고객별 <b>가장 최근</b> 연락 기록 중
+     * 결과가 부재({@code ABSENT})·연락함({@code CONTACTED})인 것만, 연락 시각이 늦은 순. 가장 최근 결과가 예약함·이미 정비함·번호 오류·연락 거부면
+     * 다시 권할 대상이 아니라 빠진다. 「그 뒤 예약이 생겼는지」는 reservation({@code findKeysBookedSince})이 본다.
+     */
+    List<ContactRef> findRecentNoReservationCandidates(long shopId);
 }

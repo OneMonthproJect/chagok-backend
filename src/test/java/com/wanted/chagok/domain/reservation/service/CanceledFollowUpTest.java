@@ -10,7 +10,7 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 「취소 후 미재예약」 판정 (P1-보완 04, 57·58 공통, 계약 chagok-docs#317). 취소 처리 시각 없이 취소된 예약의 예약 시각 기준. */
+/** 「취소 후 미재예약」 판정 (P1-보완 04, 57·58 공통). 기준: 가장 나중에 등록한 취소 예약의 등록 시각 이후 등록된 취소·노쇼 아닌 예약(PM #315 ②). */
 class CanceledFollowUpTest {
 
     private static ReservationStat r(long id, long vehicle, String at, String status) {
@@ -35,6 +35,60 @@ class CanceledFollowUpTest {
 
         assertThat(result.keySet()).containsExactly(40L, 30L); // 기준 시각이 늦은 순
         assertThat(result.get(40L).reservationId()).isEqualTo(7);
+    }
+
+    private static ReservationStat r(long id, long vehicle, String at, String status, String createdAt) {
+        return new ReservationStat(id, vehicle, LocalDateTime.parse(at), status, 1, LocalDateTime.parse(createdAt));
+    }
+
+    @Test
+    @DisplayName("D2 재현(PM #315 ②): 23:00 예약을 취소하고 그 뒤 22:00(더 이른 시각)으로 다시 잡으면 재예약 — 등록 시각 기준")
+    void rebookedAtEarlierTimeIsRebooked() {
+        ReservationStat canceledA = r(1, 10, "2026-12-03T23:00", "CANCELED", "2026-12-03T09:00");
+        ReservationStat rebookedB = r(2, 10, "2026-12-03T22:00", "RESERVED", "2026-12-03T09:30");
+
+        assertThat(CanceledFollowUp.notRebooked(List.of(canceledA), List.of(canceledA, rebookedB), Map.of())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("등록 시각이 취소 예약과 같은 예약도 재예약(「이후」는 같은 시각 포함), 1분 앞서 등록된 것은 아님")
+    void sameRegisteredTimeIsRebooked() {
+        ReservationStat canceled = r(1, 10, "2026-12-03T23:00", "CANCELED", "2026-12-03T09:00");
+        ReservationStat same = r(2, 10, "2026-12-04T10:00", "RESERVED", "2026-12-03T09:00");
+        ReservationStat canceled2 = r(3, 20, "2026-12-03T23:00", "CANCELED", "2026-12-03T09:00");
+        ReservationStat oneMinuteBefore = r(4, 20, "2026-12-04T10:00", "RESERVED", "2026-12-03T08:59");
+
+        Map<Long, ReservationStat> result = CanceledFollowUp.notRebooked(List.of(canceled, canceled2),
+            List.of(canceled, same, canceled2, oneMinuteBefore), Map.of());
+
+        assertThat(result.keySet()).containsExactly(20L);
+    }
+
+    @Test
+    @DisplayName("노쇼 예약은 재예약으로 치지 않고, 취소 예약보다 먼저 등록된 예약도 재예약이 아니다")
+    void noShowAndEarlierRegisteredAreNotRebooked() {
+        ReservationStat canceled1 = r(1, 10, "2026-11-20T10:00", "CANCELED", "2026-11-15T09:00");
+        ReservationStat noShow = r(2, 10, "2026-11-22T10:00", "NO_SHOW", "2026-11-16T09:00");      // 취소 뒤 등록했지만 노쇼
+        ReservationStat canceled2 = r(3, 20, "2026-11-18T10:00", "CANCELED", "2026-11-12T09:00");
+        ReservationStat earlier = r(4, 20, "2026-11-25T10:00", "COMPLETED", "2026-11-10T09:00");   // 예약 시각은 뒤지만 취소 예약보다 먼저 등록
+
+        Map<Long, ReservationStat> result = CanceledFollowUp.notRebooked(List.of(canceled1, canceled2),
+            List.of(canceled1, noShow, canceled2, earlier), Map.of());
+
+        assertThat(result.keySet()).containsExactly(10L, 20L);
+    }
+
+    @Test
+    @DisplayName("한 차량에 취소가 여럿이면 가장 나중에 등록한 취소가 기준 — 그보다 먼저 등록된 다른 예약은 재예약이 아니다")
+    void latestRegisteredCancelIsBase() {
+        ReservationStat firstCancel = r(1, 10, "2026-11-25T10:00", "CANCELED", "2026-11-10T09:00");
+        ReservationStat completed = r(2, 10, "2026-11-12T10:00", "COMPLETED", "2026-11-11T09:00");
+        ReservationStat lastCancel = r(3, 10, "2026-11-20T10:00", "CANCELED", "2026-11-13T09:00");
+
+        Map<Long, ReservationStat> result = CanceledFollowUp.notRebooked(List.of(firstCancel, lastCancel),
+            List.of(firstCancel, completed, lastCancel), Map.of());
+
+        assertThat(result.get(10L).reservationId()).isEqualTo(3);
     }
 
     @Test

@@ -169,8 +169,15 @@ class ReportServiceTest {
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.fieldErrors()).extracting(f -> f.field()).containsExactly("from"));
         assertThatThrownBy(() -> service.report(SHOP, TO, LocalDate.of(10000, 1, 1)))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.fieldErrors()).extracting(f -> f.field()).containsExactly("to"));
-        assertThatThrownBy(() -> service.report(SHOP, LocalDate.of(1000, 1, 1), LocalDate.of(9999, 12, 31)))
-            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT));
+        // 범위 안(1000-01-01 ~ 9999-12-30)의 가장 긴 기간은 범위 검사를 지나 92일 검사(from)로 400 — 9999-12-31은 범위 검사(to)가 먼저 막는다
+        assertThatThrownBy(() -> service.report(SHOP, LocalDate.of(1000, 1, 1), LocalDate.of(9999, 12, 30)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> {
+                assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT);
+                assertThat(e.fieldErrors()).extracting(f -> f.field()).containsExactly("from");
+                assertThat(e.fieldErrors().get(0).reason()).contains("92");
+            });
+        assertThatThrownBy(() -> service.report(SHOP, LocalDate.of(9999, 12, 1), LocalDate.of(9999, 12, 31)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.fieldErrors()).extracting(f -> f.field()).containsExactly("to"));
     }
 
     @Test

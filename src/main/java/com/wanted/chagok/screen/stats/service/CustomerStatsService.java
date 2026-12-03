@@ -3,6 +3,7 @@ package com.wanted.chagok.screen.stats.service;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
 import com.wanted.chagok.global.error.BusinessException;
+import com.wanted.chagok.global.validation.QueryDateRange;
 import com.wanted.chagok.screen.stats.dto.CustomerStatsResponse;
 import java.time.LocalDate;
 import java.util.HashSet;
@@ -33,6 +34,9 @@ public class CustomerStatsService {
     }
 
     public CustomerStatsResponse stats(long shopId, LocalDate from, LocalDate to) {
+        // 신규 고객 수는 [from 00:00, to + 1일 00:00)로 쿼리한다 — DB로 바꿀 수 없는 날짜면 쿼리 전에 400(500 방지)
+        QueryDateRange.require("from", from);
+        QueryDateRange.require("to", to);
         if (from.isAfter(to)) {
             throw BusinessException.invalidField("from", "시작일은 종료일보다 늦을 수 없습니다.");
         }

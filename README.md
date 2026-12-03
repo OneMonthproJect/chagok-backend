@@ -137,6 +137,15 @@ pr-check는 여기에 더해 **비밀값**(`.github/scripts/secret-scan.sh`)과 
 
 공개 레포이므로 실제 값은 어디에도 커밋하지 않습니다. `dbTest`도 앱을 띄우므로 `JWT_SECRET`이 필요합니다.
 
+**선택 — 외부 공공데이터 키** (API 59 주소 검색·60 사업자 상태조회, chagok-docs#317 02-2). 없어도 서버는 뜨고, 두 API는 `status: "UNAVAILABLE"`을 돌려줍니다(화면은 직접 입력). 키는 담당자가 신청해 각 실행 환경에만 넣고, 이슈·PR·로그·채팅에 쓰지 않습니다. 테스트·CI는 키 없이 로컬 가짜 서버로 돕니다.
+
+| 이름 | 설명 |
+|---|---|
+| `CHAGOK_JUSO_API_KEY` | 행정안전부 도로명주소 검색 API 승인키 |
+| `CHAGOK_NTS_SERVICE_KEY` | 공공데이터포털 「국세청 사업자등록정보 진위확인 및 상태조회」 일반 인증키 중 **Decoding** 값(서버가 인코딩해 보냄) |
+
+**시연 프로필** `demo`: 시연용 시드를 넣은 시연 전용 DB에서만 `SPRING_PROFILES_ACTIVE=demo`로 띄웁니다. 시드 정비소의 가짜 사업자등록번호(`0000000001`·`0000000002`)는 외부를 부르지 않고 「시연용 예외」(`DEMO_EXCEPTION`)로 답합니다(`application-demo.yaml`). 기본·`prod` 프로필에서는 동작하지 않습니다(`DemoWhitelistProfileTest`). `prod`와 함께 켜지 않습니다(`prod,demo`로 켜면 시연용 예외가 살아남).
+
 ## 공통 기반 사용법 (global)
 
 | 필요한 것 | 쓰는 법 |

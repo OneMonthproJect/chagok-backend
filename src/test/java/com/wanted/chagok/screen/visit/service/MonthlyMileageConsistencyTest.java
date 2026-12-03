@@ -79,6 +79,8 @@ class MonthlyMileageConsistencyTest {
             .thenReturn(List.of(new VehicleSummary(VEHICLE, "55차0010", CUSTOMER, "오세훈", "010-0000-0010", true)));
         when(customerReader.findVehicleSummaries(SHOP, List.of(VEHICLE)))
             .thenReturn(Map.of(VEHICLE, new VehicleSummary(VEHICLE, "55차0010", CUSTOMER, "오세훈", "010-0000-0010", true)));
+        when(customerReader.getOwnedCustomer(SHOP, CUSTOMER)).thenReturn(new com.wanted.chagok.domain.customer.api.CustomerRef(
+            CUSTOMER, "오세훈", "010-0000-0010", true, List.of(new VehicleRef(VEHICLE, CUSTOMER, "55차0010", "쏘나타", 2018, 97000)), 0));
         when(customerReader.maskPhone("010-0000-0010")).thenReturn("010-****-0010");
         when(reservationReader.getOwnedDetail(SHOP, RESERVATION)).thenReturn(new ReservationDetail(RESERVATION, VEHICLE,
             LocalDateTime.of(2026, 11, 25, 15, 0), "RESERVED", false, 0, List.of(), false, null, new ReservationAssignee(1L, "박사장", 0)));

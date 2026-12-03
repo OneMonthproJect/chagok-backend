@@ -133,6 +133,23 @@ class EndpointGuardTest {
         expectError(mvc.perform(get("/api/admin/shops/1").header("Authorization", ownerToken())), 403, "FORBIDDEN");
         expectError(mvc.perform(patch("/api/admin/shops/1").header("Authorization", mechanicToken())
             .contentType(MediaType.APPLICATION_JSON).content("{}")), 403, "FORBIDDEN");
+        // 59 주소 검색·60 사업자 상태조회(chagok-docs#317 02-2): 외부 호출 전에 같은 /api/admin/** 규칙으로 막는다
+        expectError(mvc.perform(get("/api/admin/address-search").param("keyword", "세종대로")
+            .header("Authorization", ownerToken())), 403, "FORBIDDEN");
+        expectError(postJson("/api/admin/business-status", "{\"brn\":\"1234567890\"}", mechanicToken()), 403, "FORBIDDEN");
+        expectError(mvc.perform(get("/api/admin/address-search").param("keyword", "세종대로")), 401, "AUTH_REQUIRED");
+        expectError(postJson("/api/admin/business-status", "{\"brn\":\"1234567890\"}", null), 401, "AUTH_REQUIRED");
+    }
+
+    @Test
+    @DisplayName("57·58 운영 지원은 사장만: 정비사·서비스 관리자 403, 토큰 없음 401, 사장은 200 (P1-보완 04, chagok-docs#315 ⑯)")
+    void insights_ownerOnly() throws Exception {
+        for (String path : new String[] {"/api/insights/briefing", "/api/insights/report"}) {
+            expectError(mvc.perform(get(path)), 401, "AUTH_REQUIRED");
+            expectError(mvc.perform(get(path).header("Authorization", mechanicToken())), 403, "FORBIDDEN");
+            expectError(mvc.perform(get(path).header("Authorization", adminToken())), 403, "FORBIDDEN");
+            mvc.perform(get(path).header("Authorization", ownerToken())).andExpect(status().isOk());
+        }
     }
 
     @Test
@@ -208,7 +225,7 @@ class EndpointGuardTest {
     }
 
     @Test
-    @DisplayName("27 PATCH /api/items/{id}는 사장만: 정비사·서비스 관리자 403, 토큰 없음 401, 사장은 보안을 통과(없는 id라 404)")
+    @DisplayName("27 PATCH /api/items/{id}·56 POST /api/items는 사장만: 정비사·서비스 관리자 403, 토큰 없음 401, 사장은 보안을 통과(없는 id 404·빈 본문 400)")
     void item27_ownerOnly() throws Exception {
         String body = "{\"active\":false}";
         expectError(mvc.perform(patch("/api/items/999999").contentType(MediaType.APPLICATION_JSON).content(body)),
@@ -219,7 +236,25 @@ class EndpointGuardTest {
             .contentType(MediaType.APPLICATION_JSON).content(body)), 403, "FORBIDDEN");
         expectError(mvc.perform(patch("/api/items/999999").header("Authorization", ownerToken())
             .contentType(MediaType.APPLICATION_JSON).content(body)), 404, "NOT_FOUND");
+        // 56 POST /api/items 새 항목 추가도 사장만(P1-보완 03-4, chagok-docs#316 ①). 사장은 보안을 통과해 빈 본문 400
+        expectError(postJson("/api/items", "{}", null), 401, "AUTH_REQUIRED");
+        expectError(postJson("/api/items", "{}", mechanicToken()), 403, "FORBIDDEN");
+        expectError(postJson("/api/items", "{}", adminToken()), 403, "FORBIDDEN");
+        expectValidationError(postJson("/api/items", "{}", ownerToken()));
         // 13(GET)은 정비사도 그대로 쓴다
         mvc.perform(get("/api/items").header("Authorization", mechanicToken())).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("61 GET /api/vehicle-models는 사장·정비사 200(차량 없는 정비소는 빈 목록·0), 서비스 관리자 403, 토큰 없음 401 (chagok-docs#317)")
+    void vehicleModels61_roles() throws Exception {
+        for (String token : new String[] {ownerToken(), mechanicToken()}) {
+            mvc.perform(get("/api/vehicle-models").header("Authorization", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isEmpty())
+                .andExpect(jsonPath("$.data.totalModels").value(0));
+        }
+        expectError(mvc.perform(get("/api/vehicle-models").header("Authorization", adminToken())), 403, "FORBIDDEN");
+        expectError(mvc.perform(get("/api/vehicle-models")), 401, "AUTH_REQUIRED");
     }
 }

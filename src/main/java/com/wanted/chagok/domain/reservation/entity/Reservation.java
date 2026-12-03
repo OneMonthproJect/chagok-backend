@@ -291,6 +291,11 @@ public class Reservation {
         return assigneeStaffId;
     }
 
+    /** 등록 시각 (운영 집계 04의 「연락 뒤 예약」 판정 재료) */
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
+
     public Long getCreatedByStaffId() {
         return createdByStaffId;
     }

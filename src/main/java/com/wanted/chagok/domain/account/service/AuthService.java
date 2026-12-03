@@ -76,7 +76,7 @@ public class AuthService {
             throw new BusinessException(ErrorCode.LOGIN_FAILED);
         }
         ShopRef shop = shopOf(staff);
-        // 정지된 정비소의 새 로그인은 막는다(비밀번호가 맞은 뒤에만 알려 준다 — 계정 존재 여부를 응답으로 구분하지 못하게). 이미 받은 토큰은 P2 (08 0.6, POL-15)
+        // 정지된 정비소의 새 로그인은 막는다(비밀번호가 맞은 뒤에만 알려 준다 — 계정 존재 여부를 응답으로 구분하지 못하게). 이미 받은 토큰은 요청마다 {@link AccountStatusService}가 막는다 (08 0.6, POL-15)
         if (shop.suspended()) {
             throw new BusinessException(ErrorCode.SHOP_SUSPENDED);
         }

@@ -76,6 +76,18 @@ class AccountStatusFilterTest {
     }
 
     @Test
+    void 정비소_정지는_열어_둔_API_없이_403_SHOP_SUSPENDED() throws Exception {
+        status(AccountStatus.SHOP_SUSPENDED);
+        for (String[] call : new String[][] {
+            {"GET", "/api/me"}, {"POST", "/api/me/password"}, {"POST", "/api/me/terms-agreement"}, {"GET", "/api/customers"}}) {
+            Result r = run(call[0], call[1]);
+            assertThat(r.passed()).as(call[0] + " " + call[1]).isFalse();
+            assertThat(r.response().getStatus()).isEqualTo(403);
+            assertThat(r.body()).contains("SHOP_SUSPENDED");
+        }
+    }
+
+    @Test
     void 임시_비밀번호_상태는_me와_비밀번호_변경만_연다() throws Exception {
         status(AccountStatus.PASSWORD_CHANGE_REQUIRED);
         assertThat(run("GET", "/api/me").passed()).isTrue();

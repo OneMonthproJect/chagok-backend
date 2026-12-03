@@ -3,6 +3,8 @@ package com.wanted.chagok.domain.account.service;
 import com.wanted.chagok.domain.account.entity.Staff;
 import com.wanted.chagok.domain.account.repository.StaffRepository;
 import com.wanted.chagok.domain.account.repository.TermsAgreementRepository;
+import com.wanted.chagok.domain.shop.api.ShopReader;
+import com.wanted.chagok.domain.shop.api.ShopRef;
 import com.wanted.chagok.global.auth.AccountStatus;
 import com.wanted.chagok.global.auth.AccountStatusReader;
 import com.wanted.chagok.global.auth.StaffRole;
@@ -14,7 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 현재 약관 버전 동의, 사장만 약관 D-61)과 08 0.6 표의 순서는 여기가 하고, 결과를 응답 코드로 바꾸는 일과 상태별 허용 API 표는
  * {@code global/auth}가 한다. 요청마다 불리므로 읽기 전용 트랜잭션이고 캐시는 없다(1~5인 정비소 규모, 느려지면 11 5장).
  *
- * <p>순서(앞이 먼저): 1 행 없음 → 2 비활성(F-STF-01) → 3 임시 비밀번호 → 4 약관 동의 전 사장.
+ * <p>순서(앞이 먼저): 1 행 없음 → 1b 정비소 정지 → 2 비활성(F-STF-01) → 3 임시 비밀번호 → 4 약관 동의 전 사장.
+ * 정비소는 토큰의 {@code shopId}가 아니라 {@code staff} 행의 {@code shop_id}로 읽는다(격리, chagok-docs#323 ⓕ).
  */
 @Service
 @Transactional(readOnly = true)
@@ -23,12 +26,14 @@ public class AccountStatusService implements AccountStatusReader {
     private final StaffRepository staffRepository;
     private final TermsAgreementRepository termsAgreementRepository;
     private final TermsPolicy termsPolicy;
+    private final ShopReader shopReader;
 
     public AccountStatusService(StaffRepository staffRepository, TermsAgreementRepository termsAgreementRepository,
-                                TermsPolicy termsPolicy) {
+                                TermsPolicy termsPolicy, ShopReader shopReader) {
         this.staffRepository = staffRepository;
         this.termsAgreementRepository = termsAgreementRepository;
         this.termsPolicy = termsPolicy;
+        this.shopReader = shopReader;
     }
 
     @Override
@@ -36,6 +41,13 @@ public class AccountStatusService implements AccountStatusReader {
         Staff staff = staffRepository.findById(staffId).orElse(null);
         if (staff == null) {
             return AccountStatus.NOT_FOUND;
+        }
+        ShopRef shop = shopReader.findById(staff.getShopId()).orElse(null);
+        if (shop == null) {
+            return AccountStatus.NOT_FOUND; // FK상 없을 수 없지만 없으면 인증 실패로 본다(401)
+        }
+        if (shop.suspended()) {
+            return AccountStatus.SHOP_SUSPENDED; // 08 0.6 1b: 비활성보다 먼저(01 로그인과 같은 순서), 허용 API 없음
         }
         if (!staff.isActive()) {
             return AccountStatus.INACTIVE; // 08 0.6 2번: 허용 API 없음(03 포함), 임시 비밀번호·약관 확인보다 먼저

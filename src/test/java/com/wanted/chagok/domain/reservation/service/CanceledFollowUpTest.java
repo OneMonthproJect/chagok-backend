@@ -1,0 +1,46 @@
+package com.wanted.chagok.domain.reservation.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.wanted.chagok.domain.reservation.api.ReservationStat;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/** 「취소 후 미재예약」 판정 (P1-보완 04, 57·58 공통, 계약 chagok-docs#317). 취소 처리 시각 없이 취소된 예약의 예약 시각 기준. */
+class CanceledFollowUpTest {
+
+    private static ReservationStat r(long id, long vehicle, String at, String status) {
+        return new ReservationStat(id, vehicle, LocalDateTime.parse(at), status, 1, LocalDateTime.parse(at).minusDays(3));
+    }
+
+    @Test
+    @DisplayName("취소 뒤 같은 차량에 취소 아닌 예약도 방문도 없으면 미재예약, 있으면 아님(예약 시각 같아도 재예약으로 본다)")
+    void rebookedOrVisitedIsExcluded() {
+        ReservationStat c1 = r(1, 10, "2026-11-10T10:00", "CANCELED");
+        ReservationStat c2 = r(2, 20, "2026-11-12T10:00", "CANCELED");
+        ReservationStat c3 = r(3, 30, "2026-11-14T10:00", "CANCELED");
+        ReservationStat c4 = r(4, 40, "2026-11-15T10:00", "CANCELED");
+        List<ReservationStat> all = List.of(c1, c2, c3, c4,
+            r(5, 20, "2026-11-12T10:00", "RESERVED"),   // 같은 시각 다시 예약 → 재예약
+            r(6, 30, "2026-11-01T10:00", "COMPLETED"),  // 취소 전 예약은 재예약이 아니다
+            r(7, 40, "2026-11-20T10:00", "CANCELED"));  // 그 뒤 예약도 취소 → 재예약 아님(가장 늦은 취소가 기준)
+        Map<Long, List<LocalDate>> visits = Map.of(30L, List.of(LocalDate.parse("2026-11-13")),  // 취소 전날 방문 → 재방문 아님
+            10L, List.of(LocalDate.parse("2026-11-10")));                                           // 취소 예약 날 방문 → 확인됨
+
+        Map<Long, ReservationStat> result = CanceledFollowUp.notRebooked(List.of(c1, c2, c3, c4, all.get(6)), all, visits);
+
+        assertThat(result.keySet()).containsExactly(40L, 30L); // 기준 시각이 늦은 순
+        assertThat(result.get(40L).reservationId()).isEqualTo(7);
+    }
+
+    @Test
+    @DisplayName("취소가 아닌 예약을 넘겨도 무시하고, 취소가 없으면 빈 결과")
+    void ignoresNonCanceled() {
+        ReservationStat live = r(1, 10, "2026-11-10T10:00", "RESERVED");
+        assertThat(CanceledFollowUp.notRebooked(List.of(live), List.of(live), Map.of())).isEmpty();
+    }
+}

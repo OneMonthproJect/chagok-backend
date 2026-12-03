@@ -19,6 +19,10 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     /** 차량들의 예약이 상태와 무관하게 하나라도 있는지 (ReservationReader.existsAnyReservation). */
     boolean existsByShopIdAndVehicleIdIn(Long shopId, Collection<Long> vehicleIds);
 
+    /** 차량들의 {@code status} 예약 중 예약 일시가 {@code from} 이상인 수 (노쇼 횟수, 정비소 조건 필수). */
+    long countByShopIdAndVehicleIdInAndStatusAndReservedAtGreaterThanEqual(
+        Long shopId, Collection<Long> vehicleIds, ReservationStatus status, LocalDateTime from);
+
 
     /**
      * 차량들의 유효 예약 후보: 상태가 {@code status}이고 예약 일시가 {@code from} 이후. 이른 순서로 돌려준다.
@@ -74,6 +78,23 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     List<Reservation> findInPeriod(@Param("shopId") Long shopId,
                                    @Param("from") LocalDateTime from,
                                    @Param("toExclusive") LocalDateTime toExclusive);
+
+    /** 운영 집계(04): 그 차량들의 예약 전부(상태·날짜 무관). */
+    @Query("""
+        select r from Reservation r
+        where r.shopId = :shopId and r.vehicleId in :vehicleIds
+        """)
+    List<Reservation> findAllByVehicles(@Param("shopId") Long shopId, @Param("vehicleIds") Collection<Long> vehicleIds);
+
+    /** 운영 브리핑(57): {@code RESERVED}이고 예약 일시가 {@code now} 이전(「처리 필요」, D-23). 이른 순. */
+    @Query("""
+        select r from Reservation r
+        where r.shopId = :shopId
+          and r.status = com.wanted.chagok.domain.reservation.entity.ReservationStatus.RESERVED
+          and r.reservedAt < :now
+        order by r.reservedAt asc, r.id asc
+        """)
+    List<Reservation> findNeedsAction(@Param("shopId") Long shopId, @Param("now") LocalDateTime now);
 
     /**
      * 기간 조회(API 15)의 "내 담당만" 보기: {@link #findInPeriod}와 같고 담당 정비사가 {@code assigneeId}인 예약만.

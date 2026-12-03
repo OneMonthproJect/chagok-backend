@@ -1,0 +1,8 @@
+# 시연 프로필 (spring.profiles.active=demo). 시연용 시드(db/seed/demo_seed.sql)를 넣은 시연 전용 DB에서만 켠다.
+# 지금은 API 60 사업자 상태조회의 시연용 예외만 둔다 (chagok-docs#317 02-2, #277 안전장치 8).
+chagok:
+  public-data:
+    nts:
+      # 시드 정비소의 가짜 사업자등록번호(07 7.1). 이 번호는 외부를 부르지 않고 status DEMO_EXCEPTION으로 답한다.
+      # 운영 코드·마이그레이션·시드에는 넣지 않는다. 기본·prod 프로필에서 비어 있음은 DemoWhitelistProfileTest가 확인한다
+      demo-whitelist: "0000000001,0000000002"

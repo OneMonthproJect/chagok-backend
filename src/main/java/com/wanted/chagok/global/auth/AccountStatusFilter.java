@@ -24,7 +24,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * (08 0.6, X18 — 계정 상태와 관계없이 역할 규칙이 403 {@code FORBIDDEN}), 인증이 없는 요청(로그인), 서비스 관리자 토큰(정비소 API는 역할 규칙이
  * 403으로 막는다).
  *
- * <p>정비소 정지({@code SHOP_SUSPENDED})는 여기서 보지 않는다. 로그인만 막고 이미 발급된 토큰의 즉시 차단은 P2다(05 POL-15).
+ * <p>정비소 정지({@code SHOP_SUSPENDED})도 여기서 막는다. 정지 전에 받은 토큰도 요청마다 정비소 상태를 읽어 403으로 거부하고, 재개하면 같은
+ * 토큰이 다시 통한다(05 POL-15, chagok-docs#323). 판정은 {@code account}가 하고 이 필터는 응답 코드만 정한다.
  */
 public class AccountStatusFilter extends OncePerRequestFilter {
 
@@ -78,6 +79,7 @@ public class AccountStatusFilter extends OncePerRequestFilter {
         return switch (status) {
             case OK -> null;
             case NOT_FOUND -> ErrorCode.AUTH_REQUIRED;
+            case SHOP_SUSPENDED -> ErrorCode.SHOP_SUSPENDED;
             case INACTIVE -> ErrorCode.ACCOUNT_INACTIVE;
             case PASSWORD_CHANGE_REQUIRED ->
                 ALLOWED_WHILE_PASSWORD_CHANGE_REQUIRED.contains(methodAndPath) ? null : ErrorCode.PASSWORD_CHANGE_REQUIRED;

@@ -1,6 +1,7 @@
 package com.wanted.chagok.domain.contact.service;
 
 import com.wanted.chagok.domain.contact.api.ContactReader;
+import com.wanted.chagok.domain.contact.api.ContactRef;
 import com.wanted.chagok.domain.contact.api.ContactWriter;
 import com.wanted.chagok.domain.contact.dto.ContactCreateRequest;
 import com.wanted.chagok.domain.contact.dto.ContactCreateResponse;
@@ -16,6 +17,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -85,5 +87,13 @@ public class ContactService implements ContactReader, ContactWriter {
             latest.put(row.getCustomerId(), row.getContactedAt().toLocalDate());
         }
         return latest;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ContactRef> findContactsInPeriod(long shopId, LocalDateTime from, LocalDateTime toExclusive) {
+        return contactLogRepository.findInPeriod(shopId, from, toExclusive).stream()
+            .map(c -> new ContactRef(c.getCustomerId(), c.getResult().name(), c.getContactedAt()))
+            .toList();
     }
 }

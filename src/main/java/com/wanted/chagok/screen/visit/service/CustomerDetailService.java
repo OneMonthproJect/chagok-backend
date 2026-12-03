@@ -4,6 +4,7 @@ import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.customer.api.CustomerRef;
 import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
+import com.wanted.chagok.domain.reservation.api.ReservationReader;
 import com.wanted.chagok.screen.visit.dto.CustomerDetailResponse;
 import com.wanted.chagok.screen.visit.service.ItemStatusService.StatusCount;
 import java.time.LocalDate;
@@ -23,12 +24,14 @@ public class CustomerDetailService {
     private final CustomerReader customerReader;
     private final MaintenanceReader maintenanceReader;
     private final ItemStatusService itemStatusService;
+    private final ReservationReader reservationReader;
 
     public CustomerDetailService(CustomerReader customerReader, MaintenanceReader maintenanceReader,
-                                 ItemStatusService itemStatusService) {
+                                 ItemStatusService itemStatusService, ReservationReader reservationReader) {
         this.customerReader = customerReader;
         this.maintenanceReader = maintenanceReader;
         this.itemStatusService = itemStatusService;
+        this.reservationReader = reservationReader;
     }
 
     /** 없거나 다른 정비소 고객이면 404 (X1). 차량이 없으면 상태 조회 없이 {@code vehicles: []}. */
@@ -50,6 +53,7 @@ public class CustomerDetailService {
             })
             .toList();
         return new CustomerDetailResponse(customer.customerId(), customer.name(), customer.phone(), customer.consent(),
-            customer.version(), metrics.lastVisitDate(), metrics.visitCount(), metrics.hasUpcomingCheck(), customer.status(), vehicles);
+            customer.version(), metrics.lastVisitDate(), metrics.visitCount(), metrics.hasUpcomingCheck(),
+            reservationReader.countRecentNoShows(shopId, vehicleIds), customer.status(), vehicles);
     }
 }

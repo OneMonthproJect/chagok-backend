@@ -119,6 +119,17 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    @DisplayName("파라미터를 해석하지 못함(UTF-8이 아닌 쿼리 바이트 등, Tomcat InvalidParameterException) → 500이 아니라 400 INVALID_INPUT, fieldErrors 빈 배열, 메시지 없음 (D10)")
+    void undecodableParameterIs400() throws Exception {
+        String body = mvc.perform(get("/probe/undecodable"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+            .andExpect(jsonPath("$.error.fieldErrors").isEmpty())
+            .andReturn().getResponse().getContentAsString();
+        assertThat(body).doesNotContain("Character decoding failed").doesNotContain("MalformedInput");
+    }
+
+    @Test
     @DisplayName("예상 못 한 예외·DB 제약 위반 → 500 INTERNAL_ERROR, 응답에 예외 메시지·SQL 없음 (08 0.3 M1 결정 A)")
     void unexpectedErrorsHideInternals() throws Exception {
         String body = mvc.perform(get("/probe/boom"))
@@ -218,6 +229,13 @@ class GlobalExceptionHandlerTest {
 
     @RestController
     static class ProbeController {
+
+        @GetMapping("/probe/undecodable")
+        ApiResponse<Void> undecodable() {
+            // Tomcat이 쿼리 문자열을 디코딩하지 못할 때 getParameter에서 던지는 예외와 같은 모양
+            throw new org.apache.tomcat.util.http.InvalidParameterException("Character decoding failed",
+                new java.nio.charset.MalformedInputException(1));
+        }
 
         @GetMapping("/probe/business")
         ApiResponse<Void> business() {

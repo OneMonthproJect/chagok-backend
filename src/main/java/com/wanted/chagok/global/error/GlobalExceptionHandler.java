@@ -15,6 +15,7 @@ import org.springframework.validation.BindException;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -109,6 +110,17 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleBadRequest(Exception e) {
         log.debug("bad request: {}", e.getClass().getSimpleName());
         return respond(ErrorCode.INVALID_INPUT, List.of(), null);
+    }
+
+    /**
+     * 쿼리·폼 파라미터를 서버(Tomcat)가 해석하지 못함 — UTF-8이 아닌 바이트(예: CP949로 보낸 한글), 파라미터 수 초과 등.
+     * 예전에는 예상 못 한 예외로 500이 났다(2차 통합 안정화 D10). 08 0.3대로 요청 문제이므로 {@link #forHttpStatus} 규칙(4xx → 400
+     * {@code INVALID_INPUT})을 따르고, 어느 파라미터인지 특정할 수 없어 fieldErrors는 비운다. 예외 메시지는 응답에 넣지 않는다.
+     */
+    @ExceptionHandler(InvalidParameterException.class)
+    public ResponseEntity<ApiResponse<Void>> handleInvalidParameter(InvalidParameterException e) {
+        log.debug("invalid request parameter: status {}", e.getErrorCode());
+        return respond(forHttpStatus(e.getErrorCode()), List.of(), null);
     }
 
     @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})

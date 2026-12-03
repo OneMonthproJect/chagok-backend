@@ -131,7 +131,7 @@ public class ReportService {
         List<ReportResponse.ItemCount> byItem = byItem(shopId, start, end);
 
         List<Suggestion> suggestions = suggestions(shopId, canceled);
-        List<ReportResponse.Comparison> comparison = comparison(shopId, reservationStats, previous, visits, contacts, prevStart, prevEnd);
+        List<ReportResponse.Comparison> comparison = comparison(shopId, reservationStats, previous, visits, contacts, prevStart, prevEnd, now);
         ReportResponse base = new ReportResponse(new ReportResponse.Period(start, end, days), new ReportResponse.Period(prevStart, prevEnd, days),
             reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts, canceled, cancellations, byAssignee, byItem, suggestions,
             end.equals(today), comparison, List.of());
@@ -141,20 +141,21 @@ public class ReportService {
 
     /**
      * 직전 같은 길이 기간과의 비교 (P2-E2 1단계). 비율의 분모는 이번 응답과 같은 정의(취소율 = 전체, 노쇼율 = 지난 예약 중 취소 아닌 것,
-     * 재방문 비율 = 방문 고객, 「예약함」 비율 = 연락 기록 — 전환율 아님). 직전 기간은 모두 지난 날짜라 노쇼율 분모 = 취소 아닌 예약.
+     * 재방문 비율 = 방문 고객, 「예약함」 비율 = 연락 기록 — 전환율 아님). 노쇼율 분모는 두 기간 모두 지금 기준 시각이 지난 취소 아닌 예약
+     * (미래 기간을 고르면 직전 기간에도 아직 오지 않은 예약이 섞일 수 있어서 — 계약 점검 ❓, chagok-docs#335).
      */
-    private List<ReportResponse.Comparison> comparison(long shopId, ReportResponse.Reservations now, List<ReservationStat> previous,
+    private List<ReportResponse.Comparison> comparison(long shopId, ReportResponse.Reservations cur, List<ReservationStat> previous,
                                                       ReportResponse.Visits visits, ReportResponse.Contacts contacts,
-                                                      LocalDate prevStart, LocalDate prevEnd) {
-        long prevPast = previous.stream().filter(r -> !r.canceled()).count();
+                                                      LocalDate prevStart, LocalDate prevEnd, LocalDateTime now) {
+        long prevPast = previous.stream().filter(r -> !r.canceled() && r.reservedAt().isBefore(now)).count();
         long prevNoShow = previous.stream().filter(r -> "NO_SHOW".equals(r.status())).count();
         VisitStats prevVisits = customerStatsService.visitStats(shopId, prevStart, prevEnd);
         ReportResponse.Contacts prevContacts = contacts(shopId, prevStart, prevEnd);
         long prevReserved = prevContacts.byResult().getOrDefault("RESERVED", 0L);
         return List.of(
-            ReportNarrator.compareCount("RESERVATIONS", now.total(), now.previousTotal()),
-            ReportNarrator.compareRate("CANCEL_RATE", now.cancelRate(), now.total(), rate(now.previousCanceled(), now.previousTotal()), now.previousTotal()),
-            ReportNarrator.compareRate("NO_SHOW_RATE", now.noShowRate(), now.pastReservations(), rate(prevNoShow, prevPast), prevPast),
+            ReportNarrator.compareCount("RESERVATIONS", cur.total(), cur.previousTotal()),
+            ReportNarrator.compareRate("CANCEL_RATE", cur.cancelRate(), cur.total(), rate(cur.previousCanceled(), cur.previousTotal()), cur.previousTotal()),
+            ReportNarrator.compareRate("NO_SHOW_RATE", cur.noShowRate(), cur.pastReservations(), rate(prevNoShow, prevPast), prevPast),
             ReportNarrator.compareCount("VISITS", visits.visits(), prevVisits.visits()),
             ReportNarrator.compareRate("RETURNING_RATE", visits.returningRate(), visits.visitedCustomers(),
                 rate(prevVisits.returningCustomers(), prevVisits.visitedCustomers()), prevVisits.visitedCustomers()),

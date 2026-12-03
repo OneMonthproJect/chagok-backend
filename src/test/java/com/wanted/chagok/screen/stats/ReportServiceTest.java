@@ -360,4 +360,19 @@ class ReportServiceTest {
         when(reservations.findStatsInPeriod(anyLong(), any(), any())).thenReturn(List.of());
         assertThat(service.report(SHOP, FROM.minusDays(7), TO.minusDays(7)).includesToday()).isFalse();
     }
+
+    @Test
+    @DisplayName("P2-E2 비교: 직전 기간 노쇼율 분모도 지금 기준 지난 예약만 — 미래 기간을 고르면 직전 기간의 아직 오지 않은 예약은 빼고 센다")
+    void previousNoShowBaseOnlyPast() {
+        // 오늘 11-30 15:00. 고른 기간 12-08~12-14 → 직전 기간 12-01~12-07(모두 미래)
+        LocalDate from = LocalDate.of(2026, 12, 8);
+        LocalDate to = LocalDate.of(2026, 12, 14);
+        when(reservations.findStatsInPeriod(SHOP, LocalDate.of(2026, 12, 1).atStartOfDay(), from.atStartOfDay()))
+            .thenReturn(List.of(r(1, 1, "2026-12-02T10:00", "RESERVED", 7), r(2, 2, "2026-12-03T10:00", "RESERVED", 7)));
+
+        ReportResponse.Comparison noShow = service.report(SHOP, from, to).comparison().stream()
+            .filter(x -> x.key().equals("NO_SHOW_RATE")).findFirst().orElseThrow();
+        assertThat(noShow.previousBase()).isZero();
+        assertThat(noShow.previous()).isNull();
+    }
 }

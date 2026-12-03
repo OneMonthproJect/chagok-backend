@@ -52,6 +52,8 @@ public class ReportService {
     static final int DEFAULT_DAYS = 30;
     static final int MAX_DAYS = 366;
     static final int LIST_LIMIT = 20;
+    /** 「12개월 전부터 상한 없음」 조회의 끝(DB DATETIME 범위 안) */
+    private static final LocalDateTime FAR_FUTURE = LocalDate.of(9999, 12, 31).atStartOfDay();
     private static final List<String> STATUSES = List.of("RESERVED", "IN_PROGRESS", "COMPLETED", "CANCELED", "NO_SHOW");
     private static final List<String> RESULTS = List.of("RESERVED", "ABSENT", "ALREADY_DONE", "CONTACTED", "WRONG_NUMBER", "REFUSED");
     private static final List<String> RECORD_TYPES = List.of("REPLACE", "INSPECT", "EXTERNAL", "DECLINE");
@@ -129,14 +131,79 @@ public class ReportService {
         ReportResponse.Cancellations cancellations = cancellations(shopId, reservations);
         List<ReportResponse.AssigneeCount> byAssignee = byAssignee(shopId, live);
         List<ReportResponse.ItemCount> byItem = byItem(shopId, start, end);
-
-        List<Suggestion> suggestions = suggestions(shopId, canceled);
         List<ReportResponse.Comparison> comparison = comparison(shopId, reservationStats, previous, visits, contacts, prevStart, prevEnd, now);
+
+        // ---- P2-E2 2단계: 취소·노쇼·회복 (계약 chagok-docs#335 issuecomment-7373056467) ----
+        LocalDate yearAgo = today.minusMonths(ReportOutcomes.REPEAT_MONTHS);
+        List<ReservationStat> lastYear = reservationReader.findStatsInPeriod(shopId, yearAgo.atStartOfDay(), FAR_FUTURE);
+        List<ReservationStat> upcoming = reservationReader.findStatsInPeriod(shopId, now,
+            today.plusDays(ReportOutcomes.UPCOMING_DAYS + 1L).atStartOfDay());
+        List<ReservationStat> noShowList = reservations.stream().filter(ReservationStat::noShow).toList();
+        List<ReservationStat> canceledWithTime = reservations.stream().filter(r -> r.canceled() && r.canceledAt() != null).toList();
+        Set<Long> vehicles = new java.util.HashSet<>();
+        noShowList.forEach(r -> vehicles.add(r.vehicleId()));
+        canceledWithTime.forEach(r -> vehicles.add(r.vehicleId()));
+        Map<Long, List<ReservationStat>> byVehicle = reservationReader.findStatsByVehicleIds(shopId, vehicles).stream()
+            .collect(Collectors.groupingBy(ReservationStat::vehicleId));
+        Map<Long, List<LocalDate>> visitDates = vehicles.isEmpty() ? Map.of() : maintenanceReader.findVisitDates(shopId, vehicles);
+        Map<Long, Long> vehicleCustomer = customerReader.findVehicleCustomerIds(shopId);
+        LocalDate contactFrom = start.isBefore(yearAgo) ? start : yearAgo;
+        List<ContactRef> contactLog = contactReader.findContactsInPeriod(shopId, contactFrom.atStartOfDay(), today.plusDays(1).atStartOfDay());
+        Map<Long, List<ContactRef>> contactsByCustomer = contactLog.stream().collect(Collectors.groupingBy(ContactRef::customerId));
+        List<ContactRef> contactsInPeriod = contactLog.stream()
+            .filter(c -> !c.contactedAt().toLocalDate().isBefore(start) && !c.contactedAt().toLocalDate().isAfter(end)).toList();
+
+        contacts = new ReportResponse.Contacts(contacts.total(), contacts.byResult(), contacts.byResultRate(), contacts.contactedCustomers(),
+            ReportOutcomes.absentFollowUp(contactsInPeriod, contactLog, today));
+        cancellations = new ReportResponse.Cancellations(cancellations.withTime(), cancellations.withoutTime(), cancellations.rebookedWithin14Days(),
+            cancellations.rebookedWithin14DaysRate(), cancellations.leadTime(),
+            ReportOutcomes.recovery(canceledWithTime, r -> r.canceledAt().toLocalDate(), ReportOutcomes.VISIT_DAYS, today,
+                r -> ReportOutcomes.visitedWithin(r.canceledAt().toLocalDate(), visitDates.getOrDefault(r.vehicleId(), List.of()),
+                    ReportOutcomes.VISIT_DAYS)),
+            ReportOutcomes.repeatVehicles(lastYear, ReservationStat::canceled).size());
+        Set<Long> repeatNoShow = ReportOutcomes.repeatVehicles(lastYear, ReservationStat::noShow);
+        List<ReservationStat> notRecovered = ReportOutcomes.notRecovered(noShowList, byVehicle, visitDates, vehicleCustomer, contactsByCustomer,
+            ReportOutcomes.notContactable(contactLog.stream().filter(c -> !c.contactedAt().toLocalDate().isBefore(yearAgo)).toList()), today);
+        Map<Long, VehicleSummary> workable = customerReader.findWorkableVehicleSummaries(shopId,
+            notRecovered.stream().map(ReservationStat::vehicleId).collect(Collectors.toSet()));
+        List<ReportResponse.NoShowItem> notRecoveredItems = notRecovered.stream().filter(r -> workable.containsKey(r.vehicleId()))
+            .map(r -> {
+                VehicleSummary v = workable.get(r.vehicleId());
+                return new ReportResponse.NoShowItem(r.vehicleId(), v.plateNumber(), v.customerId(), v.customerName(), r.reservedAt().toLocalDate());
+            }).toList();
+        ReportResponse.NoShows noShows = new ReportResponse.NoShows(noShowList.size(), ReportOutcomes.firstVisitPlanned(noShowList, visitDates),
+            repeatNoShow.size(),
+            ReportOutcomes.recovery(noShowList, r -> r.reservedAt().toLocalDate(), ReportOutcomes.CONTACT_DAYS, today,
+                r -> vehicleCustomer.containsKey(r.vehicleId()) && ReportOutcomes.contactedWithin(r.reservedAt(),
+                    contactsByCustomer.getOrDefault(vehicleCustomer.get(r.vehicleId()), List.of()), ReportOutcomes.CONTACT_DAYS)),
+            ReportOutcomes.recovery(noShowList, r -> r.reservedAt().toLocalDate(), ReportOutcomes.REBOOK_DAYS, today,
+                r -> ReportOutcomes.rebookedWithin(r, r.reservedAt(), byVehicle.getOrDefault(r.vehicleId(), List.of()), ReportOutcomes.REBOOK_DAYS)),
+            ReportOutcomes.recovery(noShowList, r -> r.reservedAt().toLocalDate(), ReportOutcomes.VISIT_DAYS, today,
+                r -> ReportOutcomes.visitedWithin(r.reservedAt().toLocalDate(), visitDates.getOrDefault(r.vehicleId(), List.of()),
+                    ReportOutcomes.VISIT_DAYS)),
+            ReportOutcomes.slotReused(noShowList, reservations),
+            new ReportResponse.NoShowNotRecovered(notRecoveredItems.size(), notRecoveredItems.stream().limit(LIST_LIMIT).toList()));
+        List<ReportResponse.OutcomeCell> outcomeCells = ReportOutcomes.outcomeCells(reservations);
+
+        List<Suggestion> suggestions = new ArrayList<>(suggestions(shopId, canceled));
+        ReportOutcomes.r6(notRecoveredItems.size()).ifPresent(suggestions::add);
+        ReportOutcomes.r7(upcoming, repeatNoShow).ifPresent(suggestions::add);
+        ReportOutcomes.r8(outcomeCells).ifPresent(suggestions::add);
+        CancellationSummary prevCancel = reservationReader.summarizeCancellations(shopId, previous);
+        if (prevCancel != null) {
+            ReportOutcomes.r9(cancellations.withTime(), cancellations.leadTime(), prevCancel.withTime(), prevCancel.leadTime())
+                .ifPresent(suggestions::add);
+        }
+        ReportOutcomes.r13(upcoming, staffReader.findNames(shopId, upcoming.stream().map(ReservationStat::assigneeId).collect(Collectors.toSet())))
+            .ifPresent(suggestions::add);
+        suggestions = ReportOutcomes.ordered(suggestions);
+
         ReportResponse base = new ReportResponse(new ReportResponse.Period(start, end, days), new ReportResponse.Period(prevStart, prevEnd, days),
             reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts, canceled, cancellations, byAssignee, byItem, suggestions,
-            end.equals(today), comparison, List.of());
+            end.equals(today), comparison, List.of(), outcomeCells, noShows);
         return new ReportResponse(base.period(), base.previousPeriod(), reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts,
-            canceled, cancellations, byAssignee, byItem, suggestions, base.includesToday(), comparison, ReportNarrator.summarize(base));
+            canceled, cancellations, byAssignee, byItem, suggestions, base.includesToday(), comparison, ReportNarrator.summarize(base),
+            outcomeCells, noShows);
     }
 
     /**
@@ -221,7 +288,7 @@ public class ReportService {
         Map<String, Double> byResultRate = new LinkedHashMap<>();
         byResult.forEach((result, count) -> byResultRate.put(result, rate(count, contacts.size())));
         long contacted = contacts.stream().map(ContactRef::customerId).distinct().count();
-        return new ReportResponse.Contacts(contacts.size(), byResult, byResultRate, contacted);
+        return new ReportResponse.Contacts(contacts.size(), byResult, byResultRate, contacted, null); // 부재 후 재연락은 report()에서 채운다
     }
 
     /**
@@ -273,7 +340,7 @@ public class ReportService {
     private ReportResponse.Cancellations cancellations(long shopId, List<ReservationStat> reservations) {
         CancellationSummary s = reservationReader.summarizeCancellations(shopId, reservations);
         return new ReportResponse.Cancellations(s.withTime(), s.withoutTime(), s.rebookedWithin14Days(),
-            rate(s.rebookedWithin14Days(), s.withTime()), s.leadTime());
+            rate(s.rebookedWithin14Days(), s.withTime()), s.leadTime(), null, 0); // 방문 회복·반복은 report()에서 채운다
     }
 
     /** 담당별 배정 건수(취소 제외)·완료 건수. 소요 시간·난이도가 없어 평가하지 않는다. 많은 순 */

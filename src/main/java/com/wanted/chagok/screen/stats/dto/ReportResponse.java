@@ -27,7 +27,9 @@ public record ReportResponse(
     List<Suggestion> suggestions,
     boolean includesToday,
     List<Comparison> comparison,
-    List<ChartSummary> summaries) {
+    List<ChartSummary> summaries,
+    List<OutcomeCell> byWeekdayHourOutcome,
+    NoShows noShows) {
 
     public record Period(LocalDate from, LocalDate to, int days) {
     }
@@ -72,7 +74,8 @@ public record ReportResponse(
      * @param byResultRate       결과 → 건수 / total(0~1). total 0이면 값이 null
      * @param contactedCustomers 기간 안 연락한 고객 수. 연락 → 예약 전환율은 산정하지 않는다(PM 결정 5장 ④ — 예약함 비율만)
      */
-    public record Contacts(long total, Map<String, Long> byResult, Map<String, Double> byResultRate, long contactedCustomers) {
+    public record Contacts(long total, Map<String, Long> byResult, Map<String, Double> byResultRate, long contactedCustomers,
+                           Recovery absentFollowUp) {
     }
 
     /** 활성 고객의 활성 차량만(57과 같은 정의). @param items 최대 20(최근 취소 예약 순) */
@@ -90,7 +93,7 @@ public record ReportResponse(
      * @param leadTime                 예약 날짜 − 취소 날짜: {@code SAME_DAY}(0 이하)·{@code D1_2}·{@code D3_7}·{@code D8_PLUS}
      */
     public record Cancellations(long withTime, long withoutTime, long rebookedWithin14Days, Double rebookedWithin14DaysRate,
-                                Map<String, Long> leadTime) {
+                                Map<String, Long> leadTime, Recovery visitedWithin30Days, long repeatVehicles) {
     }
 
     /** 담당 배정 건수(평가 아님). @param reservations 취소 제외 예약, @param completed 방문 완료 */
@@ -133,5 +136,38 @@ public record ReportResponse(
      * @param suggestionIds 관련 제안 id(R2·R3) — 화면은 「확인하기」로 잇는다
      */
     public record ChartSummary(String chart, List<String> sentences, List<String> suggestionIds) {
+    }
+
+    /**
+     * 회복 지표 (P2-E2 2단계, 계약 chagok-docs#335 issuecomment-7373056467). 관찰 기간이 끝난 대상만 분모로 센다 — 아직 끝나지 않은 대상은
+     * {@code pending}으로 따로 두고 미회복으로 보지 않는다.
+     *
+     * @param rate count / observed, observed 0이면 null(5 미만의 「표본 적음」은 화면)
+     */
+    public record Recovery(long observed, long count, Double rate, long pending) {
+    }
+
+    /** 요일×시(時) 칸의 예약 결과(취소 포함, 0인 칸은 싣지 않음) — 취소·노쇼 히트맵 재료(#25) */
+    public record OutcomeCell(String weekday, int hour, long total, long canceled, long noShow) {
+    }
+
+    /**
+     * 노쇼 분석 (#11·#32~#36) — 취소와 합치지 않는다. 고객의 방문 의사·신뢰도를 판정하지 않고, 손실 시간·금액은 계산하지 않는다.
+     *
+     * @param count             기간 안 노쇼 예약 수(= {@code reservations.byStatus.NO_SHOW})
+     * @param firstVisitPlanned 예약 시각 전에 그 차량 방문 기록이 없던 노쇼
+     * @param repeatVehicles    오늘 기준 최근 12개월 노쇼 2회 이상 차량 수(정비소 전체, B2a와 같은 기간)
+     * @param slotReused        같은 시각·같은 담당의 다른 방문 완료 예약이 있는 노쇼
+     * @param notRecovered      노쇼 날짜 + 14일이 지났는데 그 뒤 재예약(등록)·방문·연락이 하나도 없는 활성 고객의 활성 차량(R6 재료)
+     */
+    public record NoShows(long count, long firstVisitPlanned, long repeatVehicles, Recovery contactedWithin7Days,
+                          Recovery rebookedWithin14Days, Recovery visitedWithin30Days, long slotReused, NoShowNotRecovered notRecovered) {
+    }
+
+    /** @param items 최대 20(최근 노쇼 순) */
+    public record NoShowNotRecovered(long count, List<NoShowItem> items) {
+    }
+
+    public record NoShowItem(long vehicleId, String plateNumber, long customerId, String customerName, LocalDate noShowDate) {
     }
 }

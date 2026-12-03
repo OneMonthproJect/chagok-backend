@@ -12,7 +12,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * API 58 직전 기간 비교와 차트별 요약 문장 (P2-E2 1단계, 계약 chagok-docs#335 issuecomment-7372537183, 확정값 7372422712).
+ * API 58 직전 기간 비교와 차트별 요약 문장 (P2-E2 1단계 + 2단계 노쇼 요약, 계약 chagok-docs#335 issuecomment-7372537183, 확정값 7372422712).
  * 숫자는 {@link ReportService}가 센 값만 쓰고, 문장은 아래 틀에 그 숫자를 넣는다 — 생성형 AI 없음, 같은 응답이면 같은 문장.
  * 원인·예측은 쓰지 않고, 비교 근거가 없으면 증감을 말하지 않는다(분모 5 미만 = 비교 안 함, PM 결정 5장 ①).
  */
@@ -74,7 +74,27 @@ final class ReportNarrator {
         result.add(cancellations(r));
         result.add(items(r));
         result.add(assignees(r));
+        result.add(noShows(r, suggestionIds.contains("R6"))); // 2단계 — 1단계 9개 순서는 그대로 두고 뒤에 붙인다
         return result;
+    }
+
+    /** 노쇼(2단계): 1문장 = 건수·첫 방문 예정, 2문장 = 30일 방문 회복(관찰 끝난 것만, 5 미만이면 참고) */
+    private static ChartSummary noShows(ReportResponse r, boolean hasR6) {
+        ReportResponse.NoShows n = r.noShows();
+        if (n == null || n.count() == 0) {
+            return one("NO_SHOWS", "이 기간 노쇼가 없습니다.");
+        }
+        String first = "노쇼 " + n.count() + "건 중 첫 방문 예정이던 예약은 " + n.firstVisitPlanned() + "건입니다.";
+        ReportResponse.Recovery v = n.visitedWithin30Days();
+        String second;
+        if (v.observed() == 0) {
+            second = "노쇼 뒤 30일이 지난 건이 아직 없어 방문 회복은 판단하지 않습니다.";
+        } else if (v.observed() < MIN_BASE) {
+            second = "노쇼 뒤 30일 안 다시 방문한 경우는 " + v.count() + "건(관찰 " + v.observed() + "건)이라 참고만 해 주세요.";
+        } else {
+            second = "노쇼 뒤 30일 안 다시 방문한 경우는 " + v.count() + "건(" + pct(v.rate()) + ")입니다.";
+        }
+        return two("NO_SHOWS", first, second, hasR6 ? List.of("R6") : List.of());
     }
 
     private static ChartSummary trend(ReportResponse r, Comparison c, int days) {

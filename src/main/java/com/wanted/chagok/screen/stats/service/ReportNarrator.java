@@ -101,7 +101,9 @@ final class ReportNarrator {
             Comparison c = compareCount("RECORDS", total, prev);
             second = switch (c.direction()) {
                 case "UP" -> "직전 " + days + "일보다 정비 기록이 " + Math.abs(c.change().longValue()) + "건 늘었습니다.";
-                case "DOWN" -> "직전 " + days + "일보다 정비 기록이 " + Math.abs(c.change().longValue()) + "건 줄었습니다.";
+                case "DOWN" -> r.includesToday()
+                    ? "직전 " + days + "일보다 정비 기록이 " + Math.abs(c.change().longValue()) + "건 적지만, 오늘이 포함된 기간이라 더 늘 수 있습니다."
+                    : "직전 " + days + "일보다 정비 기록이 " + Math.abs(c.change().longValue()) + "건 줄었습니다.";
                 default -> "직전 " + days + "일과 정비 기록 수가 비슷합니다.";
             };
         }
@@ -111,8 +113,8 @@ final class ReportNarrator {
     /** 차종(P2-E3): 모델명 그대로, 제조사·연료 없음을 밝힌다 */
     private static ChartSummary vehicleModels(ReportResponse r) {
         ReportResponse.Vehicles v = r.vehicles();
-        if (v == null || v.byModel().isEmpty()) {
-            return one("VEHICLE_MODELS", "이 기간 방문 기록이 없습니다.");
+        if (v == null || v.byModel().isEmpty() || v.byModel().get(0).visits() == 0) {
+            return one("VEHICLE_MODELS", "이 기간 방문 기록이 없습니다."); // 외부 기록만 있는 기간도 방문 0
         }
         ReportResponse.ModelCount top = v.byModel().get(0); // 방문 많은 순
         String model = top.model() == null ? "모델명 미입력" : top.model();
@@ -136,7 +138,7 @@ final class ReportNarrator {
             first = "교체 기록이 가장 많은 연식 구간은 " + b.from() + "~" + b.to() + "년식(" + b.sample() + "건)입니다.";
         } else {
             ReportResponse.Band b = largest(v.mileageBands());
-            first = "교체 기록이 가장 많은 주행거리 구간은 " + (b.from() / 10_000) + "만~" + ((b.to() + 1) / 10_000) + "만 km(" + b.sample() + "건)입니다.";
+            first = "교체 기록이 가장 많은 주행거리 구간은 " + (b.from() / 10_000) + "~" + ((b.to() + 1) / 10_000) + "만 km(" + b.sample() + "건)입니다.";
         }
         return two("VEHICLE_BANDS", first, "정비소에 쌓인 사례일 뿐 제조사 권장 주기나 고장률이 아닙니다.", List.of());
     }

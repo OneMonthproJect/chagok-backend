@@ -154,6 +154,17 @@ class ReportMaintenanceTest {
         assertThat(s.get(12).sentences()).containsExactly("교체 기록이 가장 많은 연식 구간은 2015~2019년식(6건)입니다.",
             "정비소에 쌓인 사례일 뿐 제조사 권장 주기나 고장률이 아닙니다.");
 
+        // 오늘이 포함된 기간에 기록이 줄면 단정하지 않는다(base는 includesToday true)
+        ReportResponse.Maintenance fewer = new ReportResponse.Maintenance(Map.of("REPLACE", 1L, "INSPECT", 1L, "EXTERNAL", 0L, "DECLINE", 0L),
+            Map.of("REPLACE", 4L, "INSPECT", 2L, "EXTERNAL", 0L, "DECLINE", 0L), new ReportResponse.RepeatReplacements(0, 0, List.of()),
+            new ReportResponse.Recovery(0, 0, null, 0));
+        assertThat(ReportNarrator.summarize(base(fewer, v)).get(10).sentences().get(1))
+            .isEqualTo("직전 30일보다 정비 기록이 4건 적지만, 오늘이 포함된 기간이라 더 늘 수 있습니다.");
+        // 외부 기록만(방문 0)이면 차종 문장 대신 0건 문장
+        ReportResponse.Vehicles externalOnly = new ReportResponse.Vehicles(List.of(new ReportResponse.ModelCount("쏘나타", 1, 0, 1)), 0,
+            List.of(), 0, 0, List.of(), 0, 0, List.of(), "NOT_AVAILABLE");
+        assertThat(ReportNarrator.summarize(base(m, externalOnly)).get(11).sentences()).containsExactly("이 기간 방문 기록이 없습니다.");
+
         ReportResponse.Vehicles hidden = new ReportResponse.Vehicles(List.of(), 0, List.of(), 2, 0, List.of(), 1, 0, List.of(), "NOT_AVAILABLE");
         assertThat(ReportNarrator.summarize(base(m, hidden)).get(12).sentences())
             .containsExactly("구간마다 교체 기록이 5건 미만이라 연식·주행거리별 사례는 보이지 않습니다.");

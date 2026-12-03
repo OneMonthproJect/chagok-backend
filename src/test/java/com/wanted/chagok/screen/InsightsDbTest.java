@@ -2,6 +2,7 @@ package com.wanted.chagok.screen;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.screen.stats.dto.ReportResponse;
 import com.wanted.chagok.screen.stats.service.ReportService;
 import com.wanted.chagok.screen.target.dto.BriefingResponse;
@@ -39,6 +40,9 @@ class InsightsDbTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private CustomerReader customerReader;
 
     @Autowired
     private Clock clock;
@@ -156,6 +160,23 @@ class InsightsDbTest {
         assertThat(r3.evidence()).containsEntry("customers", (long) contacted.count());
         assertThat(report.contacts().byResult()).containsEntry("REFUSED", 1L);   // 기간 연락 결과에는 거부도 그대로 센다
         assertThat(report.suggestions()).extracting(ReportResponse.Suggestion::id).containsOnly("R2", "R3");
+    }
+
+    @Test
+    @DisplayName("P2-E3 격리(L3): findVehicleRefs는 다른 정비소 차량 id를 섞어 넘겨도 그 정비소 차량만, 빈 입력은 빈 Map / 58 차량 지표에 B 정비소 번호판이 없다")
+    void vehicleRefsIsolation() {
+        long a1 = jdbc.queryForObject("SELECT id FROM vehicle WHERE plate_number = 'ins-a-1'", Long.class);
+        long b1 = jdbc.queryForObject("SELECT id FROM vehicle WHERE plate_number = 'ins-b-1'", Long.class);
+
+        assertThat(customerReader.findVehicleRefs(shopA, java.util.List.of(a1, b1))).containsOnlyKeys(a1);
+        assertThat(customerReader.findVehicleRefs(shopA, java.util.List.of(a1, b1)).get(a1).model()).isEqualTo("아반떼");
+        assertThat(customerReader.findVehicleRefs(shopB, java.util.List.of(a1))).isEmpty();
+        assertThat(customerReader.findVehicleRefs(shopA, java.util.List.of())).isEmpty();
+
+        ReportResponse report = reportService.report(shopA, today.minusDays(29), today);
+        assertThat(report.vehicles().top()).allSatisfy(t -> assertThat(t.plateNumber()).doesNotStartWith("ins-b"));
+        assertThat(report.maintenance().repeatReplacements().items()).allSatisfy(i -> assertThat(i.plateNumber()).doesNotStartWith("ins-b"));
+        assertThat(report.vehicles().makerFuel()).isEqualTo("NOT_AVAILABLE");
     }
 
     private record Shop(long staff, long customer, long vehicle1, long vehicle2, long item) {

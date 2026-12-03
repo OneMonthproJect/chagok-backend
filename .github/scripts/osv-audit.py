@@ -9,7 +9,7 @@
   - 경고만: MODERATE·LOW, 심각도 없음(UNKNOWN — 차단하지 않고 경고로 통과하므로 리뷰 때 확인)
   - 무시 목록: 한 줄에 「ID # 사유·재검토 기한(YYYY-MM-DD)」. 위험을 받아들인 것만 적고 PR에서 리뷰받는다(목록에 있으면 실패 대신 경고).
     GHSA·CVE 별칭 어느 쪽으로 적어도 맞춘다. 기한이 없거나 지난 줄이 있으면 실패(한국 시간 기준, 기한 당일까지 유효).
-    사유에 날짜가 여럿이면 마지막 날짜를 기한으로 본다. 기한 상한(오늘 + 90일)은 PM 결정(chagok-docs#324 issuecomment-7365535686)대로 별도 후속 PR
+    사유에 날짜가 여럿이면 마지막 날짜를 기한으로 본다. 기한은 오늘부터 최대 90일(넘으면 실패, PM 결정 chagok-docs#324 issuecomment-7365535686)
   - 결과가 잘려 next_page_token이 오면 그 의존성은 다음 쪽을 이어 받는다
   - 자체 시험: python3 .github/scripts/osv-audit.py --self-test (네트워크 없음, CI가 검사 전에 돌림)
 출력: ::error·::warning 줄은 표준 출력, 요약 표는 GITHUB_STEP_SUMMARY(있으면)와 표준 출력.
@@ -27,6 +27,7 @@ OSV = "https://api.osv.dev/v1"
 BLOCKING = {"CRITICAL", "HIGH"}
 DEADLINE = re.compile(r"\d{4}-\d{2}-\d{2}")
 KST = datetime.timezone(datetime.timedelta(hours=9))
+MAX_DEADLINE = datetime.timedelta(days=90)  # 재검토 기한 상한: 오늘 + 90일까지(PM 결정 chagok-docs#324)
 LINE = re.compile(r"^[|\s]*[+\\]--- (?P<dep>.+?)(?: \((?:\*|c|n)\))?$")
 STRICTLY = re.compile(r"^\{(?:strictly|require|prefer) ([^};]+)")
 
@@ -102,6 +103,9 @@ def load_ignored(path, today):
                 problems.append(f"{number}행 {vuln_id.strip()}: 재검토 기한(YYYY-MM-DD)이 없거나 날짜가 아닙니다")
             elif deadline < today:
                 problems.append(f"{number}행 {vuln_id.strip()}: 재검토 기한 {deadline}이 지났습니다 — 업그레이드하거나 사유·기한을 다시 리뷰받으세요")
+            elif deadline > today + MAX_DEADLINE:
+                # 먼 날짜를 적어(또는 덧붙여) 사실상 영구 예외가 되지 않게 (PM 결정 chagok-docs#324 issuecomment-7365535686)
+                problems.append(f"{number}행 {vuln_id.strip()}: 재검토 기한 {deadline}이 너무 멉니다 — 오늘부터 최대 {MAX_DEADLINE.days}일({today + MAX_DEADLINE})까지")
             else:
                 ignored[vuln_id.strip()] = reason.strip()
     return ignored, problems
@@ -149,6 +153,9 @@ def self_test():
         ("GHSA-a # 2026-02-30\n", 0, 1),                             # 없는 날짜
         ("GHSA-a # 2025-01-01 발견, 2027-01-31까지\n", 1, 0),        # 날짜가 여럿이면 마지막 날짜
         ("GHSA-a # 2099-01-01 공개, 2026-01-01까지\n", 0, 1),        # 마지막 날짜가 지남
+        ("GHSA-a # 사유 2027-03-03\n", 1, 0),                    # 오늘 + 90일 = 상한 당일 통과
+        ("GHSA-a # 사유 2027-03-04\n", 0, 1),                    # 상한 넘음
+        ("GHSA-a # 2026-12-31까지 → 2099-12-31\n", 0, 1),         # 먼 날짜 덧붙여 연장 → 상한 넘음
         ("\ufeff# 주석\nGHSA-b # 사유 2026-12-31\n", 1, 0),           # BOM
         ("# 예) GHSA-x # 2020-01-01\n\n", 0, 0),                     # 주석만
     ]

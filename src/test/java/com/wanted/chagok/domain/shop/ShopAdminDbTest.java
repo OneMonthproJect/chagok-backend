@@ -33,7 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * API 31·33·34(08 8.1)·53·54(chagok-docs#301)를 실제 보안 필터·MySQL로 이어서 본다 (F-ADM-01·02, X18, 04 L15). 서비스 관리자만 부를 수 있고(사장·정비사 403),
- * 정지하면 새 로그인만 403 {@code SHOP_SUSPENDED}이며 이미 받은 토큰은 그대로 동작하고, 재개하면 다시 로그인된다. 앱 전체가 뜨므로 MySQL이
+ * 정지하면 새 로그인과 이미 받은 토큰의 요청이 모두 403 {@code SHOP_SUSPENDED}이고, 재개하면 같은 토큰과 새 로그인이 다시 통한다. 앱 전체가 뜨므로 MySQL이
  * 필요하다({@code ./gradlew dbTest}). 정비소·계정은 이 테스트가 직접 넣고(시드 의존 없음) 트랜잭션이 롤백한다.
  */
 @Tag("db")
@@ -103,7 +103,7 @@ class ShopAdminDbTest {
     }
 
     @Test
-    @DisplayName("33·34: 정지하면 새 로그인 403 SHOP_SUSPENDED이고 이미 받은 토큰은 그대로, 재개하면 다시 로그인된다 (L15)")
+    @DisplayName("33·34: 정지하면 새 로그인과 이미 받은 토큰이 403 SHOP_SUSPENDED, 재개하면 다시 통한다 (L15)")
     void suspendBlocksNewLoginResumeRestores() throws Exception {
         String admin = adminToken();
         String ownerToken = login(ownerALogin);
@@ -124,8 +124,10 @@ class ShopAdminDbTest {
                 .content("{\"loginId\":\"" + mechanicALogin + "\",\"password\":\"" + TEMP + "\"}"))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error.code").value("SHOP_SUSPENDED"));
-        // 이미 받은 토큰은 만료까지 그대로 (즉시 차단은 P2, POL-15)
-        mvc.perform(get("/api/me").header("Authorization", ownerToken)).andExpect(status().isOk());
+        // 이미 받은 토큰도 요청마다 막힌다 (POL-15, D-97 S6). 03도 허용하지 않는다
+        mvc.perform(get("/api/me").header("Authorization", ownerToken))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("SHOP_SUSPENDED"));
         // 데이터·계정은 그대로
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM staff WHERE shop_id = ?", Long.class, shopA)).isEqualTo(2L);
 
@@ -135,6 +137,68 @@ class ShopAdminDbTest {
         em.flush();
         assertThat(jdbc.queryForObject("SELECT status FROM shop WHERE id = ?", String.class, shopA)).isEqualTo("ACTIVE");
         login(ownerALogin);
+        // 재개하면 정지 전에 받은 토큰이 같은 토큰으로 다시 통한다 (토큰을 폐기하지 않음)
+        mvc.perform(get("/api/me").header("Authorization", ownerToken)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("33·34 + S6: 정지 전에 받은 사장·정비사 토큰은 03과 대표 API에서 403 SHOP_SUSPENDED, 재개하면 같은 토큰 200, B 정비소·관리자는 영향 없다")
+    void suspendedShopBlocksIssuedTokensOnly() throws Exception {
+        String admin = adminToken();
+        String ownerA = login(ownerALogin);
+        String mechanicA = login(mechanicALogin);
+        String ownerB = login(ownerBLogin);
+
+        mvc.perform(post("/api/admin/shops/" + shopA + "/suspend").header("Authorization", admin)).andExpect(status().isOk());
+        em.flush();
+
+        for (String token : List.of(ownerA, mechanicA)) {
+            for (String path : List.of("/api/me", "/api/staff", "/api/staff/assignees", "/api/vehicles/1")) {
+                mvc.perform(get(path).header("Authorization", token))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("SHOP_SUSPENDED"));
+            }
+        }
+        // 격리: B 정비소 토큰·관리자 토큰은 영향 없다
+        mvc.perform(get("/api/me").header("Authorization", ownerB)).andExpect(status().isOk());
+        mvc.perform(get("/api/staff/assignees").header("Authorization", ownerB)).andExpect(status().isOk());
+        mvc.perform(get("/api/admin/shops").header("Authorization", admin)).andExpect(status().isOk());
+
+        mvc.perform(post("/api/admin/shops/" + shopA + "/resume").header("Authorization", admin)).andExpect(status().isOk());
+        em.flush();
+        for (String token : List.of(ownerA, mechanicA)) {
+            mvc.perform(get("/api/me").header("Authorization", token)).andExpect(status().isOk());
+            mvc.perform(get("/api/staff/assignees").header("Authorization", token)).andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    @DisplayName("S6 순서: 정지 정비소의 비활성 정비사는 기존 토큰도 새 로그인도 SHOP_SUSPENDED, 정지가 풀리면 ACCOUNT_INACTIVE (계약 ⓐ)")
+    void suspendedShopComesBeforeInactiveAccount() throws Exception {
+        String admin = adminToken();
+        String mechanicToken = login(mechanicALogin);
+        jdbc.update("UPDATE staff SET active = FALSE WHERE login_id = ?", mechanicALogin);
+        em.flush();
+        em.clear(); // 로그인 때 읽은 Staff(active=true)가 영속성 컨텍스트에 남아 있으면 필터가 낡은 값을 본다(MockMvc가 테스트 트랜잭션에 합류)
+        mvc.perform(get("/api/me").header("Authorization", mechanicToken))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("ACCOUNT_INACTIVE"));
+
+        mvc.perform(post("/api/admin/shops/" + shopA + "/suspend").header("Authorization", admin)).andExpect(status().isOk());
+        em.flush();
+        mvc.perform(get("/api/me").header("Authorization", mechanicToken))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("SHOP_SUSPENDED"));
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"loginId\":\"" + mechanicALogin + "\",\"password\":\"" + TEMP + "\"}"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("SHOP_SUSPENDED"));
+
+        mvc.perform(post("/api/admin/shops/" + shopA + "/resume").header("Authorization", admin)).andExpect(status().isOk());
+        em.flush();
+        mvc.perform(get("/api/me").header("Authorization", mechanicToken))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("ACCOUNT_INACTIVE"));
     }
 
     @Test

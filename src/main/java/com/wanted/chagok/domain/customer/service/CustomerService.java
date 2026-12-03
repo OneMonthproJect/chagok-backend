@@ -132,10 +132,12 @@ public class CustomerService implements CustomerReader, CustomerWriter {
      * API 61 우리 정비소 등록 차종: 묶음·대상·정렬은 {@link VehicleRepository#findModelGroups} 한 곳. 차종 밖의 값은 싣지 않고 로그에 남기지 않는다.
      */
     public VehicleModelListResponse findVehicleModels(long shopId) {
-        List<VehicleModelListResponse.Item> items = vehicles.findModelGroups(shopId, VEHICLE_MODEL_LIMIT).stream()
+        List<Object[]> rows = vehicles.findModelGroups(shopId, VEHICLE_MODEL_LIMIT);
+        List<VehicleModelListResponse.Item> items = rows.stream()
             .map(row -> new VehicleModelListResponse.Item((String) row[0], ((Number) row[1]).longValue(), toDateTime(row[2])))
             .toList();
-        return new VehicleModelListResponse(items, vehicles.countModelGroups(shopId));
+        long totalModels = rows.isEmpty() ? 0 : ((Number) rows.get(0)[3]).longValue();
+        return new VehicleModelListResponse(items, totalModels);
     }
 
     /** 네이티브 조회의 DATETIME 값(드라이버·Hibernate 설정에 따라 Timestamp 또는 LocalDateTime) → LocalDateTime */

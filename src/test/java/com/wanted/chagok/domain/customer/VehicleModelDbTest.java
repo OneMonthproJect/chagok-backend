@@ -60,6 +60,15 @@ class VehicleModelDbTest {
     }
 
     @Test
+    @DisplayName("표시 글자는 글자 순서가 아니라 최근 등록이 먼저: 바이너리로 더 큰 k5가 더 최근이면 k5")
+    void latestWinsOverBinaryOrder() {
+        insertVehicle(shopA, customerA, "K5", T0);
+        insertVehicle(shopA, customerA, "k5", T0.plusDays(1));
+
+        assertThat(service.findVehicleModels(shopA).items()).containsExactly(new Item("k5", 2, T0.plusDays(1)));
+    }
+
+    @Test
     @DisplayName("묶음 안 최근 등록 시각이 같으면 표시 글자는 바이너리 오름차순(대문자 먼저)")
     void tieOnLatestPicksBinaryAscending() {
         insertVehicle(shopA, customerA, "sm6", T0);

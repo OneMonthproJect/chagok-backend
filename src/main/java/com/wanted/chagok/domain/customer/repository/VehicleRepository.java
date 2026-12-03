@@ -56,12 +56,15 @@ public interface VehicleRepository extends JpaRepository<Vehicle, Long> {
     List<VehicleSummary> findConsentedSummaries(@Param("shopId") long shopId);
 
     /**
-     * API 61 우리 정비소 등록 차종 (chagok-docs#317 issuecomment-7364602686). 행 = [model, vehicleCount, lastRegisteredAt].
+     * API 61 우리 정비소 등록 차종 (chagok-docs#317 issuecomment-7364602686). 행 = [model, vehicleCount, lastRegisteredAt, totalModels].
      * 익명화 고객 차량·NULL·공백 차종 제외, 비활성 포함. 차종은 컬럼 콜레이션(utf8mb4_0900_ai_ci)이 같다고 보는 값끼리 한 묶음이고,
      * 표시 글자는 묶음에서 가장 최근 등록(created_at) 차량의 값(같으면 바이너리 오름차순). 정렬: 최근 등록 내림차순 → 글자 바이너리 오름차순.
+     * totalModels는 LIMIT 전에 계산되는 창 함수({@code count(*) over ()})라 대상·묶음 기준이 items와 같은 한 조회에서 나온다(0행이면 0).
+     * 묶음을 SQL에 두는 근거: PM 조건 ②가 DB 콜레이션이 같다고 보는 값을 한 묶음으로 정했다(Java에서 콜레이션을 흉내 내지 않음).
+     * LIMIT: 인덱스 추가 없음(PM 조건 ④, 정비소당 차량 수가 작다고 봄) / 실측이 느리면 #317 기능 기록에 적고 DB관리(softy20)에게 요청
      */
     @Query(value = """
-        select m.model, m.cnt, m.last_at from (
+        select m.model, m.cnt, m.last_at, count(*) over () as total from (
           select trim(v.model) as model,
                  count(*) over (partition by trim(v.model)) as cnt,
                  max(v.created_at) over (partition by trim(v.model)) as last_at,
@@ -75,12 +78,4 @@ public interface VehicleRepository extends JpaRepository<Vehicle, Long> {
         limit :limit
         """, nativeQuery = true)
     List<Object[]> findModelGroups(@Param("shopId") long shopId, @Param("limit") int limit);
-
-    /** API 61 totalModels — {@link #findModelGroups}와 같은 대상·같은 묶음 기준의 묶음 수 */
-    @Query(value = """
-        select count(distinct trim(v.model))
-        from vehicle v join customer c on c.shop_id = v.shop_id and c.id = v.customer_id
-        where v.shop_id = :shopId and c.status <> 'ANONYMIZED' and v.model is not null and trim(v.model) <> ''
-        """, nativeQuery = true)
-    long countModelGroups(@Param("shopId") long shopId);
 }

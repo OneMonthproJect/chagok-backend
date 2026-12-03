@@ -9,7 +9,9 @@
   - 경고만: MODERATE·LOW, 심각도 없음(UNKNOWN — 차단하지 않고 경고로 통과하므로 리뷰 때 확인)
   - 무시 목록: 한 줄에 「ID # 사유·재검토 기한(YYYY-MM-DD)」. 위험을 받아들인 것만 적고 PR에서 리뷰받는다(목록에 있으면 실패 대신 경고).
     GHSA·CVE 별칭 어느 쪽으로 적어도 맞춘다. 기한이 없거나 지난 줄이 있으면 실패(한국 시간 기준, 기한 당일까지 유효).
-    사유에 날짜가 여럿이면 마지막 날짜를 기한으로 본다. 기한 상한은 두지 않는다(정책 — 리뷰에서 본다)
+    한 줄에 날짜는 기한 하나만(둘 이상이면 실패 — 날짜를 덧붙여 연장하지 못하게). 기한 상한은 두지 않는다(정책 — PM 결정 대기, 리뷰에서 본다)
+  - 결과가 잘려 next_page_token이 오면 그 의존성은 다음 쪽을 이어 받는다
+  - 자체 시험: python3 .github/scripts/osv-audit.py --self-test (네트워크 없음, CI가 검사 전에 돌림)
 출력: ::error·::warning 줄은 표준 출력, 요약 표는 GITHUB_STEP_SUMMARY(있으면)와 표준 출력.
 """
 import datetime
@@ -92,8 +94,12 @@ def load_ignored(path, today):
                 continue
             vuln_id, _, reason = text.partition("#")
             dates = DEADLINE.findall(reason)
+            if len(dates) > 1:
+                # 날짜를 덧붙여 조용히 연장하지 못하게 한 줄에 날짜는 기한 하나만(연장은 그 날짜를 고치는 PR로, chagok-backend#216 PM 리뷰)
+                problems.append(f"{number}행 {vuln_id.strip()}: 날짜가 {len(dates)}개입니다 — 재검토 기한 하나만 적으세요")
+                continue
             try:
-                deadline = datetime.date.fromisoformat(dates[-1]) if dates else None
+                deadline = datetime.date.fromisoformat(dates[0]) if dates else None
             except ValueError:
                 deadline = None
             if deadline is None:
@@ -103,6 +109,82 @@ def load_ignored(path, today):
             else:
                 ignored[vuln_id.strip()] = reason.strip()
     return ignored, problems
+
+
+MAX_PAGES = 50
+
+
+def query_batch(queries, call_fn):
+    """querybatch로 조회하고, 결과에 next_page_token이 있으면 그 질의만 다음 쪽을 이어 받아 vulns를 합친다.
+    (OSV는 한 의존성의 취약점이 많으면 결과를 잘라 토큰을 준다 — 이어 받지 않으면 놓친다, chagok-docs#321 PM 후속 4.)
+    결과 개수가 질의와 다르거나 다음 쪽이 끝나지 않으면 예외(조회 실패와 같이 통과로 보지 않음)."""
+    results = []
+    for start in range(0, len(queries), 500):
+        chunk = queries[start:start + 500]
+        got = call_fn(OSV + "/querybatch", {"queries": chunk}).get("results", [])
+        if len(got) != len(chunk):
+            raise ValueError(f"OSV 결과 {len(got)}개, 질의 {len(chunk)}개")
+        results += got
+    for query, result in zip(queries, results):
+        token, pages = result.get("next_page_token"), 0
+        while token:
+            pages += 1
+            if pages > MAX_PAGES:
+                raise ValueError(f"다음 쪽이 {MAX_PAGES}쪽을 넘음: {query['package']['name']}")
+            more = call_fn(OSV + "/querybatch", {"queries": [dict(query, page_token=token)]}).get("results", [])
+            if len(more) != 1:
+                raise ValueError(f"다음 쪽 결과 {len(more)}개: {query['package']['name']}")
+            result["vulns"] = (result.get("vulns") or []) + (more[0].get("vulns") or [])
+            token = more[0].get("next_page_token")
+    return results
+
+
+def self_test():
+    """네트워크 없이 무시 목록 기한 검사와 다음 쪽 이어 받기를 확인한다(CI가 검사 전에 돌림). 실패하면 1."""
+    import tempfile
+
+    today = datetime.date(2026, 12, 3)
+    cases = [  # (무시 목록 내용, 통과 항목 수, 문제 수)
+        ("GHSA-a # 쓰지 않는 기능, 2026-12-31까지\n", 1, 0),
+        ("CVE-2026-0001 # 사유 2026-12-03\n", 1, 0),                 # 기한 당일까지 유효
+        ("GHSA-a # 사유 2026-12-02\n", 0, 1),                        # 지남
+        ("GHSA-a # 사유만\n", 0, 1),                                 # 기한 없음
+        ("GHSA-a\n", 0, 1),                                          # 사유·기한 없음
+        ("GHSA-a # 2026-02-30\n", 0, 1),                             # 없는 날짜
+        ("GHSA-a # 2025-01-01 만료 → 2099-12-31\n", 0, 1),           # 날짜 둘(덧붙여 연장 금지)
+        ("﻿# 주석\nGHSA-b # 사유 2026-12-31\n", 1, 0),           # BOM
+        ("# 예) GHSA-x # 2020-01-01\n\n", 0, 0),                     # 주석만
+    ]
+    failed = 0
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "ignore.txt")
+        for text, n_ok, n_bad in cases:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            ok, bad = load_ignored(path, today)
+            if (len(ok), len(bad)) != (n_ok, n_bad):
+                failed += 1
+                print(f"self-test 실패: {text!r} → 통과 {len(ok)} 문제 {len(bad)} (기대 {n_ok}/{n_bad})")
+
+    pages = {None: {"vulns": [{"id": "A"}], "next_page_token": "t1"}, "t1": {"vulns": [{"id": "B"}], "next_page_token": "t2"}, "t2": {"vulns": [{"id": "C"}]}}
+
+    def fake(url, body):
+        qs = body["queries"]
+        return {"results": [pages[q.get("page_token")] if q["package"]["name"] == "g:many" else {} for q in qs]}
+
+    qs = [{"package": {"ecosystem": "Maven", "name": "g:many"}, "version": "1"}, {"package": {"ecosystem": "Maven", "name": "g:none"}, "version": "1"}]
+    got = query_batch(qs, fake)
+    if [v["id"] for v in got[0].get("vulns", [])] != ["A", "B", "C"] or got[1].get("vulns"):
+        failed += 1
+        print(f"self-test 실패: 다음 쪽 이어 받기 {got}")
+    try:
+        query_batch(qs, lambda url, body: {"results": []})
+        failed += 1
+        print("self-test 실패: 결과 개수 불일치를 통과시킴")
+    except ValueError:
+        pass
+    print("self-test 통과" if not failed else f"self-test 실패 {failed}건")
+    return 1 if failed else 0
 
 
 def write_summary(lines):
@@ -115,6 +197,8 @@ def write_summary(lines):
 
 
 def main():
+    if len(sys.argv) == 2 and sys.argv[1] == "--self-test":
+        return self_test()
     if len(sys.argv) < 2:
         print("사용: osv-audit.py <gradle-dependencies 출력> [무시 목록]", file=sys.stderr)
         return 2
@@ -135,11 +219,7 @@ def main():
 
     queries = [{"package": {"ecosystem": "Maven", "name": name}, "version": version} for name, version in deps]
     try:
-        results = []
-        for start in range(0, len(queries), 500):
-            results += call(OSV + "/querybatch", {"queries": queries[start:start + 500]}).get("results", [])
-        if len(results) != len(queries):
-            raise ValueError(f"OSV 결과 {len(results)}개, 질의 {len(queries)}개")
+        results = query_batch(queries, call)
         hits = {}
         for (name, version), result in zip(deps, results):
             for v in result.get("vulns", []) or []:

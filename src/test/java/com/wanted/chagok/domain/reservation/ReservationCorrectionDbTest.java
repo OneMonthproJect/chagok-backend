@@ -132,6 +132,37 @@ class ReservationCorrectionDbTest {
         return jdbc.queryForObject("SELECT status FROM reservation WHERE id = ?", String.class, reservationId);
     }
 
+    private Object canceledAtOf(long reservationId) {
+        return jdbc.queryForObject("SELECT canceled_at FROM reservation WHERE id = ?", Object.class, reservationId);
+    }
+
+    @Test
+    @DisplayName("㉑ 20 취소는 canceled_at을 남기고, 40 노쇼→취소는 정정 시각을 남기고, 취소→완료는 비운다(V5 CHECK에 걸리지 않음)")
+    void canceledAtIsStoredAndClearedWithinCheck() throws Exception {
+        long vehicle = insertVehicle(shopA, customerA, "12가0099");
+        long live = reservations.saveAndFlush(
+            Reservation.register(shopA, vehicle, TODAY.plusDays(2).atTime(10, 0), false, null, assigneeA, ownerA)).getId();
+        em.clear();
+        mvc.perform(post("/api/reservations/" + live + "/cancel").header("Authorization", ownerToken())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
+            .andExpect(status().isOk());
+        em.clear();
+        assertThat(canceledAtOf(live)).isNotNull();
+
+        long noShow = finished("12가0098", 5, "NO_SHOW", null);
+        correct(ownerToken(), noShow, "{\"version\":0,\"status\":\"CANCELED\"}").andExpect(status().isOk());
+        em.clear();
+        assertThat(canceledAtOf(noShow)).isNotNull();
+
+        long canceled = finished("12가0097", 5, "CANCELED", null);
+        jdbc.update("UPDATE reservation SET canceled_at = ? WHERE id = ?", TODAY.minusDays(6).atTime(9, 0), canceled);
+        em.clear();
+        correct(ownerToken(), canceled, "{\"version\":0,\"status\":\"COMPLETED\"}").andExpect(status().isOk());
+        em.clear();
+        assertThat(statusOf(canceled)).isEqualTo("COMPLETED");
+        assertThat(canceledAtOf(canceled)).isNull();
+    }
+
     @Test
     @DisplayName("R25 사장이 노쇼를 취소로 정정: 200·version +1, STATUS 이력 행이 V2 CHECK를 지나 이전·이후 상태·사유·수정자와 함께 저장된다")
     void ownerCorrectsStatusAndTheRowIsStored() throws Exception {

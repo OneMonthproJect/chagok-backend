@@ -110,7 +110,9 @@ class InsightsControllerTest {
             new ReportResponse.Reservations(0, Map.of("CANCELED", 0L), java.util.Collections.singletonMap("CANCELED", null), null, null, 0, 0, 0, 0),
             List.of(new ReportResponse.DayCount(TODAY, 0, 0)), List.of(), List.of(), List.of(),
             new ReportResponse.Visits(0, 0, 0, 0, null), new ReportResponse.Contacts(0, Map.of(), Map.of(), 0),
-            new ReportResponse.CanceledNotRebooked(0, List.of()), List.of(), List.of(), List.of());
+            new ReportResponse.CanceledNotRebooked(0, List.of()),
+            new ReportResponse.Cancellations(0, 0, 0, null, Map.of("SAME_DAY", 0L, "D1_2", 0L, "D3_7", 0L, "D8_PLUS", 0L)),
+            List.of(), List.of(), List.of());
         when(reportService.report(eq(1L), any(), any())).thenReturn(report);
 
         mvc.perform(get("/api/insights/report").param("from", "2026-11-24").param("to", "2026-11-30").header("Authorization", token("OWNER")))
@@ -119,6 +121,10 @@ class InsightsControllerTest {
             .andExpect(jsonPath("$.data.sampleSufficient").doesNotExist())   // PM #315 ①: 10건 경향 기준 없앰
             .andExpect(jsonPath("$.data.byDay[0].date").value("2026-11-30"))
             .andExpect(jsonPath("$.data.byWeekdayHour").isArray())
+            .andExpect(jsonPath("$.data.cancellations.withTime").value(0))                  // ㉑ 새 블록
+            .andExpect(jsonPath("$.data.cancellations.rebookedWithin14DaysRate").hasJsonPath())
+            .andExpect(jsonPath("$.data.cancellations.rebookedWithin14DaysRate").isEmpty())
+            .andExpect(jsonPath("$.data.cancellations.leadTime.SAME_DAY").value(0))
             .andExpect(jsonPath("$.data.reservations.cancelRate").hasJsonPath())
             .andExpect(jsonPath("$.data.reservations.cancelRate").isEmpty())
             .andExpect(jsonPath("$.data.reservations.byStatusRate.CANCELED").hasJsonPath())

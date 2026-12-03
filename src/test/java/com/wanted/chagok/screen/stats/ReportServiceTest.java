@@ -17,6 +17,7 @@ import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
 import com.wanted.chagok.domain.maintenance.api.RecordCount;
+import com.wanted.chagok.domain.reservation.api.CancellationSummary;
 import com.wanted.chagok.domain.reservation.api.ReservationReader;
 import com.wanted.chagok.domain.reservation.api.ReservationStat;
 import com.wanted.chagok.global.config.ClockConfig;
@@ -64,6 +65,27 @@ class ReportServiceTest {
         when(contacts.findContactsInPeriod(anyLong(), any(), any())).thenReturn(List.of());
         when(maintenance.countRecordsByItemAndType(anyLong(), any(), any())).thenReturn(List.of());
         when(reservations.findStatsInPeriod(anyLong(), any(), any())).thenReturn(List.of());
+        when(reservations.summarizeCancellations(anyLong(), any())).thenReturn(new CancellationSummary(0, 0, 0, LEAD_ZERO));
+    }
+
+    private static final Map<String, Long> LEAD_ZERO = Map.of("SAME_DAY", 0L, "D1_2", 0L, "D3_7", 0L, "D8_PLUS", 0L);
+
+    @Test
+    @DisplayName("취소 시각 지표(㉑): reservation 집계를 그대로 옮기고 14일 안 재예약 비율만 더한다 — 분모 withTime, 0이면 null")
+    void cancellationsBlock() {
+        Map<String, Long> lead = Map.of("SAME_DAY", 1L, "D1_2", 2L, "D3_7", 0L, "D8_PLUS", 1L);
+        when(reservations.summarizeCancellations(anyLong(), any())).thenReturn(new CancellationSummary(4, 3, 1, lead));
+
+        ReportResponse.Cancellations c = service.report(SHOP, null, null).cancellations();
+
+        assertThat(c.withTime()).isEqualTo(4);
+        assertThat(c.withoutTime()).isEqualTo(3);
+        assertThat(c.rebookedWithin14Days()).isEqualTo(1);
+        assertThat(c.rebookedWithin14DaysRate()).isEqualTo(0.25);
+        assertThat(c.leadTime()).isEqualTo(lead);
+
+        when(reservations.summarizeCancellations(anyLong(), any())).thenReturn(new CancellationSummary(0, 2, 0, LEAD_ZERO));
+        assertThat(service.report(SHOP, null, null).cancellations().rebookedWithin14DaysRate()).isNull();
     }
 
     private static ReservationStat r(long id, long vehicle, String at, String status, long assignee) {

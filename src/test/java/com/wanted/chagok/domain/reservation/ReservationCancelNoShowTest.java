@@ -43,9 +43,10 @@ class ReservationCancelNoShowTest {
     void cancel(ReservationStatus from) {
         Reservation r = loaded(from, 0);
 
-        r.cancel(0);
+        r.cancel(0, AT);
 
         assertThat(r.getStatus()).isEqualTo(ReservationStatus.CANCELED);
+        assertThat(r.getCanceledAt()).isEqualTo(AT); // ㉑ 취소 시각을 남긴다
     }
 
     @ParameterizedTest
@@ -54,7 +55,7 @@ class ReservationCancelNoShowTest {
     void cancelFinished(ReservationStatus from) {
         Reservation r = loaded(from, 1);
 
-        assertCode(() -> r.cancel(1), ErrorCode.INVALID_STATUS_TRANSITION);
+        assertCode(() -> r.cancel(1, AT), ErrorCode.INVALID_STATUS_TRANSITION);
         assertThat(r.getStatus()).isEqualTo(from);
     }
 
@@ -63,7 +64,7 @@ class ReservationCancelNoShowTest {
     void cancelStatusBeforeVersion() {
         Reservation r = loaded(ReservationStatus.COMPLETED, 1);
 
-        assertCode(() -> r.cancel(0), ErrorCode.INVALID_STATUS_TRANSITION);
+        assertCode(() -> r.cancel(0, AT), ErrorCode.INVALID_STATUS_TRANSITION);
     }
 
     @Test
@@ -71,7 +72,7 @@ class ReservationCancelNoShowTest {
     void cancelStaleVersion() {
         Reservation r = loaded(ReservationStatus.RESERVED, 1);
 
-        assertCode(() -> r.cancel(0), ErrorCode.CONCURRENT_MODIFICATION);
+        assertCode(() -> r.cancel(0, AT), ErrorCode.CONCURRENT_MODIFICATION);
         assertThat(r.getStatus()).isEqualTo(ReservationStatus.RESERVED);
     }
 
@@ -80,8 +81,8 @@ class ReservationCancelNoShowTest {
     void cancelOtherVersions() {
         Reservation r = loaded(ReservationStatus.RESERVED, 1);
 
-        assertCode(() -> r.cancel(5), ErrorCode.CONCURRENT_MODIFICATION);
-        assertCode(() -> r.cancel(-1), ErrorCode.CONCURRENT_MODIFICATION);
+        assertCode(() -> r.cancel(5, AT), ErrorCode.CONCURRENT_MODIFICATION);
+        assertCode(() -> r.cancel(-1, AT), ErrorCode.CONCURRENT_MODIFICATION);
     }
 
     // ---- 노쇼 (21) ----

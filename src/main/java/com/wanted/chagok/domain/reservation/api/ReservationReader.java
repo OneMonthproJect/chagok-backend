@@ -90,6 +90,13 @@ public interface ReservationReader {
                                                       Map<Long, List<LocalDate>> visitDates);
 
     /**
+     * 취소 시각(㉑ {@code canceled_at}) 기준 취소 집계 (58 {@code cancellations}, 계약 chagok-docs#317 issuecomment-7371208653).
+     * {@code canceled} 중 취소 예약만 본다. 취소 시각이 없으면 {@code withoutTime}으로만 세고, 14일 안 재예약은 같은 차량에 등록 시각 ≥ 취소 시각인
+     * 취소·노쇼 아닌 예약으로 가른다. 「취소 후 미재예약」({@link #findCanceledNotRebooked})과 다른 지표다. 차량 예약은 이 메서드가 한 번에 읽는다.
+     */
+    CancellationSummary summarizeCancellations(long shopId, Collection<ReservationStat> canceled);
+
+    /**
      * 「연락 후 미예약」의 예약 쪽 판정 한 곳 (04, 57 {@code CONTACTED_NO_RESERVATION}·58 제안 R3 공통, chagok-docs#315 issuecomment-7368697732 ③).
      * 묶음(호출하는 쪽의 고객)마다 연락 시각과 차량들을 받아, 그 차량 중 하나라도 유효 예약({@link #findActiveByVehicleIds}와 같은 정의)이 있거나
      * 연락 시각 <b>뒤에 등록된</b> 예약(상태 무관)이 있는 묶음의 키를 돌려준다. 차량 예약은 이 메서드가 한 번에 읽는다.

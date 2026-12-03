@@ -64,6 +64,11 @@ class QueryDateRangeHttpDbTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
                 .andExpect(jsonPath("$.error.fieldErrors[0].field").value("to"));
+            // 1000년 미만 from — MySQL은 받아서 500은 아니지만 58과 같은 규칙으로 400(15·30·42는 이번에 200 → 400)
+            mvc.perform(get(path).param("from", "0999-12-31").param("to", "1000-01-01").header("Authorization", ownerToken()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("from"));
         }
     }
 }

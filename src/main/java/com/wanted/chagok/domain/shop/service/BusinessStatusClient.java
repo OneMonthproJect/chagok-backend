@@ -51,12 +51,10 @@ public class BusinessStatusClient {
         }
         long started = System.nanoTime();
         try {
-            byte[] body = restClient.post()
+            byte[] body = PublicDataHttp.readBody(restClient.post()
                 .uri("/api/nts-businessman/v1/status?serviceKey={key}&returnType=JSON", Map.of("key", serviceKey))
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(JSON.writeValueAsString(Map.of("b_no", new String[] {brn})))
-                .retrieve()
-                .body(byte[].class);
+                .body(JSON.writeValueAsString(Map.of("b_no", new String[] {brn}))));
             Result result = parse(body, brn);
             log.info("public-data nts result={} elapsedMs={}", result.kind(), elapsedMs(started));
             return result;

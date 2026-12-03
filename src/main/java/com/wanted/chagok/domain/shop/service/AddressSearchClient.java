@@ -53,11 +53,9 @@ public class AddressSearchClient {
         }
         long started = System.nanoTime();
         try {
-            byte[] body = restClient.get()
+            byte[] body = PublicDataHttp.readBody(restClient.get()
                 .uri("/addrlink/addrLinkApi.do?confmKey={key}&currentPage={page}&countPerPage={size}&keyword={keyword}&resultType=json",
-                    Map.of("key", apiKey, "page", page + 1, "size", size, "keyword", keyword))
-                .retrieve()
-                .body(byte[].class);
+                    Map.of("key", apiKey, "page", page + 1, "size", size, "keyword", keyword)));
             Result result = parse(body, page, size);
             log.info("public-data juso result={} elapsedMs={}", result.kind(), elapsedMs(started));
             return result;

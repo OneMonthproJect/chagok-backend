@@ -169,6 +169,26 @@ class AddressSearchClientTest {
     }
 
     @Test
+    @DisplayName("3xx 리다이렉트는 따라가지 않는다(키가 든 URL이 다른 곳으로 가지 않음) → 한 번만 부르고 UNAVAILABLE (PM 리뷰 #211 2)")
+    void redirectNotFollowed() {
+        server.respond(302, "").header("Location", server.baseUrl() + "/elsewhere");
+
+        assertThat(client(KEY).search("세종대로", 0, 10).kind()).isEqualTo(Kind.UNAVAILABLE);
+        assertThat(server.calls()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("응답이 1MB를 넘으면 해석하지 않고 UNAVAILABLE — 정상 모양이어도 (PM 리뷰 #211 1)")
+    void responseSizeLimit() {
+        String ok = "{\"results\":{\"common\":{\"errorCode\":\"0\",\"totalCount\":\"0\"},\"juso\":[]}}";
+        server.respondBytes(200, (ok + " ".repeat(PublicDataHttp.MAX_RESPONSE_BYTES)).getBytes(StandardCharsets.UTF_8));
+        assertThat(client(KEY).search("세종대로", 0, 10).kind()).isEqualTo(Kind.UNAVAILABLE);
+
+        server.respond(200, ok + " ".repeat(1024)); // 상한 안의 공백은 그대로 정상
+        assertThat(client(KEY).search("세종대로", 0, 10).kind()).isEqualTo(Kind.OK);
+    }
+
+    @Test
     @DisplayName("로그에 키·검색어·응답 원문이 남지 않는다 (실패해도)")
     void logsWithoutSecrets(CapturedOutput output) {
         server.respond(200, "{\"results\":{\"common\":{\"errorCode\":\"0\",\"totalCount\":\"1\"},\"juso\":[{\"roadAddr\":\"비밀로112\",\"jibunAddr\":\"\",\"zipNo\":\"00000\"}]}}");

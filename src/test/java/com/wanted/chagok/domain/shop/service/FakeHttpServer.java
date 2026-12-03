@@ -4,6 +4,8 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -18,6 +20,7 @@ final class FakeHttpServer implements AutoCloseable {
     private final AtomicReference<String> requestBody = new AtomicReference<>();
     private final AtomicReference<String> method = new AtomicReference<>();
     private final AtomicInteger calls = new AtomicInteger();
+    private final Map<String, String> extraHeaders = new ConcurrentHashMap<>();
 
     private volatile int status = 200;
     private volatile String contentType = "application/json;charset=UTF-8";
@@ -39,6 +42,7 @@ final class FakeHttpServer implements AutoCloseable {
                 }
             }
             exchange.getResponseHeaders().set("Content-Type", contentType);
+            extraHeaders.forEach((name, value) -> exchange.getResponseHeaders().set(name, value));
             exchange.sendResponseHeaders(status, body.length == 0 ? -1 : body.length);
             if (body.length > 0) {
                 exchange.getResponseBody().write(body);
@@ -55,6 +59,19 @@ final class FakeHttpServer implements AutoCloseable {
     FakeHttpServer respond(int status, String json) {
         this.status = status;
         this.body = json.getBytes(StandardCharsets.UTF_8);
+        return this;
+    }
+
+    /** 모든 응답에 붙일 헤더(리다이렉트 시험의 Location 등) */
+    FakeHttpServer header(String name, String value) {
+        extraHeaders.put(name, value);
+        return this;
+    }
+
+    /** 본문 바이트를 그대로(크기 상한 시험) */
+    FakeHttpServer respondBytes(int status, byte[] bytes) {
+        this.status = status;
+        this.body = bytes;
         return this;
     }
 

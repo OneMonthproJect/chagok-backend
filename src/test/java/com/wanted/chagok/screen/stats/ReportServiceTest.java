@@ -87,6 +87,8 @@ class ReportServiceTest {
         assertThat(report.reservations().total()).isZero();
         assertThat(report.reservations().byStatus()).containsOnlyKeys("RESERVED", "IN_PROGRESS", "COMPLETED", "CANCELED", "NO_SHOW");
         assertThat(report.reservations().cancelRate()).isNull();
+        assertThat(report.reservations().byStatusRate()).containsOnlyKeys("RESERVED", "IN_PROGRESS", "COMPLETED", "CANCELED", "NO_SHOW")
+            .allSatisfy((k, v) -> assertThat(v).isNull()); // 분모 0 → 비율 null(0%가 아님)
         assertThat(report.reservations().noShowRate()).isNull();
         assertThat(report.visits().returningRate()).isNull();
         assertThat(report.contacts().conversionRate()).isNull();
@@ -105,9 +107,9 @@ class ReportServiceTest {
             r(3, 3, "2026-11-26T10:00", "CANCELED", 1),
             r(4, 4, "2026-11-30T17:00", "RESERVED", 1)),  // 오늘 15시 이후 — 아직 지나지 않음
             List.of(r(9, 9, "2026-11-20T10:00", "CANCELED", 1), r(10, 9, "2026-11-21T10:00", "COMPLETED", 1)));
-        when(reservations.findStatsByVehicleIds(eq(SHOP), any())).thenReturn(List.of(r(3, 3, "2026-11-26T10:00", "CANCELED", 1)));
         when(maintenance.findVisitDates(eq(SHOP), any())).thenReturn(Map.of());
-        when(customers.findVehicleSummaries(eq(SHOP), any())).thenReturn(Map.of(3L, new VehicleSummary(3, "33다0003", 30, "고객30", "010", true)));
+        when(reservations.findCanceledNotRebooked(eq(SHOP), any(), any())).thenReturn(Map.of(3L, r(3, 3, "2026-11-26T10:00", "CANCELED", 1)));
+        when(customers.findWorkableVehicleSummaries(eq(SHOP), any())).thenReturn(Map.of(3L, new VehicleSummary(3, "33다0003", 30, "고객30", "010", true)));
         when(staff.findNames(eq(SHOP), any())).thenReturn(Map.of(1L, "박사장"));
 
         ReportResponse.Reservations stats = service.report(SHOP, FROM, TO).reservations();
@@ -118,6 +120,8 @@ class ReportServiceTest {
         assertThat(stats.noShowRate()).isEqualTo(0.5); // 노쇼 1 / (지난 예약 1·2 — 취소 3 제외, 4는 미래)
         assertThat(stats.previousTotal()).isEqualTo(2);
         assertThat(stats.previousCanceled()).isEqualTo(1);
+        assertThat(stats.totalChange()).isEqualTo(2);
+        assertThat(stats.byStatusRate()).containsEntry("CANCELED", 0.25).containsEntry("COMPLETED", 0.25).containsEntry("IN_PROGRESS", 0.0);
     }
 
     @Test
@@ -129,9 +133,7 @@ class ReportServiceTest {
             r(2, 2, "2026-11-24T10:30", "COMPLETED", 1),
             r(3, 3, "2026-11-24T14:00", "RESERVED", 1),
             r(4, 4, "2026-11-24T14:00", "CANCELED", 1)));
-        when(reservations.findStatsByVehicleIds(eq(SHOP), any())).thenReturn(List.of());
         when(maintenance.findVisitDates(eq(SHOP), any())).thenReturn(Map.of());
-        when(customers.findVehicleSummaries(eq(SHOP), any())).thenReturn(Map.of());
         when(staff.findNames(eq(SHOP), any())).thenReturn(Map.of());
 
         ReportResponse report = service.report(SHOP, from, TO);
@@ -192,6 +194,9 @@ class ReportServiceTest {
             new ReservationStat(1, 1, contacted.plusDays(7), "RESERVED", 1, contacted.plusHours(3)),   // 고객 10: 연락 뒤 등록 → 전환
             new ReservationStat(2, 2, contacted.plusDays(30), "RESERVED", 1, contacted.plusDays(15)),  // 고객 20: 15일 뒤 등록 → 아님
             new ReservationStat(3, 3, contacted.plusDays(3), "RESERVED", 1, contacted.minusDays(1)))); // 고객 30: 연락 전 등록 → 아님
+        // R3는 활성 고객만 — 고객 30은 비활성(활성 차량 요약에 없음)
+        when(customers.findWorkableVehicleSummaries(eq(SHOP), any())).thenReturn(Map.of(
+            1L, new VehicleSummary(1, "11가0001", 10, "고객10", "010", true), 2L, new VehicleSummary(2, "22나0002", 20, "고객20", "010", true)));
 
         ReportResponse report = service.report(SHOP, FROM, TO);
 
@@ -200,7 +205,28 @@ class ReportServiceTest {
         assertThat(report.contacts().contactedCustomers()).isEqualTo(3);
         assertThat(report.contacts().convertedCustomers()).isEqualTo(1);
         assertThat(report.contacts().conversionRate()).isEqualTo(0.3333);
-        assertThat(report.suggestions()).extracting(ReportResponse.Suggestion::id).containsExactly("R3");
+        assertThat(report.contacts().byResultRate()).containsEntry("ABSENT", 0.5).containsEntry("RESERVED", 0.25);
+        assertThat(report.contacts().activeNotConvertedCustomers()).isEqualTo(1); // 고객 20만(30은 비활성)
+        assertThat(report.suggestions()).singleElement().satisfies(s -> {
+            assertThat(s.id()).isEqualTo("R3");
+            assertThat(s.message()).isEqualTo("연락했지만 아직 예약이 확인되지 않은 고객 1명이 있습니다.");
+        });
+    }
+
+    @Test
+    @DisplayName("연락 후 예약 14일 경계: 연락 시각 + 14일 정각 등록은 전환, + 14일 1분은 아님")
+    void contactConversionBoundary() {
+        LocalDateTime contacted = LocalDateTime.parse("2026-11-24T09:00");
+        when(contacts.findContactsInPeriod(SHOP, FROM.atStartOfDay(), TO.plusDays(1).atStartOfDay())).thenReturn(List.of(
+            new ContactRef(10, "ABSENT", contacted), new ContactRef(20, "ABSENT", contacted)));
+        when(customers.findVehicleCustomerIds(SHOP)).thenReturn(Map.of(1L, 10L, 2L, 20L));
+        when(maintenance.findVisitDates(eq(SHOP), any())).thenReturn(Map.of());
+        when(customers.findWorkableVehicleSummaries(eq(SHOP), any())).thenReturn(Map.of());
+        when(reservations.findStatsByVehicleIds(eq(SHOP), any())).thenReturn(List.of(
+            new ReservationStat(1, 1, contacted.plusDays(20), "RESERVED", 1, contacted.plusDays(14)),
+            new ReservationStat(2, 2, contacted.plusDays(20), "RESERVED", 1, contacted.plusDays(14).plusMinutes(1))));
+
+        assertThat(service.report(SHOP, FROM, TO).contacts().convertedCustomers()).isEqualTo(1);
     }
 
     @Test

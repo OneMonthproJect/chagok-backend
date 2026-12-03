@@ -72,21 +72,38 @@ class InsightsDbTest {
         jdbc.update("INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at) VALUES (?, ?, 'CONTACTED', NULL, ?, ?, NOW())",
             shopB, b.customer, today.minusDays(2).atTime(10, 0), b.staff);
         record(b, b.vehicle1, today.minusDays(2), "DECLINE");
+
+        // A의 익명화 고객 차량·비활성 차량: 사흘 전 취소 예약이 있어도 업무 목록·제안에서 빠져야 한다(계약 0장)
+        long anonymized = insert("INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at) "
+            + "VALUES (" + shopA + ", '익명', '000-0000-0000', FALSE, 'ANONYMIZED', NOW(), NOW(), NOW())");
+        anonymizedVehicle = insert("INSERT INTO vehicle (shop_id, customer_id, plate_number, model, created_at, updated_at) VALUES ("
+            + shopA + ", " + anonymized + ", 'ins-anon', '아반떼', NOW(), NOW())");
+        inactiveVehicle = insert("INSERT INTO vehicle (shop_id, customer_id, plate_number, model, active, created_at, updated_at) VALUES ("
+            + shopA + ", " + a.customer + ", 'ins-off', '아반떼', FALSE, NOW(), NOW())");
+        reservation(a, anonymizedVehicle, today.minusDays(3).atTime(10, 0), "CANCELED");
+        reservation(a, inactiveVehicle, today.minusDays(3).atTime(11, 0), "CANCELED");
     }
+
+    private long anonymizedVehicle;
+    private long inactiveVehicle;
 
     @Test
     @DisplayName("58: 실제 쿼리로 예약·상태·취소율·방문·재방문·연락·항목별 기록을 세고, B 정비소 데이터는 없다")
     void reportCountsOnlyOwnShop() {
         ReportResponse report = reportService.report(shopA, today.minusDays(6), today);
 
-        assertThat(report.reservations().total()).isEqualTo(3);
-        assertThat(report.reservations().byStatus()).containsEntry("COMPLETED", 1L).containsEntry("CANCELED", 1L).containsEntry("RESERVED", 1L);
-        assertThat(report.reservations().cancelRate()).isEqualTo(0.3333);
+        // 예약 집계에는 익명화·비활성 차량의 취소 2건도 들어간다(이력) — 5건 중 취소 3
+        assertThat(report.reservations().total()).isEqualTo(5);
+        assertThat(report.reservations().byStatus()).containsEntry("COMPLETED", 1L).containsEntry("CANCELED", 3L).containsEntry("RESERVED", 1L);
+        assertThat(report.reservations().cancelRate()).isEqualTo(0.6);
         assertThat(report.visits()).isEqualTo(new ReportResponse.Visits(1, 1, 1, 1, 1.0));
         assertThat(report.contacts().total()).isEqualTo(1);
         assertThat(report.contacts().byResult()).containsEntry("ABSENT", 1L).containsEntry("CONTACTED", 0L);
         assertThat(report.contacts().convertedCustomers()).isZero();
+        // 취소 후 미재예약 목록은 활성 고객의 활성 차량만(57과 같은 정의) — 익명화·비활성 차량은 빠진다
         assertThat(report.canceledNotRebooked().count()).isEqualTo(1);
+        assertThat(report.canceledNotRebooked().items()).extracting(ReportResponse.CanceledItem::vehicleId)
+            .doesNotContain(anonymizedVehicle, inactiveVehicle);
         assertThat(report.byItem()).singleElement().satisfies(item -> {
             assertThat(item.total()).isEqualTo(1);
             assertThat(item.byType()).containsEntry("REPLACE", 1L).containsEntry("DECLINE", 0L);
@@ -108,7 +125,9 @@ class InsightsDbTest {
 
         assertThat(tasks.get("PAST_DUE_RESERVATION").count()).isEqualTo(1);
         assertThat(tasks.get("CONTACTED_NO_RESERVATION").count()).isEqualTo(1);
-        assertThat(tasks.get("CANCELED_NOT_REBOOKED").count()).isEqualTo(1);
+        assertThat(tasks.get("CANCELED_NOT_REBOOKED").count()).isEqualTo(1); // 익명화·비활성 차량 취소는 빠진다
+        assertThat(tasks.get("CANCELED_NOT_REBOOKED").items()).extracting(BriefingResponse.TaskItem::vehicleId)
+            .doesNotContain(anonymizedVehicle, inactiveVehicle);
         assertThat(tasks.get("CANCELED_NOT_REBOOKED").items()).singleElement()
             .satisfies(i -> assertThat(i.date()).isEqualTo(today.minusDays(2)));
         assertThat(briefing.distinctCustomerCount()).isEqualTo(1);

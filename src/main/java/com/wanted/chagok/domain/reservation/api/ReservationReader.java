@@ -77,6 +77,16 @@ public interface ReservationReader {
     /** 운영 집계(04): 그 차량들의 예약 전부(상태·날짜 무관). 입력이 비어 있으면 빈 목록. */
     List<ReservationStat> findStatsByVehicleIds(long shopId, Collection<Long> vehicleIds);
 
+    /**
+     * 「취소 후 미재예약」 판정 (04, 57·58 공통 — 계약 chagok-docs#317). {@code canceled} 중 취소 예약만 보고, 그 차량의 가장 늦은 취소 예약 시각 이후
+     * 취소 아닌 예약도 그 날짜 이후 방문도 없으면 미재예약이다(취소 처리 시각 미사용, ㉑ 전). 차량 예약은 이 메서드가 한 번에 읽고,
+     * 방문 날짜는 호출하는 쪽이 {@code maintenance.api findVisitDates}로 넘긴다.
+     *
+     * @return 미재예약 차량 → 기준 취소 예약, 기준 시각이 늦은 순
+     */
+    Map<Long, ReservationStat> findCanceledNotRebooked(long shopId, Collection<ReservationStat> canceled,
+                                                      Map<Long, List<LocalDate>> visitDates);
+
     /** 운영 브리핑(57): 「처리 필요」 예약 — {@code RESERVED}인데 예약 시각이 지금보다 이전(D-23, {@code Reservation.needsAction}과 같은 판정). */
     List<ReservationStat> findNeedsAction(long shopId);
 }

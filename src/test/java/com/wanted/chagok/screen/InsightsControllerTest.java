@@ -107,9 +107,9 @@ class InsightsControllerTest {
     void report_paramsAndNullRates() throws Exception {
         ReportResponse report = new ReportResponse(new ReportResponse.Period(TODAY.minusDays(6), TODAY, 7),
             new ReportResponse.Period(TODAY.minusDays(13), TODAY.minusDays(7), 7), false,
-            new ReportResponse.Reservations(0, Map.of("CANCELED", 0L), null, null, 0, 0),
+            new ReportResponse.Reservations(0, Map.of("CANCELED", 0L), java.util.Collections.singletonMap("CANCELED", null), null, null, 0, 0, 0),
             List.of(new ReportResponse.DayCount(TODAY, 0, 0)), List.of(), List.of(), List.of(),
-            new ReportResponse.Visits(0, 0, 0, 0, null), new ReportResponse.Contacts(0, Map.of(), 0, 0, null),
+            new ReportResponse.Visits(0, 0, 0, 0, null), new ReportResponse.Contacts(0, Map.of(), Map.of(), 0, 0, null, 0),
             new ReportResponse.CanceledNotRebooked(0, List.of()), List.of(), List.of(), List.of());
         when(reportService.report(eq(1L), any(), any())).thenReturn(report);
 
@@ -121,6 +121,10 @@ class InsightsControllerTest {
             .andExpect(jsonPath("$.data.byWeekdayHour").isArray())
             .andExpect(jsonPath("$.data.reservations.cancelRate").hasJsonPath())
             .andExpect(jsonPath("$.data.reservations.cancelRate").isEmpty())
+            .andExpect(jsonPath("$.data.reservations.byStatusRate.CANCELED").hasJsonPath())
+            .andExpect(jsonPath("$.data.reservations.byStatusRate.CANCELED").isEmpty())
+            .andExpect(jsonPath("$.data.reservations.totalChange").value(0))
+            .andExpect(jsonPath("$.data.contacts.activeNotConvertedCustomers").value(0))
             .andExpect(jsonPath("$.data.visits.returningRate").isEmpty())
             .andExpect(jsonPath("$.data.suggestions").isArray());
         verify(reportService).report(1L, LocalDate.parse("2026-11-24"), TODAY);

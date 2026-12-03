@@ -32,13 +32,15 @@ public record ReportResponse(
     /**
      * @param total          기간 안 예약 시각인 예약(모든 상태)
      * @param byStatus       상태 → 건수(5개 상태 모두, 0 포함)
+     * @param byStatusRate   상태 → 건수 / total(0~1). total 0이면 값이 null
      * @param cancelRate     취소 / total. total 0이면 null
      * @param noShowRate     노쇼 / (지난 예약 중 취소 아닌 것). 분모 0이면 null
      * @param previousTotal  이전 기간 total
      * @param previousCanceled 이전 기간 취소 건수
+     * @param totalChange    total − previousTotal (이전 기간 대비 차이)
      */
-    public record Reservations(long total, Map<String, Long> byStatus, Double cancelRate, Double noShowRate, long previousTotal,
-                               long previousCanceled) {
+    public record Reservations(long total, Map<String, Long> byStatus, Map<String, Double> byStatusRate, Double cancelRate,
+                               Double noShowRate, long previousTotal, long previousCanceled, long totalChange) {
     }
 
     /** 날짜별 추이(기간의 모든 날짜, 0 포함). @param reservations 취소 제외 예약, @param canceled 취소 예약 */
@@ -63,15 +65,17 @@ public record ReportResponse(
     /**
      * @param total              기간 안 연락 기록 수
      * @param byResult           결과 → 건수(6개 모두, 0 포함)
+     * @param byResultRate       결과 → 건수 / total(0~1). total 0이면 값이 null
      * @param contactedCustomers 기간 안 연락한 고객 수
      * @param convertedCustomers 그중 연락 뒤 14일 안 그 고객 차량에 예약이 새로 생긴 고객 수
      * @param conversionRate     converted / contacted. contacted 0이면 null
+     * @param activeNotConvertedCustomers 연락했지만 아직 예약이 확인되지 않은 활성 고객 수(제안 R3, 익명화·비활성 제외)
      */
-    public record Contacts(long total, Map<String, Long> byResult, long contactedCustomers, long convertedCustomers,
-                           Double conversionRate) {
+    public record Contacts(long total, Map<String, Long> byResult, Map<String, Double> byResultRate, long contactedCustomers,
+                           long convertedCustomers, Double conversionRate, long activeNotConvertedCustomers) {
     }
 
-    /** @param items 최대 20(최근 취소 예약 순) */
+    /** 활성 고객의 활성 차량만(57과 같은 정의). @param items 최대 20(최근 취소 예약 순) */
     public record CanceledNotRebooked(long count, List<CanceledItem> items) {
     }
 

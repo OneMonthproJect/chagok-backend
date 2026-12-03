@@ -9,7 +9,6 @@ import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
 import com.wanted.chagok.domain.maintenance.api.RecordCount;
-import com.wanted.chagok.domain.reservation.api.ReservationFollowUp;
 import com.wanted.chagok.domain.reservation.api.ReservationReader;
 import com.wanted.chagok.domain.reservation.api.ReservationStat;
 import com.wanted.chagok.global.error.BusinessException;
@@ -36,7 +35,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * API 58 운영 분석 (P1-보완 04, 사장 전용, 계약 chagok-docs#317 issuecomment-7344348004). 저장 없이 도메인 {@code api}를 읽어 산식 표대로
- * 센다. 방문·재방문은 30과 같은 {@link CustomerStatsService#visitStats}, 취소 후 미재예약은 57과 같은 {@link ReservationFollowUp}.
+ * 센다. 방문·재방문은 30과 같은 {@link CustomerStatsService#visitStats}, 취소 후 미재예약은 57과 같은 reservation {@code findCanceledNotRebooked}.
+ * 업무 목록·제안(취소 후 미재예약·R2·R3)은 57처럼 활성 고객·활성 차량만 센다(계약 0장 — 익명화·비활성은 연락·예약할 수 없음).
  * 분모가 0이면 비율은 null, 표본(기간 예약 취소 제외) 10건 미만이면 경향 제안을 만들지 않는다. 영업시간·휴무·수용량 데이터가 없어
  * 「가동률」·「예약 가능」을 계산하지 않는다.
  */
@@ -139,8 +139,10 @@ public class ReportService {
         // 노쇼율 분모: 예약 시각이 지난 예약 중 취소 아닌 것(아직 오지 않은 예약은 노쇼가 될 수 없다)
         long past = reservations.stream().filter(r -> !r.canceled() && r.reservedAt().isBefore(now)).count();
         long previousCanceled = previous.stream().filter(ReservationStat::canceled).count();
-        return new ReportResponse.Reservations(total, byStatus, rate(canceled, total), rate(byStatus.get("NO_SHOW"), past),
-            previous.size(), previousCanceled);
+        Map<String, Double> byStatusRate = new LinkedHashMap<>();
+        byStatus.forEach((status, count) -> byStatusRate.put(status, rate(count, total)));
+        return new ReportResponse.Reservations(total, byStatus, byStatusRate, rate(canceled, total), rate(byStatus.get("NO_SHOW"), past),
+            previous.size(), previousCanceled, total - previous.size());
     }
 
     /** 날짜별 예약(취소 제외)·취소 수 — 기간의 모든 날짜를 0으로 채워 선 그래프가 끊기지 않게 한다 */
@@ -181,8 +183,11 @@ public class ReportService {
         Map<String, Long> byResult = new LinkedHashMap<>();
         RESULTS.forEach(r -> byResult.put(r, 0L));
         contacts.forEach(c -> byResult.merge(c.result(), 1L, Long::sum));
+        Map<String, Double> byResultRate = new LinkedHashMap<>();
+        byResult.forEach((result, count) -> byResultRate.put(result, rate(count, contacts.size())));
         Set<Long> contacted = contacts.stream().map(ContactRef::customerId).collect(Collectors.toSet());
         long converted = 0;
+        long activeNotConverted = 0;
         if (!contacted.isEmpty()) {
             Map<Long, List<Long>> vehiclesByCustomer = new HashMap<>();
             customerReader.findVehicleCustomerIds(shopId).forEach((vehicleId, customerId) -> {
@@ -194,14 +199,20 @@ public class ReportService {
             Map<Long, List<ReservationStat>> byVehicle = reservationReader.findStatsByVehicleIds(shopId, vehicleIds).stream()
                 .collect(Collectors.groupingBy(ReservationStat::vehicleId));
             Map<Long, List<ContactRef>> contactsByCustomer = contacts.stream().collect(Collectors.groupingBy(ContactRef::customerId));
-            converted = contacted.stream().filter(customerId -> {
+            Set<Long> convertedIds = contacted.stream().filter(customerId -> {
                 List<ReservationStat> owned = vehiclesByCustomer.getOrDefault(customerId, List.of()).stream()
                     .flatMap(v -> byVehicle.getOrDefault(v, List.of()).stream()).toList();
                 return contactsByCustomer.get(customerId).stream().anyMatch(c -> owned.stream().anyMatch(r -> r.createdAt() != null
                     && r.createdAt().isAfter(c.contactedAt()) && !r.createdAt().isAfter(c.contactedAt().plusDays(CONVERSION_DAYS))));
-            }).count();
+            }).collect(Collectors.toSet());
+            converted = convertedIds.size();
+            // R3(제안)는 연락·예약할 수 있는 활성 고객만 센다 — 활성 고객의 활성 차량이 하나라도 있는 고객
+            Set<Long> activeCustomers = customerReader.findWorkableVehicleSummaries(shopId, vehicleIds).values().stream()
+                .map(VehicleSummary::customerId).collect(Collectors.toSet());
+            activeNotConverted = contacted.stream().filter(id -> !convertedIds.contains(id) && activeCustomers.contains(id)).count();
         }
-        return new ReportResponse.Contacts(contacts.size(), byResult, contacted.size(), converted, rate(converted, contacted.size()));
+        return new ReportResponse.Contacts(contacts.size(), byResult, byResultRate, contacted.size(), converted,
+            rate(converted, contacted.size()), activeNotConverted);
     }
 
     private ReportResponse.CanceledNotRebooked canceledNotRebooked(long shopId, List<ReservationStat> reservations) {
@@ -210,17 +221,19 @@ public class ReportService {
         if (vehicleIds.isEmpty()) {
             return new ReportResponse.CanceledNotRebooked(0, List.of());
         }
-        Map<Long, ReservationStat> notRebooked = ReservationFollowUp.notRebooked(canceled,
-            reservationReader.findStatsByVehicleIds(shopId, vehicleIds), maintenanceReader.findVisitDates(shopId, vehicleIds));
-        Map<Long, VehicleSummary> summaries = customerReader.findVehicleSummaries(shopId, notRebooked.keySet());
-        List<ReportResponse.CanceledItem> items = notRebooked.values().stream().limit(LIST_LIMIT)
+        Map<Long, ReservationStat> notRebooked = reservationReader.findCanceledNotRebooked(shopId, canceled,
+            maintenanceReader.findVisitDates(shopId, vehicleIds));
+        // 57과 같은 정의: 활성 고객의 활성 차량만(익명화·비활성은 연락·예약할 수 없음)
+        Map<Long, VehicleSummary> workable = customerReader.findWorkableVehicleSummaries(shopId, notRebooked.keySet());
+        List<ReportResponse.CanceledItem> matched = notRebooked.values().stream()
+            .filter(r -> workable.containsKey(r.vehicleId()))
             .map(r -> {
-                VehicleSummary v = summaries.get(r.vehicleId());
-                return new ReportResponse.CanceledItem(r.vehicleId(), v == null ? "" : v.plateNumber(), v == null ? 0 : v.customerId(),
-                    v == null ? "" : v.customerName(), r.reservedAt().toLocalDate());
+                VehicleSummary v = workable.get(r.vehicleId());
+                return new ReportResponse.CanceledItem(r.vehicleId(), v.plateNumber(), v.customerId(), v.customerName(),
+                    r.reservedAt().toLocalDate());
             })
             .toList();
-        return new ReportResponse.CanceledNotRebooked(notRebooked.size(), items);
+        return new ReportResponse.CanceledNotRebooked(matched.size(), matched.stream().limit(LIST_LIMIT).toList());
     }
 
     /** 담당별 배정 건수(취소 제외)·완료 건수. 소요 시간·난이도가 없어 평가하지 않는다. 많은 순 */
@@ -262,9 +275,10 @@ public class ReportService {
             result.add(new Suggestion("R2", "취소 뒤 예약·방문이 확인되지 않은 차량 " + canceled.count() + "대가 있습니다. 방문 일정을 확인해 보세요.",
                 Map.of("vehicles", canceled.count()), "CANCELED_LIST"));
         }
-        long notConverted = contacts.contactedCustomers() - contacts.convertedCustomers();
+        long notConverted = contacts.activeNotConvertedCustomers();
         if (contacts.contactedCustomers() > 0 && notConverted > 0) {
-            result.add(new Suggestion("R3", "연락했지만 " + CONVERSION_DAYS + "일 안에 예약이 생기지 않은 고객 " + notConverted + "명이 있습니다.",
+            // 연락한 지 14일이 안 된 고객도 있어 「14일 안에 없었다」가 아니라 「아직 확인되지 않은」으로 쓴다
+            result.add(new Suggestion("R3", "연락했지만 아직 예약이 확인되지 않은 고객 " + notConverted + "명이 있습니다.",
                 Map.of("contactedCustomers", contacts.contactedCustomers(), "notConvertedCustomers", notConverted), "CONTACTED_LIST"));
         }
         if (!sample) {

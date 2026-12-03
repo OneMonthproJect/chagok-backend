@@ -147,8 +147,9 @@ class BriefingServiceTest {
         ReservationStat canceledInactive = new ReservationStat(2, 2, TODAY.minusDays(2).atTime(10, 0), "CANCELED", 1, TODAY.minusDays(10).atStartOfDay());
         when(reservations.findStatsInPeriod(SHOP, TODAY.minusDays(29).atStartOfDay(), TODAY.plusDays(1).atStartOfDay()))
             .thenReturn(List.of(canceled, canceledInactive));
-        when(reservations.findStatsByVehicleIds(eq(SHOP), any())).thenReturn(List.of(canceled, canceledInactive));
         when(maintenance.findVisitDates(eq(SHOP), any())).thenReturn(Map.of());
+        // 판정은 reservation.api 한 곳(CanceledFollowUpTest) — 여기서는 그 결과에서 활성 차량만 남기는지 본다
+        when(reservations.findCanceledNotRebooked(eq(SHOP), any(), any())).thenReturn(new java.util.LinkedHashMap<>(Map.of(1L, canceled, 2L, canceledInactive)));
         when(customers.findWorkableVehicleSummaries(eq(SHOP), any())).thenReturn(Map.of(1L, summary(1, 10)));
         ReservationStat overdue = new ReservationStat(9, 9, TODAY.minusDays(1).atTime(10, 0), "RESERVED", 1, TODAY.minusDays(5).atStartOfDay());
         when(reservations.findNeedsAction(SHOP)).thenReturn(List.of(overdue));

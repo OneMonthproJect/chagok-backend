@@ -131,7 +131,21 @@ public class ReservationService implements ReservationReader {
     @Override
     @Transactional(readOnly = true)
     public List<ReservationStat> findNeedsAction(long shopId) {
+        // 근거: Reservation.needsAction(now)와 같은 조건(D-23) — RESERVED이고 예약 시각 < 지금. 쿼리로 거르려고 옮겨 적었다
+        // LIMIT: 날짜 하한 없이 지난 RESERVED 전부(처리하지 않은 예약이 수십 건 이하라는 가정, 넘으면 기간 하한을 둔다)
         return reservationRepository.findNeedsAction(shopId, LocalDateTime.now(clock)).stream().map(ReservationService::toStat).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, ReservationStat> findCanceledNotRebooked(long shopId, Collection<ReservationStat> canceled,
+                                                             Map<Long, List<LocalDate>> visitDates) {
+        Set<Long> vehicleIds = canceled.stream().filter(ReservationStat::canceled).map(ReservationStat::vehicleId)
+            .collect(java.util.stream.Collectors.toSet());
+        if (vehicleIds.isEmpty()) {
+            return Map.of();
+        }
+        return CanceledFollowUp.notRebooked(canceled, findStatsByVehicleIds(shopId, vehicleIds), visitDates);
     }
 
     private static ReservationStat toStat(Reservation r) {

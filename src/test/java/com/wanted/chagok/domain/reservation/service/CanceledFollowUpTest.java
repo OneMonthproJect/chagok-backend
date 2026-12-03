@@ -1,8 +1,7 @@
-package com.wanted.chagok.domain.reservation;
+package com.wanted.chagok.domain.reservation.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.wanted.chagok.domain.reservation.api.ReservationFollowUp;
 import com.wanted.chagok.domain.reservation.api.ReservationStat;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -12,7 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /** 「취소 후 미재예약」 판정 (P1-보완 04, 57·58 공통, 계약 chagok-docs#317). 취소 처리 시각 없이 취소된 예약의 예약 시각 기준. */
-class ReservationFollowUpTest {
+class CanceledFollowUpTest {
 
     private static ReservationStat r(long id, long vehicle, String at, String status) {
         return new ReservationStat(id, vehicle, LocalDateTime.parse(at), status, 1, LocalDateTime.parse(at).minusDays(3));
@@ -32,7 +31,7 @@ class ReservationFollowUpTest {
         Map<Long, List<LocalDate>> visits = Map.of(30L, List.of(LocalDate.parse("2026-11-13")),  // 취소 전날 방문 → 재방문 아님
             10L, List.of(LocalDate.parse("2026-11-10")));                                           // 취소 예약 날 방문 → 확인됨
 
-        Map<Long, ReservationStat> result = ReservationFollowUp.notRebooked(List.of(c1, c2, c3, c4, all.get(6)), all, visits);
+        Map<Long, ReservationStat> result = CanceledFollowUp.notRebooked(List.of(c1, c2, c3, c4, all.get(6)), all, visits);
 
         assertThat(result.keySet()).containsExactly(40L, 30L); // 기준 시각이 늦은 순
         assertThat(result.get(40L).reservationId()).isEqualTo(7);
@@ -42,6 +41,6 @@ class ReservationFollowUpTest {
     @DisplayName("취소가 아닌 예약을 넘겨도 무시하고, 취소가 없으면 빈 결과")
     void ignoresNonCanceled() {
         ReservationStat live = r(1, 10, "2026-11-10T10:00", "RESERVED");
-        assertThat(ReservationFollowUp.notRebooked(List.of(live), List.of(live), Map.of())).isEmpty();
+        assertThat(CanceledFollowUp.notRebooked(List.of(live), List.of(live), Map.of())).isEmpty();
     }
 }

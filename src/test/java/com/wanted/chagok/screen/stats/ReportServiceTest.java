@@ -163,6 +163,19 @@ class ReportServiceTest {
     }
 
     @Test
+    @DisplayName("기간 검사 극단값(PM 리뷰): int로 감기면 30일로 보일 만큼 먼 from·DB 범위 밖 to → 400, 범위 안의 아주 긴 기간도 92일 검사로 400")
+    void periodValidationExtremes() {
+        // 일수 84 × 2^32 + 29 — int로 자르면 30일로 보이던 값
+        LocalDate farPast = TO.minusDays(84L * (1L << 32) + 28);
+        assertThatThrownBy(() -> service.report(SHOP, farPast, TO))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.fieldErrors()).extracting(f -> f.field()).containsExactly("from"));
+        assertThatThrownBy(() -> service.report(SHOP, TO, LocalDate.of(10000, 1, 1)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.fieldErrors()).extracting(f -> f.field()).containsExactly("to"));
+        assertThatThrownBy(() -> service.report(SHOP, LocalDate.of(1000, 1, 1), LocalDate.of(9999, 12, 31)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT));
+    }
+
+    @Test
     @DisplayName("방문·재방문은 30과 같은 산식, 재방문율 = 재방문 고객 / 방문 고객")
     void visitsUseSameRuleAs30() {
         when(customers.findVehicleCustomerIds(SHOP)).thenReturn(Map.of(1L, 10L, 2L, 20L, 3L, 10L));

@@ -80,7 +80,8 @@ public class ReportService {
     }
 
     /**
-     * 확인 순서: {@code from} > {@code to} 400(from) → 기간 92일 초과 400(from) → 집계. 생략하면 오늘까지 30일.
+     * 확인 순서: DB 날짜 범위(1000~9999년) 밖 400(그 쿼리) → {@code from} > {@code to} 400(from) → 기간 92일 초과 400(from) → 집계.
+     * 생략하면 오늘까지 30일.
      * 이전 기간 = 같은 길이의 바로 앞 기간.
      */
     // LIMIT: 기간(최대 92일) 예약·연락과 정비소 차량의 방문을 한 번씩 읽어 메모리에서 센다(정비소당 기록 수천 건 이하 가정)
@@ -88,13 +89,22 @@ public class ReportService {
         LocalDate today = LocalDate.now(clock);
         LocalDate end = to != null ? to : today;
         LocalDate start = from != null ? from : end.minusDays(DEFAULT_DAYS - 1L);
+        // DB DATETIME이 받는 범위(1000~9999년) 밖이면 쿼리 전에 400 — 아주 먼 날짜로 500이 나지 않게
+        if (outOfDbRange(from)) {
+            throw BusinessException.invalidField("from", "날짜를 확인해 주세요.");
+        }
+        if (outOfDbRange(to)) {
+            throw BusinessException.invalidField("to", "날짜를 확인해 주세요.");
+        }
         if (start.isAfter(end)) {
             throw BusinessException.invalidField("from", "시작일은 종료일보다 늦을 수 없습니다.");
         }
-        int days = (int) ChronoUnit.DAYS.between(start, end) + 1;
-        if (days > MAX_DAYS) {
+        // long으로 비교한다 — int로 먼저 자르면 아주 긴 기간이 감겨 92일 검사를 지나갈 수 있다
+        long span = ChronoUnit.DAYS.between(start, end) + 1;
+        if (span > MAX_DAYS) {
             throw BusinessException.invalidField("from", "기간은 " + MAX_DAYS + "일 이내로 골라 주세요.");
         }
+        int days = (int) span;
         LocalDate prevEnd = start.minusDays(1);
         LocalDate prevStart = prevEnd.minusDays(days - 1L);
         LocalDateTime now = LocalDateTime.now(clock);
@@ -319,5 +329,10 @@ public class ReportService {
 
     private static Double round(double value) {
         return Math.round(value * 100) / 100.0;
+    }
+
+    /** DB DATETIME 범위(1000-01-01 ~ 9999-12-31) 밖인가. 생략(null)은 범위 안으로 본다 */
+    private static boolean outOfDbRange(LocalDate date) {
+        return date != null && (date.getYear() < 1000 || date.getYear() > 9999);
     }
 }

@@ -36,7 +36,8 @@ class ReservationNeedsActionDbTest {
     @Test
     @DisplayName("처리 필요 쿼리 경계: 예약 시각이 지금과 같으면 제외, 지금보다 이전(1초라도)이면 포함, RESERVED 아닌 상태 제외 — 엔티티 needsAction과 같다")
     void boundaryMatchesEntityRule() {
-        // 예약 시각은 V1 ck_reservation_reserved_at 때문에 정각·30분·0초만 넣을 수 있다 → 행은 그 시각으로, 경계는 now(1초 차이)로 움직인다
+        // 예약 시각은 CHECK ck_reservation_reserved_at(V1에서 만들어 V4까지 그대로, 09 30분 칸) 때문에 정각·30분·0초만 넣을 수 있다
+        // → 행은 그 시각으로 넣고, 경계는 now를 1초 움직여 확인한다
         long shop = insert("INSERT INTO shop (name, phone, status, created_at) VALUES ('경계정비소', '02-900-0581', 'ACTIVE', NOW())");
         long staff = insert("INSERT INTO staff (shop_id, login_id, password_hash, name, role, created_at) VALUES (" + shop
             + ", 'needs-boundary', 'x', '박사장', 'OWNER', NOW())");

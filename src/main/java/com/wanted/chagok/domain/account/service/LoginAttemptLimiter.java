@@ -213,6 +213,9 @@ public class LoginAttemptLimiter {
                     }
                     continue;
                 }
+                // LIMIT: 훑은 뒤 제한 중이 되어 여기서 건너뛴 기록의 만료 시각은 nextLockedExpiry에 들어가지 않는다. 그 기록이 만료돼도 남은 후보를
+                // 다 쓸 때까지는 다시 훑지 않으므로, 그동안은 「만료된 것 먼저」가 아니라 「제한 아닌 가장 오래된 후보」를 지운다(08 0.1 ④와의 작은 차이,
+                // 제한 중인 기록을 만료 전에 지우지 않는다는 규칙은 그대로 — chagok-backend#215 PM 1차 리뷰 보강 2)
                 if (current.touchedAt().equals(candidate.touchedAt()) && !current.locked(now) && map.remove(candidate.key(), current)) {
                     return true;
                 }

@@ -108,11 +108,12 @@ public record ReportResponse(
     }
 
     /**
-     * 사실 기반 제안(R2·R3, PM 결정 5장 ⑥). 조건이 풀리면 다시 조회할 때 사라진다(저장 없음).
+     * 제안 — 사실 기반 R2·R3(PM 결정 5장 ⑥)과 P2-E2 2단계 R6·R7·R8·R9·R13(우선순위 순, 판단 규칙은 대안 2개를 {@code evidence.alternatives}에).
+     * 조건이 풀리면 다시 조회할 때 사라진다(저장 없음).
      *
-     * @param id       R2(취소 후 미재예약)·R3(연락 후 미예약 — 57 목록 건수와 같음)
+     * @param id       R2(취소 후 미재예약)·R3(연락 후 미예약 — 57 목록 건수와 같음)·R6·R7·R8·R9·R13
      * @param evidence 근거 수치(R2 {@code vehicles}, R3 {@code customers})
-     * @param link     이동할 화면 키(CANCELED_LIST·CONTACTED_LIST)
+     * @param link     이동할 화면 키(CANCELED_LIST·CONTACTED_LIST·NO_SHOW_LIST·UPCOMING·RESERVATIONS_TAB·WORK_TAB)
      */
     public record Suggestion(String id, String message, Map<String, Object> evidence, String link) {
     }
@@ -135,8 +136,8 @@ public record ReportResponse(
     /**
      * 차트별 요약 1~2문장 — 서버가 규칙·문장 틀로 만든다(생성형 AI 없음, 같은 데이터면 같은 문장). 데이터 0건이면 한 문장.
      *
-     * @param chart         TREND·STATUS·WEEKDAY_HOUR·VISITS·CONTACTS·CANCELED_NOT_REBOOKED·CANCELLATIONS·ITEMS·ASSIGNEES
-     * @param suggestionIds 관련 제안 id(R2·R3) — 화면은 「확인하기」로 잇는다
+     * @param chart         TREND·STATUS·WEEKDAY_HOUR·VISITS·CONTACTS·CANCELED_NOT_REBOOKED·CANCELLATIONS·ITEMS·ASSIGNEES·NO_SHOWS(2단계)
+     * @param suggestionIds 관련 제안 id(R2·R3·R6) — 화면은 「확인하기」로 잇는다
      */
     public record ChartSummary(String chart, List<String> sentences, List<String> suggestionIds) {
     }

@@ -88,7 +88,9 @@ public class ReportService {
      * 생략하면 오늘까지 30일.
      * 이전 기간 = 같은 길이의 바로 앞 기간.
      */
-    // LIMIT: 기간(최대 366일)과 직전 같은 길이 기간의 예약·연락, 정비소 차량의 방문을 읽어 메모리에서 센다(정비소당 기록 수천 건 이하 가정)
+    // LIMIT: 기간(최대 366일)과 직전 같은 길이 기간의 예약·연락, 정비소 차량의 방문, (P2-E2 2단계) 12개월 전부터 상한 없는 예약·
+    // 12개월 전(또는 기간 시작)부터 오늘까지 연락·노쇼·취소 차량의 예약 전부를 읽어 메모리에서 센다(정비소당 기록 수천 건 이하 가정).
+    // 느려지면 반복 횟수를 reservation api 집계로 옮긴다(B2a countRecentNoShows와 같은 기간 규칙)
     public ReportResponse report(long shopId, LocalDate from, LocalDate to) {
         LocalDate today = LocalDate.now(clock);
         LocalDate end = to != null ? to : today;

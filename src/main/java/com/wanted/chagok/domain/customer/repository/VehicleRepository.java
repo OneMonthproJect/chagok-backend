@@ -45,6 +45,15 @@ public interface VehicleRepository extends JpaRepository<Vehicle, Long> {
         """)
     List<VehicleSummary> findSummaries(@Param("shopId") long shopId, @Param("vehicleIds") Collection<Long> vehicleIds);
 
+    /** 운영 브리핑(04): 그 차량들 중 활성 고객의 활성 차량 요약 (CustomerReader.findWorkableVehicleSummaries). */
+    @Query("""
+        select new com.wanted.chagok.domain.customer.api.VehicleSummary(v.id, v.plateNumber, c.id, c.name, c.phone, c.consent)
+        from Vehicle v join Customer c on c.shopId = v.shopId and c.id = v.customerId
+        where v.shopId = :shopId and v.id in :vehicleIds
+          and c.status = com.wanted.chagok.domain.customer.api.CustomerStatus.ACTIVE and v.active = true
+        """)
+    List<VehicleSummary> findWorkableSummaries(@Param("shopId") long shopId, @Param("vehicleIds") Collection<Long> vehicleIds);
+
     /** 안내 수신에 동의한 고객의 차량 전체, id 오름차순 (CustomerReader.findConsentedVehicles, API 14). */
     @Query("""
         select new com.wanted.chagok.domain.customer.api.VehicleSummary(v.id, v.plateNumber, c.id, c.name, c.phone, c.consent)

@@ -1,7 +1,9 @@
 package com.wanted.chagok.domain.contact.api;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -23,4 +25,10 @@ public interface ContactReader {
 
     /** 그 고객의 연락 기록이 기간과 결과에 관계없이 하나라도 있는지. 고객 삭제(API 45)의 "이력 있음" 판정에 쓴다(04 F-CUS-10 K11). */
     boolean existsAnyContact(long shopId, long customerId);
+
+    /**
+     * 운영 집계(P1-보완 04, API 57·58): 연락 시각이 {@code from} 이상 {@code toExclusive} 미만인 그 정비소 연락 기록 전부, 연락 시각 순.
+     * 메모는 싣지 않는다. 기간 상한은 호출하는 쪽이 정한다.
+     */
+    List<ContactRef> findContactsInPeriod(long shopId, LocalDateTime from, LocalDateTime toExclusive);
 }

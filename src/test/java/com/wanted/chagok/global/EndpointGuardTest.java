@@ -136,6 +136,17 @@ class EndpointGuardTest {
     }
 
     @Test
+    @DisplayName("57·58 운영 지원은 사장만: 정비사·서비스 관리자 403, 토큰 없음 401, 사장은 200 (P1-보완 04, chagok-docs#315 ⑯)")
+    void insights_ownerOnly() throws Exception {
+        for (String path : new String[] {"/api/insights/briefing", "/api/insights/report"}) {
+            expectError(mvc.perform(get(path)), 401, "AUTH_REQUIRED");
+            expectError(mvc.perform(get(path).header("Authorization", mechanicToken())), 403, "FORBIDDEN");
+            expectError(mvc.perform(get(path).header("Authorization", adminToken())), 403, "FORBIDDEN");
+            mvc.perform(get(path).header("Authorization", ownerToken())).andExpect(status().isOk());
+        }
+    }
+
+    @Test
     @DisplayName("E5 /actuator/health만 인증 없이 200")
     void e5_healthIsPublic() throws Exception {
         mvc.perform(get("/actuator/health"))
@@ -208,7 +219,7 @@ class EndpointGuardTest {
     }
 
     @Test
-    @DisplayName("27 PATCH /api/items/{id}는 사장만: 정비사·서비스 관리자 403, 토큰 없음 401, 사장은 보안을 통과(없는 id라 404)")
+    @DisplayName("27 PATCH /api/items/{id}·56 POST /api/items는 사장만: 정비사·서비스 관리자 403, 토큰 없음 401, 사장은 보안을 통과(없는 id 404·빈 본문 400)")
     void item27_ownerOnly() throws Exception {
         String body = "{\"active\":false}";
         expectError(mvc.perform(patch("/api/items/999999").contentType(MediaType.APPLICATION_JSON).content(body)),
@@ -219,6 +230,11 @@ class EndpointGuardTest {
             .contentType(MediaType.APPLICATION_JSON).content(body)), 403, "FORBIDDEN");
         expectError(mvc.perform(patch("/api/items/999999").header("Authorization", ownerToken())
             .contentType(MediaType.APPLICATION_JSON).content(body)), 404, "NOT_FOUND");
+        // 56 POST /api/items 새 항목 추가도 사장만(P1-보완 03-4, chagok-docs#316 ①). 사장은 보안을 통과해 빈 본문 400
+        expectError(postJson("/api/items", "{}", null), 401, "AUTH_REQUIRED");
+        expectError(postJson("/api/items", "{}", mechanicToken()), 403, "FORBIDDEN");
+        expectError(postJson("/api/items", "{}", adminToken()), 403, "FORBIDDEN");
+        expectValidationError(postJson("/api/items", "{}", ownerToken()));
         // 13(GET)은 정비사도 그대로 쓴다
         mvc.perform(get("/api/items").header("Authorization", mechanicToken())).andExpect(status().isOk());
     }

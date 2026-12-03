@@ -129,6 +129,10 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/staff/*/deactivate").hasRole("OWNER")
                 // 27 항목 기준표 수정은 사장만. /api/** 규칙보다 먼저 둔다
                 .requestMatchers(HttpMethod.PATCH, "/api/items/*").hasRole("OWNER")
+                // 56 새 항목 추가도 사장만(P1-보완 03-4, chagok-docs#316 ①). /api/** 규칙보다 먼저 둔다
+                .requestMatchers(HttpMethod.POST, "/api/items").hasRole("OWNER")
+                // 57·58 운영 지원(브리핑·운영 분석)은 사장만(P1-보완 04, chagok-docs#315 ⑯). /api/** 규칙보다 먼저 둔다
+                .requestMatchers("/api/insights/**").hasRole("OWNER")
                 .requestMatchers(HttpMethod.GET, "/api/staff").hasRole("OWNER")
                 .requestMatchers(HttpMethod.POST, "/api/staff", "/api/staff/*/password-reset").hasRole("OWNER")
                 // 43~47 고객·차량 비활성화·활성화·삭제는 사장만(정비사 403 FORBIDDEN, 08 8.5·K8). /api/** 규칙보다 먼저 둔다

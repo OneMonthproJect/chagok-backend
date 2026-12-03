@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.wanted.chagok.domain.item.api.ItemRef;
+import com.wanted.chagok.domain.item.dto.ItemCreateRequest;
 import com.wanted.chagok.domain.item.dto.ItemListResponse;
 import com.wanted.chagok.domain.item.dto.ItemUpdateRequest;
 import com.wanted.chagok.domain.item.entity.ServiceItem;
@@ -24,6 +25,7 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -190,5 +192,95 @@ class ItemServiceTest {
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT));
 
         verifyNoInteractions(repository);
+    }
+
+    // ---- API 56 (P1-보완 03-4, chagok-docs#316) ----
+
+    private static ServiceItem item(long id, String code, String name, int sortOrder, boolean active) {
+        ServiceItem item = item(id, active);
+        ReflectionTestUtils.setField(item, "code", code);
+        ReflectionTestUtils.setField(item, "name", name);
+        ReflectionTestUtils.setField(item, "sortOrder", (short) sortOrder);
+        return item;
+    }
+
+    private static List<ServiceItem> defaults() {
+        return List.of(item(1, "ENGINE_OIL", "엔진오일", 1, true), item(2, "AIR_CLEANER", "에어클리너", 2, true),
+            item(3, "AC_FILTER", "에어컨필터", 3, true), item(4, "BRAKE_PAD", "브레이크패드", 4, true),
+            item(5, "TIRE", "타이어 상태 점검", 5, true), item(6, "BATTERY", "배터리", 6, false));
+    }
+
+    @Test
+    @DisplayName("56: 잠금 조회 한 번 뒤 CUSTOM_1·맨 뒤 순서·쓰는 상태로 저장하고 13의 항목 한 건 모양으로 돌려준다")
+    void createItem_firstCustom() {
+        when(repository.findByShopIdOrderByIdAsc(SHOP)).thenReturn(defaults());
+        when(repository.save(any(ServiceItem.class))).thenAnswer(inv -> {
+            ServiceItem saved = inv.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", 7L);
+            return saved;
+        });
+
+        ItemListResponse created = service().createItem(SHOP, new ItemCreateRequest("  냉각수 ", 24, 40_000));
+
+        assertThat(created).isEqualTo(new ItemListResponse(7, "CUSTOM_1", "냉각수", 24, 40_000, true, 7));
+        ArgumentCaptor<ServiceItem> saved = ArgumentCaptor.forClass(ServiceItem.class);
+        verify(repository).save(saved.capture());
+        assertThat(saved.getValue().getShopId()).isEqualTo(SHOP);
+    }
+
+    @Test
+    @DisplayName("56: code는 CUSTOM_n 중 가장 큰 n + 1(빈 번호를 다시 쓰지 않음), 순서는 최댓값 + 1")
+    void createItem_nextNumberAndOrder() {
+        List<ServiceItem> current = new java.util.ArrayList<>(defaults());
+        current.add(item(7, "CUSTOM_1", "냉각수", 7, true));
+        current.add(item(8, "CUSTOM_3", "와이퍼", 20, false));
+        current.add(item(9, "CUSTOM_X", "이상한 코드", 9, true));
+        when(repository.findByShopIdOrderByIdAsc(SHOP)).thenReturn(current);
+        when(repository.save(any(ServiceItem.class))).thenAnswer(inv -> {
+            ServiceItem saved = inv.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", 10L);
+            return saved;
+        });
+
+        service().createItem(SHOP, new ItemCreateRequest("미션오일", 24, 40_000));
+
+        ArgumentCaptor<ServiceItem> saved = ArgumentCaptor.forClass(ServiceItem.class);
+        verify(repository).save(saved.capture());
+        assertThat(saved.getValue().getCode()).isEqualTo("CUSTOM_4");
+        assertThat(saved.getValue().getSortOrder()).isEqualTo((short) 21);
+        assertThat(saved.getValue().isActive()).isTrue();
+    }
+
+    @Test
+    @DisplayName("56: 같은 이름(앞뒤 공백 무시, 꺼진 항목 포함)이면 409 CONFLICT이고 저장하지 않는다 — 문구에 이름을 넣지 않는다")
+    void createItem_duplicateName() {
+        when(repository.findByShopIdOrderByIdAsc(SHOP)).thenReturn(defaults());
+
+        for (String name : new String[] {"엔진오일", "배터리"}) { // 배터리는 꺼진 항목
+            assertThatThrownBy(() -> service().createItem(SHOP, new ItemCreateRequest(name, 6, 10_000)))
+                .isInstanceOfSatisfying(BusinessException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.CONFLICT);
+                    assertThat(e.getMessage()).doesNotContain(name);
+                });
+        }
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("56: 이미 12개(꺼진 항목 포함)면 400 INVALID_INPUT, field name — 중복보다 먼저")
+    void createItem_limit() {
+        List<ServiceItem> twelve = new java.util.ArrayList<>(defaults());
+        for (int i = 1; i <= 6; i++) {
+            twelve.add(item(6 + i, "CUSTOM_" + i, "추가" + i, 6 + i, i % 2 == 0));
+        }
+        when(repository.findByShopIdOrderByIdAsc(SHOP)).thenReturn(twelve);
+
+        assertThatThrownBy(() -> service().createItem(SHOP, new ItemCreateRequest("엔진오일", 6, 10_000)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> {
+                assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT);
+                assertThat(e.fieldErrors()).extracting(f -> f.field() + ":" + f.reason())
+                    .containsExactly("name:항목은 12개까지 만들 수 있습니다.");
+            });
+        verify(repository, never()).save(any());
     }
 }

@@ -1,0 +1,165 @@
+package com.wanted.chagok.screen;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.wanted.chagok.screen.stats.dto.ReportResponse;
+import com.wanted.chagok.screen.stats.service.ReportService;
+import com.wanted.chagok.screen.target.dto.BriefingResponse;
+import com.wanted.chagok.screen.target.service.BriefingService;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * API 57·58 운영 지원 (P1-보완 04)을 실제 MySQL로: 새 집계 쿼리(기간 예약·차량 예약·처리 필요·기간 연락·항목별 기록 수·활성 차량 요약)가
+ * 돌고 산식 표대로 세며, 다른 정비소 데이터가 섞이지 않는다(X7 계열). 날짜는 서버 {@code Clock}의 오늘 기준 상대값.
+ * 빈 MySQL이 필요하다({@code ./gradlew dbTest}). 테스트 트랜잭션은 롤백한다.
+ */
+@Tag("db")
+@SpringBootTest
+@Transactional
+class InsightsDbTest {
+
+    @Autowired
+    private BriefingService briefingService;
+
+    @Autowired
+    private ReportService reportService;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private Clock clock;
+
+    private LocalDate today;
+    private long shopA;
+    private long shopB;
+
+    @BeforeEach
+    void data() {
+        today = LocalDate.now(clock);
+        shopA = insert("INSERT INTO shop (name, phone, status, created_at) VALUES ('운영A정비소', '02-900-0571', 'ACTIVE', NOW())");
+        shopB = insert("INSERT INTO shop (name, phone, status, created_at) VALUES ('운영B정비소', '02-900-0572', 'ACTIVE', NOW())");
+        Shop a = shop(shopA, "ins-a");
+        Shop b = shop(shopB, "ins-b");
+
+        // A: 어제 완료(차량1) · 이틀 전 취소(차량2) · 어제 아직 예약(처리 필요, 차량1) — 예약은 모두 10일 전에 등록
+        reservation(a, a.vehicle1, today.minusDays(1).atTime(10, 0), "COMPLETED");
+        reservation(a, a.vehicle2, today.minusDays(2).atTime(11, 0), "CANCELED");
+        reservation(a, a.vehicle1, today.minusDays(1).atTime(9, 0), "RESERVED");
+        // A 고객: 사흘 전 부재 → 그 뒤 등록된 예약 없음
+        jdbc.update("INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at) VALUES (?, ?, 'ABSENT', NULL, ?, ?, NOW())",
+            shopA, a.customer, today.minusDays(3).atTime(10, 0), a.staff);
+        // A 정비 기록: 어제 방문(교체) + 60일 전 방문 → 재방문 고객
+        record(a, a.vehicle1, today.minusDays(1), "REPLACE");
+        record(a, a.vehicle1, today.minusDays(60), "INSPECT");
+
+        // B: 같은 기간에 취소·예약·연락·기록이 있어도 A 결과에 섞이면 안 된다
+        reservation(b, b.vehicle1, today.minusDays(1).atTime(10, 0), "CANCELED");
+        reservation(b, b.vehicle2, today.minusDays(1).atTime(9, 0), "RESERVED");
+        jdbc.update("INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at) VALUES (?, ?, 'CONTACTED', NULL, ?, ?, NOW())",
+            shopB, b.customer, today.minusDays(2).atTime(10, 0), b.staff);
+        record(b, b.vehicle1, today.minusDays(2), "DECLINE");
+
+        // A의 익명화 고객 차량·비활성 차량: 사흘 전 취소 예약이 있어도 업무 목록·제안에서 빠져야 한다(계약 0장)
+        long anonymized = insert("INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at) "
+            + "VALUES (" + shopA + ", '익명', '000-0000-0000', FALSE, 'ANONYMIZED', NOW(), NOW(), NOW())");
+        anonymizedVehicle = insert("INSERT INTO vehicle (shop_id, customer_id, plate_number, model, created_at, updated_at) VALUES ("
+            + shopA + ", " + anonymized + ", 'ins-anon', '아반떼', NOW(), NOW())");
+        inactiveVehicle = insert("INSERT INTO vehicle (shop_id, customer_id, plate_number, model, active, created_at, updated_at) VALUES ("
+            + shopA + ", " + a.customer + ", 'ins-off', '아반떼', FALSE, NOW(), NOW())");
+        reservation(a, anonymizedVehicle, today.minusDays(3).atTime(10, 0), "CANCELED");
+        reservation(a, inactiveVehicle, today.minusDays(3).atTime(11, 0), "CANCELED");
+    }
+
+    private long anonymizedVehicle;
+    private long inactiveVehicle;
+
+    @Test
+    @DisplayName("58: 실제 쿼리로 예약·상태·취소율·방문·재방문·연락·항목별 기록을 세고, B 정비소 데이터는 없다")
+    void reportCountsOnlyOwnShop() {
+        ReportResponse report = reportService.report(shopA, today.minusDays(6), today);
+
+        // 예약 집계에는 익명화·비활성 차량의 취소 2건도 들어간다(이력) — 5건 중 취소 3
+        assertThat(report.reservations().total()).isEqualTo(5);
+        assertThat(report.reservations().byStatus()).containsEntry("COMPLETED", 1L).containsEntry("CANCELED", 3L).containsEntry("RESERVED", 1L);
+        assertThat(report.reservations().cancelRate()).isEqualTo(0.6);
+        assertThat(report.visits()).isEqualTo(new ReportResponse.Visits(1, 1, 1, 1, 1.0));
+        assertThat(report.contacts().total()).isEqualTo(1);
+        assertThat(report.contacts().byResult()).containsEntry("ABSENT", 1L).containsEntry("CONTACTED", 0L);
+        assertThat(report.contacts().convertedCustomers()).isZero();
+        // 취소 후 미재예약 목록은 활성 고객의 활성 차량만(57과 같은 정의) — 익명화·비활성 차량은 빠진다
+        assertThat(report.canceledNotRebooked().count()).isEqualTo(1);
+        assertThat(report.canceledNotRebooked().items()).extracting(ReportResponse.CanceledItem::vehicleId)
+            .doesNotContain(anonymizedVehicle, inactiveVehicle);
+        assertThat(report.byItem()).singleElement().satisfies(item -> {
+            assertThat(item.total()).isEqualTo(1);
+            assertThat(item.byType()).containsEntry("REPLACE", 1L).containsEntry("DECLINE", 0L);
+        });
+        assertThat(report.byAssignee()).singleElement().satisfies(a -> assertThat(a.reservations()).isEqualTo(2));
+        assertThat(report.sampleSufficient()).isFalse();
+
+        ReportResponse other = reportService.report(shopB, today.minusDays(6), today);
+        assertThat(other.reservations().total()).isEqualTo(2);
+        assertThat(other.contacts().byResult()).containsEntry("CONTACTED", 1L).containsEntry("ABSENT", 0L);
+    }
+
+    @Test
+    @DisplayName("57: 처리 필요·연락 후 미예약·취소 후 미재예약이 실제 쿼리로 나오고, B 정비소의 처리 필요·취소는 섞이지 않는다")
+    void briefingOnlyOwnShop() {
+        BriefingResponse briefing = briefingService.getBriefing(shopA);
+        Map<String, BriefingResponse.Task> tasks = briefing.tasks().stream()
+            .collect(Collectors.toMap(BriefingResponse.Task::key, t -> t));
+
+        assertThat(tasks.get("PAST_DUE_RESERVATION").count()).isEqualTo(1);
+        assertThat(tasks.get("CONTACTED_NO_RESERVATION").count()).isEqualTo(1);
+        assertThat(tasks.get("CANCELED_NOT_REBOOKED").count()).isEqualTo(1); // 익명화·비활성 차량 취소는 빠진다
+        assertThat(tasks.get("CANCELED_NOT_REBOOKED").items()).extracting(BriefingResponse.TaskItem::vehicleId)
+            .doesNotContain(anonymizedVehicle, inactiveVehicle);
+        assertThat(tasks.get("CANCELED_NOT_REBOOKED").items()).singleElement()
+            .satisfies(i -> assertThat(i.date()).isEqualTo(today.minusDays(2)));
+        assertThat(briefing.distinctCustomerCount()).isEqualTo(1);
+        assertThat(briefing.slots().days()).hasSize(7);
+    }
+
+    private record Shop(long staff, long customer, long vehicle1, long vehicle2, long item) {
+    }
+
+    private Shop shop(long shopId, String login) {
+        long staff = insert("INSERT INTO staff (shop_id, login_id, password_hash, name, role, created_at) VALUES (" + shopId + ", '" + login + "', 'x', '박사장', 'OWNER', NOW())");
+        long customer = insert("INSERT INTO customer (shop_id, name, phone, consent, created_at, updated_at) VALUES (" + shopId + ", '고객', '010-9000-0571', TRUE, NOW(), NOW())");
+        long v1 = insert("INSERT INTO vehicle (shop_id, customer_id, plate_number, model, created_at, updated_at) VALUES (" + shopId + ", " + customer + ", '" + login + "-1', '아반떼', NOW(), NOW())");
+        long v2 = insert("INSERT INTO vehicle (shop_id, customer_id, plate_number, model, created_at, updated_at) VALUES (" + shopId + ", " + customer + ", '" + login + "-2', '쏘나타', NOW(), NOW())");
+        long item = insert("INSERT INTO service_item (shop_id, code, name, cycle_months, cycle_km, active, sort_order, created_at) VALUES (" + shopId + ", 'ENGINE_OIL', '엔진오일', 6, 10000, TRUE, 1, NOW())");
+        return new Shop(staff, customer, v1, v2, item);
+    }
+
+    private void reservation(Shop shop, long vehicle, LocalDateTime at, String status) {
+        LocalDateTime created = today.minusDays(10).atTime(9, 0);
+        jdbc.update("INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, assignee_staff_id, created_by_staff_id, created_at, updated_at) "
+            + "SELECT shop_id, ?, ?, ?, ?, ?, ?, ? FROM staff WHERE id = ?", vehicle, at, status, shop.staff, shop.staff, created, created, shop.staff);
+    }
+
+    private void record(Shop shop, long vehicle, LocalDate date, String type) {
+        jdbc.update("INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, record_type, source, staff_id, created_at, updated_at) "
+            + "SELECT shop_id, ?, ?, ?, ?, ?, 'SHOP', ?, NOW(), NOW() FROM staff WHERE id = ?",
+            vehicle, shop.item, UUID.randomUUID().toString(), date, type, shop.staff, shop.staff);
+    }
+
+    private long insert(String sql) {
+        jdbc.update(sql);
+        return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    }
+}

@@ -2,6 +2,9 @@ package com.wanted.chagok.domain.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.wanted.chagok.domain.account.entity.Staff;
@@ -9,6 +12,8 @@ import com.wanted.chagok.domain.account.repository.StaffRepository;
 import com.wanted.chagok.domain.account.repository.TermsAgreementRepository;
 import com.wanted.chagok.domain.account.service.AccountStatusService;
 import com.wanted.chagok.domain.account.service.TermsPolicy;
+import com.wanted.chagok.domain.shop.api.ShopReader;
+import com.wanted.chagok.domain.shop.api.ShopRef;
 import com.wanted.chagok.global.auth.AccountStatus;
 import com.wanted.chagok.global.auth.StaffRole;
 import java.util.Optional;
@@ -16,14 +21,24 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.BeanUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 
-/** 계정 상태 판정 (08 0.6의 1·3·4번, D-60·D-61). 순서: 행 없음 → 임시 비밀번호 → 약관 동의 전 사장. */
+/** 계정 상태 판정 (08 0.6의 1·1b·2·3·4번, D-60·D-61). 순서: 행 없음 → 정비소 정지 → 비활성 → 임시 비밀번호 → 약관 동의 전 사장. */
 class AccountStatusServiceTest {
 
     private static final String VERSION = "2026-11-23";
 
     private final StaffRepository staffRepository = mock(StaffRepository.class);
     private final TermsAgreementRepository terms = mock(TermsAgreementRepository.class);
-    private final AccountStatusService service = new AccountStatusService(staffRepository, terms, new TermsPolicy(VERSION));
+    private final ShopReader shopReader = mock(ShopReader.class);
+    private final AccountStatusService service =
+        new AccountStatusService(staffRepository, terms, new TermsPolicy(VERSION), shopReader);
+
+    {
+        shopSuspended(1L, false); // 기본은 정지 아님. 정지를 보는 시험만 바꾼다
+    }
+
+    private void shopSuspended(long shopId, boolean suspended) {
+        when(shopReader.findById(shopId)).thenReturn(Optional.of(new ShopRef(shopId, "정비소", "02-000-0000", suspended)));
+    }
 
     private Staff staff(StaffRole role, boolean passwordChangeRequired) {
         Staff staff = BeanUtils.instantiateClass(Staff.class);
@@ -78,5 +93,60 @@ class AccountStatusServiceTest {
     void 정비사는_동의_기록이_없어도_OK() {
         staff(StaffRole.MECHANIC, false);
         assertThat(service.read(7)).isEqualTo(AccountStatus.OK);
+    }
+
+    @Test
+    void 정비소가_정지면_사장도_정비사도_SHOP_SUSPENDED() {
+        shopSuspended(1L, true);
+        staff(StaffRole.OWNER, false);
+        assertThat(service.read(7)).isEqualTo(AccountStatus.SHOP_SUSPENDED);
+        staff(StaffRole.MECHANIC, false);
+        assertThat(service.read(7)).isEqualTo(AccountStatus.SHOP_SUSPENDED);
+    }
+
+    @Test
+    void 정지는_비활성_임시_비밀번호_약관보다_먼저다() {
+        shopSuspended(1L, true);
+        Staff inactive = staff(StaffRole.MECHANIC, true);
+        ReflectionTestUtils.setField(inactive, "active", false);
+        assertThat(service.read(7)).isEqualTo(AccountStatus.SHOP_SUSPENDED); // 01 로그인과 같은 순서 (계약 ⓐ)
+
+        staff(StaffRole.OWNER, true);
+        when(terms.existsByShopIdAndTermsVersion(1L, VERSION)).thenReturn(false);
+        assertThat(service.read(7)).isEqualTo(AccountStatus.SHOP_SUSPENDED);
+    }
+
+    @Test
+    void 재개하면_같은_계정이_다시_OK() {
+        staff(StaffRole.MECHANIC, false);
+        shopSuspended(1L, true);
+        assertThat(service.read(7)).isEqualTo(AccountStatus.SHOP_SUSPENDED);
+        shopSuspended(1L, false);
+        assertThat(service.read(7)).isEqualTo(AccountStatus.OK);
+    }
+
+    @Test
+    void 정비소_행이_없으면_NOT_FOUND() {
+        staff(StaffRole.OWNER, false);
+        when(shopReader.findById(1L)).thenReturn(Optional.empty());
+        assertThat(service.read(7)).isEqualTo(AccountStatus.NOT_FOUND); // 계약 ⓕ: 401
+    }
+
+    @Test
+    void 정비소는_staff_행의_shop_id로_읽는다() {
+        Staff staff = staff(StaffRole.OWNER, false);
+        ReflectionTestUtils.setField(staff, "shopId", 5L);
+        shopSuspended(5L, true);
+        when(terms.existsByShopIdAndTermsVersion(5L, VERSION)).thenReturn(true);
+        assertThat(service.read(7)).isEqualTo(AccountStatus.SHOP_SUSPENDED);
+        verify(shopReader).findById(5L);
+        verify(shopReader, never()).findById(1L);
+    }
+
+    @Test
+    void 정비소_정지는_계정_행이_없으면_조회하지_않는다() {
+        when(staffRepository.findById(7L)).thenReturn(Optional.empty());
+        assertThat(service.read(7)).isEqualTo(AccountStatus.NOT_FOUND);
+        verifyNoInteractions(shopReader);
     }
 }

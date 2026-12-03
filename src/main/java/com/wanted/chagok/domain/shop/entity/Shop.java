@@ -121,7 +121,8 @@ public class Shop {
 
     /**
      * 정지 (API 33): 이미 정지면 409 {@code INVALID_STATUS_TRANSITION}이고 바꾸지 않는다(멱등으로 두지 않는다, 08 8.1 33·34).
-     * 정지는 새 로그인만 막는다. 데이터·계정은 그대로이고 이미 받은 토큰은 막지 않는다(P2, 05 POL-15).
+     * 정지하면 새 로그인과 이미 받은 토큰의 요청을 모두 막는다({@code AccountStatusService}, 05 POL-15). 데이터·계정은 그대로이고 재개하면
+     * 같은 토큰이 다시 통한다.
      */
     public void suspend() {
         if (isSuspended()) {

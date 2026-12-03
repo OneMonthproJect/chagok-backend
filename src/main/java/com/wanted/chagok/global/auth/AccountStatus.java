@@ -5,13 +5,19 @@ package com.wanted.chagok.global.auth;
  * 알려 주고, {@code global/auth}의 요청 확인({@link AccountStatusFilter})이 각 상태를 08 0.6의 응답 코드로 바꾼다.
  * {@code global}은 {@code domain}을 import하지 못하므로(CONVENTIONS 3·5장) 이 값이 두 쪽 사이의 계약이다.
  *
- * <p>순서는 08 0.6 표의 순서다: 1 행 없음 → 2 비활성 → 3 임시 비밀번호 → 4 약관 동의 전. 앞의 것이 먼저 판정된다.
+ * <p>순서는 08 0.6 표의 순서다: 1 행 없음 → 1b 정비소 정지 → 2 비활성 → 3 임시 비밀번호 → 4 약관 동의 전. 앞의 것이 먼저 판정된다
+ * (정지 정비소의 비활성 정비사도 {@code SHOP_SUSPENDED}, 01 로그인 순서와 같다 — chagok-docs#323 계약 확정본 ⓐ).
  */
 public enum AccountStatus {
     /** 모두 통과. 역할·경로 규칙대로 처리한다. */
     OK,
     /** 토큰의 {@code staffId}에 해당하는 {@code staff} 행이 없음 (서명·만료가 유효해도) → 401 {@code AUTH_REQUIRED}. */
     NOT_FOUND,
+    /**
+     * {@code staff} 행의 {@code shop_id}로 읽은 정비소가 정지(33) 상태 (사장·정비사 모두) → 403 {@code SHOP_SUSPENDED}. 허용 API 없음(03 포함).
+     * 재개(34)하면 같은 토큰으로 다시 쓴다. 정비소 행이 없으면 이 값이 아니라 {@link #NOT_FOUND}다.
+     */
+    SHOP_SUSPENDED,
     /** {@code staff.active = false} (정비사, P1 34-3) → 403 {@code ACCOUNT_INACTIVE}. 허용 API 없음. */
     INACTIVE,
     /** {@code password_change_required = true} (사장·정비사) → 403 {@code PASSWORD_CHANGE_REQUIRED}. 허용: 03·24. */

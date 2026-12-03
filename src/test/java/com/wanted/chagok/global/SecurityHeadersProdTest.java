@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -89,12 +90,13 @@ class SecurityHeadersProdTest {
     }
 
     @Test
-    @DisplayName("허용하지 않은 출처의 사전 요청은 403, 허용 헤더 없음")
+    @DisplayName("허용하지 않은 출처의 사전 요청은 403, 허용 헤더 없음, 본문은 공통 JSON이 아닌 Spring CORS 문구 (08 0.1에 명시, #215 PM 리뷰)")
     void otherOriginRejected() throws Exception {
         mvc.perform(options("/api/customers").header(HttpHeaders.ORIGIN, "https://evil.example")
                 .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST"))
             .andExpect(status().isForbidden())
-            .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
+            .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN))
+            .andExpect(content().string("Invalid CORS request"));
     }
 
     @Test

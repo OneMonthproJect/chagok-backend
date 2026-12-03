@@ -8,6 +8,7 @@ import jakarta.servlet.DispatcherType;
 import java.time.Clock;
 import java.util.Arrays;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -75,18 +76,25 @@ public class SecurityConfig {
     /**
      * 쉼표로 받은 허용 출처. 비어 있으면 CORS를 켜지 않는다(지금처럼 다른 출처 차단). 모든 출처({@code *}, 와일드카드)와 {@code null}
      * 출처(파일·샌드박스 iframe)는 설정 실수로 보고 앱을 띄우지 않는다 — 출처를 하나씩 적는다(chagok-backend#201 PM 사후 리뷰).
+     * 출처 모양(「스킴://호스트(:포트)」, 경로·끝 슬래시 없음)이 아니면 브라우저의 {@code Origin}과 조용히 맞지 않으므로 이것도 기동 때 막는다
+     * (chagok-backend#215 PM 리뷰).
      */
     static List<String> allowedOrigins(String[] configured) {
         List<String> origins = configured == null ? List.of()
-            : Arrays.stream(configured).map(String::trim).filter(origin -> !origin.isEmpty()).toList();
-        origins.stream()
-            .filter(origin -> origin.contains("*") || origin.equalsIgnoreCase("null"))
-            .findFirst()
-            .ifPresent(origin -> {
+            : Arrays.stream(configured).map(String::trim).filter(origin -> !origin.isEmpty()).distinct().toList();
+        for (String origin : origins) {
+            if (origin.contains("*") || origin.equalsIgnoreCase("null")) {
                 throw new IllegalArgumentException("chagok.cors.allowed-origins에 모든 출처(*)나 null 출처를 넣을 수 없다: " + origin);
-            });
+            }
+            if (!ORIGIN.matcher(origin).matches()) {
+                throw new IllegalArgumentException("chagok.cors.allowed-origins의 출처는 「https://호스트(:포트)」 모양이어야 한다(경로·끝 슬래시 없음): " + origin);
+            }
+        }
         return origins;
     }
+
+    /** 브라우저가 보내는 {@code Origin} 모양: 스킴(http·https) + 호스트(이름 또는 [IPv6]) + 선택 포트. */
+    private static final Pattern ORIGIN = Pattern.compile("https?://([A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*|\\[[0-9A-Fa-f:]+\\])(:\\d{1,5})?");
 
     private static UrlBasedCorsConfigurationSource corsSource(List<String> origins) {
         CorsConfiguration cors = new CorsConfiguration();

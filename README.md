@@ -135,6 +135,12 @@ pr-check는 여기에 더해 **비밀값**(`.github/scripts/secret-scan.sh`)과 
 | `DB_PASSWORD` | | 그 계정의 비밀번호. 각자 정하고 공유·커밋하지 않는다 |
 | `JWT_SECRET` | `openssl rand -base64 48`로 만든 값 | JWT 서명 키(HS256). **32바이트 이상**, 없거나 짧으면 서버가 뜨지 않는다. 각자 로컬에서 만들고 공유·커밋하지 않는다. CI db-test는 실행마다 새로 만든다 |
 
+선택(비우면 기본값):
+
+| 이름 | 예 | 설명 |
+|---|---|---|
+| `CHAGOK_CORS_ALLOWED_ORIGINS` | `https://admin.chagok.example,http://localhost:5173` | 다른 출처 화면에 API를 열 때만(08 0.1 CORS). 비우면 CORS를 켜지 않는다(화면은 같은 출처·Vite 프록시). 출처는 「스킴://호스트(:포트)」를 쉼표로, 경로·끝 슬래시 없이. `*`·와일드카드·`null`이나 모양이 틀린 값이면 **서버가 뜨지 않는다** |
+
 공개 레포이므로 실제 값은 어디에도 커밋하지 않습니다. `dbTest`도 앱을 띄우므로 `JWT_SECRET`이 필요합니다.
 
 ## 공통 기반 사용법 (global)

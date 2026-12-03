@@ -18,6 +18,19 @@ class SecurityConfigCorsOriginsTest {
     }
 
     @Test
+    @DisplayName("출처 모양이 아니면(스킴 없음·경로·끝 슬래시·다른 스킴) 기동 때 막는다 — 조용히 안 맞는 설정 실수 (#215 PM 리뷰), 같은 출처 두 번은 한 번으로")
+    void malformedOriginsAreRejected() {
+        assertThat(SecurityConfig.allowedOrigins(new String[] {"https://a.example:8443", "http://localhost:5173", "https://[::1]:8080", "https://a.example:8443"}))
+            .containsExactly("https://a.example:8443", "http://localhost:5173", "https://[::1]:8080");
+        for (String bad : new String[] {"a.example", "https://a.example/", "https://a.example/app", "ftp://a.example", "https://", "https://a b.example"}) {
+            assertThatThrownBy(() -> SecurityConfig.allowedOrigins(new String[] {bad}))
+                .as(bad)
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining(bad);
+        }
+    }
+
+    @Test
     @DisplayName("모든 출처(*)·와일드카드·null 출처는 설정 실수로 보고 앱을 띄우지 않는다")
     void wildcardAndNullOriginsAreRejected() {
         for (String bad : new String[] {"*", "https://*.example", "null", "NULL"}) {

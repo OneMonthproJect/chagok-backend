@@ -5,7 +5,10 @@ import com.wanted.chagok.global.error.TooManyRequestsException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
@@ -34,8 +37,13 @@ import org.springframework.stereotype.Component;
  *
  * <p>LIMIT: 서버 메모리라 재시작하면 모두 풀리고, 서버를 여러 대 두면 대마다 따로 센다(11 5장). 크기 검사는 동시 요청에서 약간 넘칠 수 있다(대략
  * 상한). 같은 계정의 동시 실패는 {@code compute}로 정확히 세지만, 한도 직전에 동시에 들어온 요청 몇 개는 비밀번호 확인까지 갈 수 있다 —
- * IP 한도가 함께 막는다. 표가 가득 찬 동안에는 새 키마다 표 전체(최대 {@code max-entries})를 훑는다 — IPv6 주소를 바꿔 가며 보내면 요청당
- * 비용이 커진다(11 5장). 만료 순서 큐로 바꾸는 것은 후속(chagok-backend#201 PM 사후 리뷰 minor 1).
+ * IP 한도가 함께 막는다.
+ *
+ * <p>가득 찬 표에서 지울 기록 찾기({@link Table#makeRoom}): 새 키마다 표 전체를 훑지 않는다(IPv6 주소를 바꿔 가며 보내도 요청당 비용이 커지지
+ * 않게, chagok-backend#201 PM 사후 리뷰 minor 1). 한 번 훑을 때 만료된 기록을 지우고 <b>제한 중이 아닌</b> 기록을 오래된 순으로 세운 후보
+ * 목록을 만든 뒤, 그다음부터는 후보를 앞에서 하나씩 꺼내 지운다(그사이 바뀌었거나 제한 중이 된 후보는 건너뜀). 제한 중이 아닌 기록은 만료 시각이
+ * 마지막 시각 + 고정 시간이라 오래된 순 = 만료 순이므로, 「만료된 것부터, 그다음 제한 중이 아닌 가장 오래된 것」이 그대로 지켜진다. 후보가 떨어지면
+ * 다시 훑고, 모두 제한 중이면 가장 이른 만료 시각까지는 훑지 않고 기록하지 않는다. 훑기는 후보 수만큼의 지우기마다 한 번이다.
  */
 @Component
 public class LoginAttemptLimiter {
@@ -50,9 +58,9 @@ public class LoginAttemptLimiter {
     private final Duration ipWindow;
     private final int maxEntries;
 
-    private final Map<String, Window> ips = new ConcurrentHashMap<>();
-    private final Map<String, Failures> knownAccounts = new ConcurrentHashMap<>();
-    private final Map<String, Failures> unknownLoginIds = new ConcurrentHashMap<>();
+    private final Table<Window> ips = new Table<>();
+    private final Table<Failures> knownAccounts = new Table<>();
+    private final Table<Failures> unknownLoginIds = new Table<>();
 
     public LoginAttemptLimiter(Clock clock,
         @Value("${chagok.login-limit.account-max-failures}") int accountMaxFailures,
@@ -94,11 +102,11 @@ public class LoginAttemptLimiter {
     public void checkIp(String clientIp) {
         Instant now = clock.instant();
         String key = clientIp == null ? "" : clientIp;
-        if (!ips.containsKey(key) && !makeRoom(ips, now)) {
+        if (!ips.map.containsKey(key) && !ips.makeRoom(now)) {
             log.warn("login limit: ip table full, request not counted");
             return;
         }
-        Window window = ips.compute(key, (k, old) -> old == null || old.expired(now) ? new Window(now.plus(ipWindow), 1, ipMaxRequests) : old.next());
+        Window window = ips.map.compute(key, (k, old) -> old == null || old.expired(now) ? new Window(now.plus(ipWindow), 1, ipMaxRequests) : old.next());
         if (window.count() > ipMaxRequests) {
             throw limited(window.end(), now);
         }
@@ -107,7 +115,7 @@ public class LoginAttemptLimiter {
     /** 계정 기준: 제한 중이면 429. 비밀번호를 확인하기 전에 부른다. */
     public void checkAccount(AccountKey key) {
         Instant now = clock.instant();
-        Failures failures = tableOf(key).get(key.value());
+        Failures failures = tableOf(key).map.get(key.value());
         if (failures != null && failures.locked(now)) {
             throw limited(failures.lockedUntil(), now);
         }
@@ -116,12 +124,12 @@ public class LoginAttemptLimiter {
     /** {@code LOGIN_FAILED}일 때만 부른다. 정지·비활성(비밀번호는 맞음)은 세지 않는다. */
     public void recordFailure(AccountKey key) {
         Instant now = clock.instant();
-        Map<String, Failures> table = tableOf(key);
-        if (!table.containsKey(key.value()) && !makeRoom(table, now)) {
+        Table<Failures> table = tableOf(key);
+        if (!table.map.containsKey(key.value()) && !table.makeRoom(now)) {
             log.warn("login limit: {} account table full, failure not recorded", key.known() ? "known" : "unknown");
             return;
         }
-        Failures updated = table.compute(key.value(), (k, old) -> {
+        Failures updated = table.map.compute(key.value(), (k, old) -> {
             int count = old == null || old.expired(now) ? 1 : old.count() + 1;
             Instant lockedUntil = count >= accountMaxFailures ? now.plus(accountLock) : null;
             Instant expiresAt = lockedUntil != null ? lockedUntil : now.plus(accountFailureTtl);
@@ -134,27 +142,97 @@ public class LoginAttemptLimiter {
 
     /** 로그인 성공(200)이면 그 계정 기록을 지운다. */
     public void recordSuccess(AccountKey key) {
-        tableOf(key).remove(key.value());
+        tableOf(key).map.remove(key.value());
     }
 
-    private Map<String, Failures> tableOf(AccountKey key) {
+    /** 시험용: 그 기록 종류의 표를 통째로 훑은 횟수(가득 찬 표에서 새 키마다 훑지 않는지 본다). */
+    int scansOf(String table) {
+        return switch (table) {
+            case "ip" -> ips.scans;
+            case "known" -> knownAccounts.scans;
+            default -> unknownLoginIds.scans;
+        };
+    }
+
+    private Table<Failures> tableOf(AccountKey key) {
         return key.known() ? knownAccounts : unknownLoginIds;
     }
 
-    /** 새 키를 넣을 자리를 만든다. 만료 → 제한 중이 아닌 가장 오래된 것 순으로 지우고, 지울 것이 없으면 false. */
-    private <T extends Entry> boolean makeRoom(Map<String, T> table, Instant now) {
-        if (table.size() < maxEntries) {
-            return true;
+    /** 지울 후보 하나: 훑을 때의 키와 마지막 시각. 꺼낼 때 그 키의 기록이 그대로인지 다시 본다. */
+    private record Candidate(String key, Instant touchedAt) {
+    }
+
+    /** 기록 종류 하나의 표와, 가득 찼을 때 지울 후보(위 클래스 설명). */
+    private final class Table<T extends Entry> {
+
+        final Map<String, T> map = new ConcurrentHashMap<>();
+        private final ArrayDeque<Candidate> candidates = new ArrayDeque<>();
+        /** 훑을 때 제한 중이던 기록 중 가장 이른 만료 시각. 이 시각이 지나면 만료된 기록이 생겼으니 다시 훑는다. */
+        private Instant nextLockedExpiry = Instant.MAX;
+        /** 지난번 훑을 때 남은 기록이 모두 제한 중이었는가. 그 제한이 끝나기(nextLockedExpiry) 전에는 다시 훑지 않는다. */
+        private boolean allLocked;
+        int scans;
+
+        /** 새 키를 넣을 자리를 만든다. 만료 → 제한 중이 아닌 가장 오래된 것 순으로 지우고, 지울 것이 없으면 false. */
+        synchronized boolean makeRoom(Instant now) {
+            if (map.size() < maxEntries) {
+                return true;
+            }
+            boolean scanned = false;
+            if (!now.isBefore(nextLockedExpiry)) {
+                scan(now);
+                scanned = true;
+                if (map.size() < maxEntries) {
+                    return true;
+                }
+            }
+            while (true) {
+                Candidate candidate = candidates.pollFirst();
+                if (candidate == null) {
+                    // 방금 훑었거나, 지난번에 모두 제한 중이었고 그 제한이 아직 하나도 끝나지 않았으면 지울 것이 없다(제한 중인 기록은 바뀌지 않음)
+                    if (scanned || allLocked) {
+                        return false;
+                    }
+                    scan(now);
+                    scanned = true;
+                    if (map.size() < maxEntries) {
+                        return true;
+                    }
+                    continue;
+                }
+                T current = map.get(candidate.key());
+                if (current == null) {
+                    if (map.size() < maxEntries) {
+                        return true;
+                    }
+                    continue;
+                }
+                if (current.touchedAt().equals(candidate.touchedAt()) && !current.locked(now) && map.remove(candidate.key(), current)) {
+                    return true;
+                }
+            }
         }
-        table.values().removeIf(entry -> entry.expired(now));
-        if (table.size() < maxEntries) {
-            return true;
+
+        /** 표 전체를 한 번 훑는다: 만료된 기록을 지우고, 제한 중이 아닌 기록을 오래된 순으로 후보에 세운다. */
+        private void scan(Instant now) {
+            scans++;
+            map.values().removeIf(entry -> entry.expired(now));
+            candidates.clear();
+            Instant earliestLocked = Instant.MAX;
+            List<Candidate> open = new ArrayList<>();
+            for (Map.Entry<String, T> e : map.entrySet()) {
+                T entry = e.getValue();
+                if (entry.locked(now)) {
+                    earliestLocked = entry.expiresAt().isBefore(earliestLocked) ? entry.expiresAt() : earliestLocked;
+                } else {
+                    open.add(new Candidate(e.getKey(), entry.touchedAt()));
+                }
+            }
+            open.sort(Comparator.comparing(Candidate::touchedAt));
+            candidates.addAll(open);
+            nextLockedExpiry = earliestLocked;
+            allLocked = open.isEmpty() && !map.isEmpty();
         }
-        return table.entrySet().stream()
-            .filter(e -> !e.getValue().locked(now))
-            .min(Comparator.comparing(e -> e.getValue().touchedAt()))
-            .map(e -> table.remove(e.getKey(), e.getValue()))
-            .orElse(false);
     }
 
     private static TooManyRequestsException limited(Instant until, Instant now) {
@@ -172,6 +250,8 @@ public class LoginAttemptLimiter {
         boolean locked(Instant now);
 
         Instant touchedAt();
+
+        Instant expiresAt();
     }
 
     /** IP 고정 창: 창이 끝나는 시각, 그 안의 요청 수, 한도. 한도를 넘은 창은 끝날 때까지 「제한 중」이라 지우지 않는다. */
@@ -193,6 +273,11 @@ public class LoginAttemptLimiter {
 
         @Override
         public Instant touchedAt() {
+            return end;
+        }
+
+        @Override
+        public Instant expiresAt() {
             return end;
         }
     }

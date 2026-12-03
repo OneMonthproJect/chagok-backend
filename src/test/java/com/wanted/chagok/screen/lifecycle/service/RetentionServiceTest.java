@@ -22,6 +22,7 @@ import com.wanted.chagok.domain.reservation.api.ReservationRef;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.global.web.PageLimit;
+import com.wanted.chagok.global.web.SortSpec;
 import com.wanted.chagok.screen.lifecycle.dto.RetentionDueResponse;
 import java.time.Clock;
 import java.time.Instant;
@@ -121,7 +122,7 @@ class RetentionServiceTest {
     }
 
     @Test
-    @DisplayName("48 쪽 나누기: 쪽 크기대로 자르고 범위를 넘은 쪽은 빈 목록이다")
+    @DisplayName("48 쪽 나누기: 쪽 크기대로 자르고 범위를 넘은 쪽은 마지막 쪽이다 (P2-E5 규약)")
     void listPaging() {
         when(customerReader.findRetentionCandidates(1L)).thenReturn(List.of(
             candidate(1, TODAY.minusYears(8)), candidate(2, TODAY.minusYears(7)), candidate(3, TODAY.minusYears(6))));
@@ -133,7 +134,8 @@ class RetentionServiceTest {
         assertThat(second.totalPages()).isEqualTo(2);
 
         RetentionDueResponse beyond = service.list(1L, PageLimit.of(5, 2));
-        assertThat(beyond.items()).isEmpty();
+        assertThat(beyond.page()).isEqualTo(1);
+        assertThat(beyond.items()).extracting(RetentionDueResponse.Item::customerId).containsExactly(3L);
         assertThat(beyond.totalElements()).isEqualTo(3);
     }
 
@@ -213,5 +215,66 @@ class RetentionServiceTest {
                 e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_STATUS_TRANSITION));
         verify(maintenanceReader, never()).findVisitDates(anyLong(), any());
         verify(customerWriter, never()).anonymizeCustomer(anyLong(), anyLong());
+    }
+
+    // ---------------------------------------------------------------- P2-E5 검색·정렬·기준 (chagok-docs#335)
+
+    private static SortSpec sort(String raw) {
+        return SortSpec.parse(raw, RetentionService.SORTS, RetentionService.DEFAULT_SORT);
+    }
+
+    /** 1 김철수(등록 8년 전, 방문 6년 전) · 2 이영희(등록 7년 전, 방문 없음) · 3 박민수(등록 9년 전, 방문 없음) · 4 최근 방문(대상 아님) */
+    private void fourCandidates() {
+        when(customerReader.findRetentionCandidates(1L)).thenReturn(List.of(
+            new RetentionCandidate(1, "김 철수", "010-1111-2222", TODAY.minusYears(8), List.of(vehicle(10, 1))),
+            new RetentionCandidate(2, "이영희", "010-3333-4444", TODAY.minusYears(7), List.of()),
+            new RetentionCandidate(3, "박민수", "010-5555-6666", TODAY.minusYears(9), List.of()),
+            new RetentionCandidate(4, "김최근", "010-7777-8888", TODAY.minusYears(9), List.of(vehicle(40, 4)))));
+        when(maintenanceReader.findVisitDates(anyLong(), anyCollection())).thenReturn(Map.of(
+            10L, List.of(TODAY.minusYears(6)), 40L, List.of(TODAY.minusDays(3))));
+    }
+
+    @Test
+    @DisplayName("48 q: 이름(공백 무시)·연락처(하이픈 무시) 일부, 결과는 경과 고객 안에서만, totalAll은 검색 없는 경과 수, 응답에 연락처 없음")
+    void search() {
+        fourCandidates();
+        PageLimit limit = PageLimit.of(null, null);
+
+        RetentionDueResponse byName = service.list(1L, "김\t철", limit, sort(null)); // 탭·공백도 무시(05와 같은 정규화)
+        assertThat(byName.items()).extracting(RetentionDueResponse.Item::customerId).containsExactly(1L); // 4 김최근은 미경과
+        assertThat(byName.totalElements()).isEqualTo(1);
+        assertThat(byName.totalAll()).isEqualTo(3);
+
+        assertThat(service.list(1L, "3333-44", limit, sort(null)).items())
+            .extracting(RetentionDueResponse.Item::customerId).containsExactly(2L);
+        assertThat(service.list(1L, "없는사람", limit, sort(null)).items()).isEmpty();
+        assertThat(RetentionDueResponse.Item.class.getRecordComponents())
+            .extracting(java.lang.reflect.RecordComponent::getName).doesNotContain("phone");
+    }
+
+    @Test
+    @DisplayName("48 sort: 기본 기준일 오름차순, 최근 방문순(방문 없음 맨 뒤·같으면 id 오름차순), 등록일·이름")
+    void sorts() {
+        fourCandidates();
+        PageLimit limit = PageLimit.of(null, null);
+
+        assertThat(service.list(1L, null, limit, sort(null)).items())
+            .extracting(RetentionDueResponse.Item::customerId).containsExactly(3L, 2L, 1L);
+        assertThat(service.list(1L, null, limit, sort("lastVisitDate")).items())
+            .extracting(RetentionDueResponse.Item::customerId).containsExactly(1L, 2L, 3L);
+        assertThat(service.list(1L, null, limit, sort("createdAt")).items())
+            .extracting(RetentionDueResponse.Item::customerId).containsExactly(2L, 1L, 3L);
+        assertThat(service.list(1L, null, limit, sort("name")).items())
+            .extracting(RetentionDueResponse.Item::name).containsExactly("김 철수", "박민수", "이영희");
+        assertThat(service.list(1L, null, limit, sort("baseDate,desc")).items())
+            .extracting(RetentionDueResponse.Item::customerId).containsExactly(1L, 2L, 3L);
+    }
+
+    @Test
+    @DisplayName("48 선정 기준을 응답에 싣는다: 5년, 마지막 방문일(없으면 등록일)")
+    void criteria() {
+        fourCandidates();
+        RetentionDueResponse r = service.list(1L, PageLimit.of(null, null));
+        assertThat(r.criteria()).isEqualTo(new RetentionDueResponse.Criteria(5, "LAST_VISIT_OR_REGISTERED"));
     }
 }

@@ -12,6 +12,9 @@ import com.wanted.chagok.global.audit.AuditLog.Event;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.global.web.PageLimit;
+import com.wanted.chagok.global.web.PageSlice;
+import com.wanted.chagok.global.web.SortSpec;
+import com.wanted.chagok.global.web.SortSpec.Direction;
 import com.wanted.chagok.screen.lifecycle.dto.AnonymizeResponse;
 import com.wanted.chagok.screen.lifecycle.dto.RetentionDueResponse;
 import java.time.Clock;
@@ -60,28 +63,68 @@ public class RetentionService {
         this.clock = clock;
     }
 
+    /** 48 정렬 필드 → 기본 방향 (P2-E5 규약 3장). 기본 {@code baseDate} 오름차순 = 오래 지난 순(기존 48과 같다). */
+    public static final Map<String, Direction> SORTS = Map.of(
+        "baseDate", Direction.ASC,
+        "lastVisitDate", Direction.DESC,
+        "createdAt", Direction.DESC,
+        "name", Direction.ASC);
+    public static final String DEFAULT_SORT = "baseDate";
+
+    private static final RetentionDueResponse.Criteria CRITERIA =
+        new RetentionDueResponse.Criteria(RETENTION_YEARS, RetentionDueResponse.BASIS);
+
+    @Transactional(readOnly = true)
+    public RetentionDueResponse list(long shopId, PageLimit limit) {
+        return list(shopId, null, limit, SortSpec.parse(null, SORTS, DEFAULT_SORT));
+    }
+
     /**
-     * API 48. 기준일 + 5년 ≤ 오늘(서버 Clock, 서울 날짜)인 고객만, 기준일 오름차순·같으면 고객 id 오름차순.
+     * API 48. 기준일 + 5년 ≤ 오늘(서버 Clock, 서울 날짜)인 고객만. {@code q}(P2-E5)는 이름·연락처 일부(공백·하이픈 무시)이고, 검색·정렬은
+     * 경과 고객 전체에 한 뒤 쪽을 자른다. 같은 값은 고객 id 오름차순(08 8.4 기존 순서), 값 없음(최근 방문 없음)은 맨 뒤.
      * LIMIT: 후보를 전부 읽어 메모리에서 거르고 자른다({@code CustomerReader.findRetentionCandidates} 참고, 정비소당 고객 수백 명 가정).
      */
     @Transactional(readOnly = true)
-    public RetentionDueResponse list(long shopId, PageLimit limit) {
+    public RetentionDueResponse list(long shopId, String q, PageLimit limit, SortSpec sort) {
         LocalDate today = LocalDate.now(clock);
         List<RetentionCandidate> candidates = customerReader.findRetentionCandidates(shopId);
         Map<Long, List<LocalDate>> visitDates = maintenanceReader.findVisitDates(shopId,
             candidates.stream().flatMap(c -> c.vehicles().stream()).map(VehicleRef::vehicleId).toList());
 
-        List<RetentionDueResponse.Item> due = candidates.stream()
-            .map(c -> toItem(c, visitDates))
-            .filter(item -> isRetentionReached(item.baseDate(), today))
-            .sorted(Comparator.comparing(RetentionDueResponse.Item::baseDate)
-                .thenComparingLong(RetentionDueResponse.Item::customerId))
+        List<Row> due = candidates.stream()
+            .map(c -> new Row(c, toItem(c, visitDates)))
+            .filter(row -> isRetentionReached(row.item().baseDate(), today))
             .toList();
+        String keyword = normalize(q);
+        List<Row> found = keyword.isEmpty() ? due : due.stream().filter(row -> matches(row.candidate(), keyword)).toList();
+        Comparator<Row> order = sort.comparator(row -> key(sort.field(), row),
+            Comparator.comparingLong((Row row) -> row.item().customerId()));
+        PageSlice<Row> slice = PageSlice.of(found.stream().sorted(order).toList(), limit);
+        return new RetentionDueResponse(slice.items().stream().map(Row::item).toList(), slice.page(), slice.size(),
+            slice.totalElements(), slice.totalPages(), due.size(), CRITERIA);
+    }
 
-        int from = (int) Math.min((long) limit.page() * limit.size(), due.size());
-        int to = Math.min(from + limit.size(), due.size());
-        int totalPages = (due.size() + limit.size() - 1) / limit.size();
-        return new RetentionDueResponse(due.subList(from, to), limit.page(), limit.size(), due.size(), totalPages);
+    private static String normalize(String q) {
+        return q == null ? "" : q.replaceAll("[\\s-]+", "");
+    }
+
+    /** 이름·연락처 일부 (05 검색과 같은 정규화). 연락처는 비교에만 쓰고 응답·로그에 싣지 않는다. */
+    private static boolean matches(RetentionCandidate c, String keyword) {
+        return normalize(c.name()).contains(keyword) || (c.phone() != null && normalize(c.phone()).contains(keyword));
+    }
+
+    @SuppressWarnings("rawtypes")
+    private static Comparable key(String field, Row row) {
+        return switch (field) {
+            case "baseDate" -> row.item().baseDate();
+            case "lastVisitDate" -> row.item().lastVisitDate();
+            case "createdAt" -> row.candidate().registeredDate();
+            case "name" -> row.item().name();
+            default -> throw new IllegalStateException("정렬 필드: " + field);
+        };
+    }
+
+    private record Row(RetentionCandidate candidate, RetentionDueResponse.Item item) {
     }
 
     /**

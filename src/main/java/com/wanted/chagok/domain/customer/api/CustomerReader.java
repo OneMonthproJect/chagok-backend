@@ -65,6 +65,21 @@ public interface CustomerReader {
     CustomerPage search(long shopId, String q, PageLimit limit, boolean includeInactive);
 
     /**
+     * {@link #search(long, String, PageLimit, boolean)}에 등록순 방향을 더한 것 (P2-E5 {@code sort=createdAt}). {@code newestFirst}면 최근
+     * 등록순(기존 05 기본), 아니면 오래된 순. 요청 쪽이 마지막 쪽보다 크면 마지막 쪽을 돌려준다({@code page}가 실제 쪽).
+     */
+    CustomerPage search(long shopId, String q, PageLimit limit, boolean includeInactive, boolean newestFirst);
+
+    /**
+     * 05 검색 조건에 맞는 고객 전부(최근 등록순, 쪽 나누기 없음, 연락처 마스킹). 정렬 키가 다른 도메인 값(최근 방문·점검 예정 등)인 정렬을
+     * 호출하는 쪽이 메모리에서 하기 위한 재료다 (P2-E5). LIMIT: 정비소당 고객 수백 명 단위 가정({@link #findRetentionCandidates}와 같다).
+     */
+    List<CustomerPage.Item> searchAll(long shopId, String q, boolean includeInactive);
+
+    /** 검색어 없이 그 목록의 전체 고객 수 (05 {@code totalAll}, P2-E5). {@code includeInactive}는 {@link #search}와 같은 뜻이다. */
+    long countCustomers(long shopId, boolean includeInactive);
+
+    /**
      * 등록일(서버 {@code Clock}의 서울 날짜, 07 1장)이 {@code from}~{@code to}(둘 다 포함)인 그 정비소 고객 수 (F-STAT-01 신규, 08 8.2).
      */
     long countRegistered(long shopId, LocalDate from, LocalDate to);

@@ -18,6 +18,7 @@ import com.wanted.chagok.global.auth.TestAccountStatusConfig;
 import com.wanted.chagok.global.config.SecurityConfig;
 import com.wanted.chagok.global.error.GlobalExceptionHandler;
 import com.wanted.chagok.global.web.PageLimit;
+import com.wanted.chagok.global.web.SortSpec;
 import com.wanted.chagok.screen.visit.controller.CustomerListController;
 import com.wanted.chagok.screen.visit.dto.CustomerListResponse;
 import com.wanted.chagok.screen.visit.service.CustomerListService;
@@ -63,7 +64,7 @@ class CustomerListControllerTest {
     @Test
     @DisplayName("05: 토큰의 shopId로 조회하고 08 모양(마스킹한 phone, 고객 지표 lastVisitDate·visitCount·hasUpcomingCheck)으로 응답")
     void search_usesTokenShopAndReturnsSpecShape() throws Exception {
-        when(service.search(eq(1L), eq("0001"), any(PageLimit.class), eq(false))).thenReturn(new CustomerListResponse(
+        when(service.search(eq(1L), eq("0001"), any(PageLimit.class), eq(false), any(SortSpec.class))).thenReturn(new CustomerListResponse(
             List.of(
                 new CustomerListResponse.Item(1, "김민수", "010-****-0001", true,
                     List.of(new CustomerListResponse.VehicleItem(1, "12가0001")), LocalDate.of(2026, 5, 20), 2, true, com.wanted.chagok.domain.customer.api.CustomerStatus.ACTIVE),
@@ -95,18 +96,18 @@ class CustomerListControllerTest {
     @Test
     @DisplayName("X8 요청 쿼리의 shopId=2는 무시하고 토큰의 shopId(1)로 처리")
     void x8_queryShopIdIsIgnored() throws Exception {
-        when(service.search(anyLong(), any(), any(PageLimit.class), eq(false))).thenReturn(empty(20));
+        when(service.search(anyLong(), any(), any(PageLimit.class), eq(false), any(SortSpec.class))).thenReturn(empty(20));
 
         mvc.perform(get("/api/customers").param("shopId", "2").header("Authorization", token(1, "OWNER")))
             .andExpect(status().isOk());
 
-        verify(service).search(eq(1L), any(), any(PageLimit.class), eq(false));
+        verify(service).search(eq(1L), any(), any(PageLimit.class), eq(false), any(SortSpec.class));
     }
 
     @Test
     @DisplayName("K3 includeInactive=true를 서비스에 넘기고, 응답 항목에 status가 실린다 (기본은 false)")
     void search_includeInactive() throws Exception {
-        when(service.search(anyLong(), any(), any(PageLimit.class), eq(true))).thenReturn(new CustomerListResponse(
+        when(service.search(anyLong(), any(), any(PageLimit.class), eq(true), any(SortSpec.class))).thenReturn(new CustomerListResponse(
             List.of(new CustomerListResponse.Item(7, "이영희", "010-****-0007", false, List.of(), null, 0, false,
                 com.wanted.chagok.domain.customer.api.CustomerStatus.INACTIVE)), 0, 20, 1, 1));
 
@@ -114,7 +115,7 @@ class CustomerListControllerTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.items[0].status").value("INACTIVE"));
 
-        verify(service).search(eq(1L), any(), any(PageLimit.class), eq(true));
+        verify(service).search(eq(1L), any(), any(PageLimit.class), eq(true), any(SortSpec.class));
     }
 
     @Test
@@ -128,14 +129,32 @@ class CustomerListControllerTest {
     @Test
     @DisplayName("쪽 크기는 최대 50으로 자른다 (size=999 → 50)")
     void search_sizeIsCappedAt50() throws Exception {
-        when(service.search(anyLong(), any(), any(PageLimit.class), eq(false))).thenReturn(empty(50));
+        when(service.search(anyLong(), any(), any(PageLimit.class), eq(false), any(SortSpec.class))).thenReturn(empty(50));
 
         mvc.perform(get("/api/customers").param("size", "999").header("Authorization", token(1, "OWNER")))
             .andExpect(status().isOk());
 
         ArgumentCaptor<PageLimit> limit = ArgumentCaptor.forClass(PageLimit.class);
-        verify(service).search(eq(1L), any(), limit.capture(), eq(false));
+        verify(service).search(eq(1L), any(), limit.capture(), eq(false), any(SortSpec.class));
         assertThat(limit.getValue()).isEqualTo(new PageLimit(0, 50));
+    }
+
+    @Test
+    @DisplayName("P2-E5 sort: 허용 필드·방향은 서비스로 넘기고, 그 밖은 400 INVALID_INPUT(field sort)이며 서비스를 부르지 않는다")
+    void search_sort() throws Exception {
+        when(service.search(anyLong(), any(), any(PageLimit.class), eq(false), any(SortSpec.class))).thenReturn(empty(20));
+        mvc.perform(get("/api/customers").param("sort", "lastVisitDate,asc").header("Authorization", token(1, "OWNER")))
+            .andExpect(status().isOk());
+        verify(service).search(eq(1L), any(), any(PageLimit.class), eq(false),
+            eq(new SortSpec("lastVisitDate", SortSpec.Direction.ASC)));
+
+        for (String bad : new String[] {"phone", "name,up", "id"}) {
+            mvc.perform(get("/api/customers").param("sort", bad).header("Authorization", token(1, "OWNER")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("sort"));
+        }
+        verify(service, times(1)).search(anyLong(), any(), any(PageLimit.class), eq(false), any(SortSpec.class));
     }
 
     @Test
@@ -153,7 +172,7 @@ class CustomerListControllerTest {
     @Test
     @DisplayName("검색어 q는 50자까지, 51자는 400 INVALID_INPUT + fieldErrors q이고 service를 부르지 않음 (D-84, 08 0.1 입력 상한)")
     void search_queryLengthLimit() throws Exception {
-        when(service.search(anyLong(), any(), any(PageLimit.class), eq(false))).thenReturn(empty(20));
+        when(service.search(anyLong(), any(), any(PageLimit.class), eq(false), any(SortSpec.class))).thenReturn(empty(20));
 
         mvc.perform(get("/api/customers").param("q", "가".repeat(50)).header("Authorization", token(1, "OWNER")))
             .andExpect(status().isOk());
@@ -162,7 +181,7 @@ class CustomerListControllerTest {
             .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
             .andExpect(jsonPath("$.error.fieldErrors[0].field").value("q"));
 
-        verify(service, times(1)).search(anyLong(), any(), any(PageLimit.class), eq(false));
+        verify(service, times(1)).search(anyLong(), any(), any(PageLimit.class), eq(false), any(SortSpec.class));
     }
 
     @Test

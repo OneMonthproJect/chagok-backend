@@ -133,6 +133,12 @@ class EndpointGuardTest {
         expectError(mvc.perform(get("/api/admin/shops/1").header("Authorization", ownerToken())), 403, "FORBIDDEN");
         expectError(mvc.perform(patch("/api/admin/shops/1").header("Authorization", mechanicToken())
             .contentType(MediaType.APPLICATION_JSON).content("{}")), 403, "FORBIDDEN");
+        // 59 주소 검색·60 사업자 상태조회(chagok-docs#317 02-2): 외부 호출 전에 같은 /api/admin/** 규칙으로 막는다
+        expectError(mvc.perform(get("/api/admin/address-search").param("keyword", "세종대로")
+            .header("Authorization", ownerToken())), 403, "FORBIDDEN");
+        expectError(postJson("/api/admin/business-status", "{\"brn\":\"1234567890\"}", mechanicToken()), 403, "FORBIDDEN");
+        expectError(mvc.perform(get("/api/admin/address-search").param("keyword", "세종대로")), 401, "AUTH_REQUIRED");
+        expectError(postJson("/api/admin/business-status", "{\"brn\":\"1234567890\"}", null), 401, "AUTH_REQUIRED");
     }
 
     @Test

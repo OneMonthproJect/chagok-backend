@@ -3,6 +3,7 @@ package com.wanted.chagok.domain.maintenance;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.wanted.chagok.domain.customer.api.CustomerWriter;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceRecordRef;
 import com.wanted.chagok.domain.maintenance.api.VisitRef;
@@ -47,6 +48,9 @@ class MaintenanceServiceDbTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private CustomerWriter customerWriter;
 
     private long shopA;
     private long shopB;
@@ -158,6 +162,22 @@ class MaintenanceServiceDbTest {
 
         assertThat(service.getVisit(shopA, vehicleA, KEY_NEW)).isEqualTo(list.items().get(0));
         assertThat(service.getVisit(shopA, vehicleA, KEY_EXT)).isEqualTo(list.items().get(2));
+    }
+
+    @Test
+    @DisplayName("API 55: 익명화 고객의 차량도 방문 한 건을 조회한다(200, 11과 같은 값) — 정비 이력은 남는다(K22는 37·40만 막음, chagok-backend#202 PM 사후 리뷰)")
+    void getVisit_anonymizedCustomerVehicle() {
+        long customer = insertCustomer(shopA, "익명화될고객", "010-0000-0003");
+        long vehicle = insertVehicle(shopA, customer, "56다0003");
+        String key = "00000000-0000-4000-8000-0000000000a5";
+        insertRecord(shopA, vehicle, oil, key, "2020-03-02", 30_000, "REPLACE", "SHOP", staffA, "2020-03-02 10:00:00", null);
+        customerWriter.anonymizeCustomer(shopA, customer);
+        assertThat(jdbc.queryForObject("SELECT status FROM customer WHERE id = ?", String.class, customer)).isEqualTo("ANONYMIZED");
+
+        VisitListResponse list = service.listVisits(shopA, vehicle, PageLimit.of(null, null));
+
+        assertThat(service.getVisit(shopA, vehicle, key)).isEqualTo(list.items().get(0));
+        assertThat(list.items().get(0).visitKey()).isEqualTo(key);
     }
 
     @Test

@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -44,8 +43,6 @@ public class BriefingService {
     static final int RECENT_DAYS = 30;
     static final int LIST_LIMIT = 20;
     static final int SLOT_DAYS = 7;
-    /** 「연락 후 미예약」으로 보는 가장 최근 연락 결과 — 예약함·이미 정비함·번호 오류·연락 거부는 다시 권할 대상이 아니다 */
-    private static final Set<String> NO_RESERVATION_RESULTS = Set.of("ABSENT", "CONTACTED");
     static final String SLOT_HINT = "등록 예약이 적은 날에 재점검 방문을 제안해 볼 수 있습니다. 예약 가능 여부는 정비소 일정으로 확인하세요.";
 
     private final TargetService targetService;
@@ -78,7 +75,7 @@ public class BriefingService {
             pastDue(shopId),
             due,
             notContacted(targets, ItemStatus.SOON, customers),
-            contactedNoReservation(shopId, recentFrom, tomorrow, customers),
+            contactedNoReservation(shopId, customers),
             canceledNotRebooked(shopId, recentFrom, tomorrow, customers),
             new Task("TODAY_RESERVATIONS", reservationReader.findByDate(shopId, today).countExcludingCancelled(), 0,
                 "RESERVATION", "오늘 예약(취소 제외)", List.of()));
@@ -133,46 +130,35 @@ public class BriefingService {
     }
 
     /**
-     * 최근 30일 안 가장 최근 연락 결과가 부재·연락함이고, 그 연락 뒤 그 고객 차량에 예약이 새로 생기지 않았으며(등록 시각 기준)
-     * 지금 유효 예약도 없는 활성 고객.
+     * 최근 30일 안 가장 최근 연락 결과가 부재·연락함이고(contact {@code findRecentNoReservationCandidates}), 지금 유효 예약도 그 연락 뒤
+     * 등록된 예약도 없는(reservation {@code findKeysBookedSince}) 활성 고객. 58 제안 R3가 같은 두 판정을 같은 순서로 쓴다(#315 ③).
      */
-    private Task contactedNoReservation(long shopId, LocalDateTime from, LocalDateTime toExclusive, Set<Long> customers) {
-        Map<Long, ContactRef> latest = new LinkedHashMap<>();
-        // 연락 시각 순으로 오므로 나중 것이 덮어 가장 최근 기록이 남는다
-        contactReader.findContactsInPeriod(shopId, from, toExclusive).forEach(c -> latest.put(c.customerId(), c));
-        latest.values().removeIf(c -> !NO_RESERVATION_RESULTS.contains(c.result()));
-        if (latest.isEmpty()) {
+    private Task contactedNoReservation(long shopId, Set<Long> customers) {
+        List<ContactRef> candidates = contactReader.findRecentNoReservationCandidates(shopId);
+        if (candidates.isEmpty()) {
             return new Task("CONTACTED_NO_RESERVATION", 0, 0, "CUSTOMER", CONTACTED_REASON, List.of());
         }
+        Map<Long, LocalDateTime> contactedAt = new HashMap<>();
+        candidates.forEach(c -> contactedAt.put(c.customerId(), c.contactedAt()));
         Map<Long, List<Long>> vehiclesByCustomer = new HashMap<>();
         customerReader.findVehicleCustomerIds(shopId).forEach((vehicleId, customerId) -> {
-            if (latest.containsKey(customerId)) {
+            if (contactedAt.containsKey(customerId)) {
                 vehiclesByCustomer.computeIfAbsent(customerId, k -> new ArrayList<>()).add(vehicleId);
             }
         });
         Set<Long> vehicleIds = vehiclesByCustomer.values().stream().flatMap(List::stream).collect(Collectors.toSet());
         Map<Long, VehicleSummary> workable = customerReader.findWorkableVehicleSummaries(shopId, vehicleIds);
-        Set<Long> active = reservationReader.findActiveByVehicleIds(shopId, vehicleIds).keySet();
-        Map<Long, List<ReservationStat>> reservationsByVehicle = reservationReader.findStatsByVehicleIds(shopId, vehicleIds).stream()
-            .collect(Collectors.groupingBy(ReservationStat::vehicleId));
+        Set<Long> booked = reservationReader.findKeysBookedSince(shopId, contactedAt, vehiclesByCustomer);
 
         List<TaskItem> matched = new ArrayList<>();
-        latest.values().stream()
-            .sorted(Comparator.comparing(ContactRef::contactedAt).reversed())
-            .forEach(contact -> {
-                List<Long> vehicles = vehiclesByCustomer.getOrDefault(contact.customerId(), List.of()).stream().sorted().toList();
-                VehicleSummary first = vehicles.stream().map(workable::get).filter(Objects::nonNull).findFirst().orElse(null);
-                if (first == null || vehicles.stream().anyMatch(active::contains)) {
-                    return;
-                }
-                boolean bookedAfter = vehicles.stream()
-                    .flatMap(v -> reservationsByVehicle.getOrDefault(v, List.of()).stream())
-                    .anyMatch(r -> r.createdAt() != null && r.createdAt().isAfter(contact.contactedAt()));
-                if (!bookedAfter) {
-                    matched.add(new TaskItem(null, contact.customerId(), first.customerName(), first.vehicleId(),
-                        first.plateNumber(), contact.contactedAt().toLocalDate()));
-                }
-            });
+        candidates.forEach(contact -> {   // 연락 시각이 늦은 순
+            List<Long> vehicles = vehiclesByCustomer.getOrDefault(contact.customerId(), List.of()).stream().sorted().toList();
+            VehicleSummary first = vehicles.stream().map(workable::get).filter(Objects::nonNull).findFirst().orElse(null);
+            if (first != null && !booked.contains(contact.customerId())) {
+                matched.add(new TaskItem(null, contact.customerId(), first.customerName(), first.vehicleId(),
+                    first.plateNumber(), contact.contactedAt().toLocalDate()));
+            }
+        });
         matched.forEach(item -> customers.add(item.customerId()));
         return new Task("CONTACTED_NO_RESERVATION", matched.size(), matched.size(), "CUSTOMER", CONTACTED_REASON,
             matched.stream().limit(LIST_LIMIT).toList());

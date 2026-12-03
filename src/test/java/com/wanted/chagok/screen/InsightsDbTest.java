@@ -99,7 +99,7 @@ class InsightsDbTest {
         assertThat(report.visits()).isEqualTo(new ReportResponse.Visits(1, 1, 1, 1, 1.0));
         assertThat(report.contacts().total()).isEqualTo(1);
         assertThat(report.contacts().byResult()).containsEntry("ABSENT", 1L).containsEntry("CONTACTED", 0L);
-        assertThat(report.contacts().convertedCustomers()).isZero();
+        assertThat(report.contacts().contactedCustomers()).isEqualTo(1);
         // 취소 후 미재예약 목록은 활성 고객의 활성 차량만(57과 같은 정의) — 익명화·비활성 차량은 빠진다
         assertThat(report.canceledNotRebooked().count()).isEqualTo(1);
         assertThat(report.canceledNotRebooked().items()).extracting(ReportResponse.CanceledItem::vehicleId)
@@ -109,7 +109,8 @@ class InsightsDbTest {
             assertThat(item.byType()).containsEntry("REPLACE", 1L).containsEntry("DECLINE", 0L);
         });
         assertThat(report.byAssignee()).singleElement().satisfies(a -> assertThat(a.reservations()).isEqualTo(2));
-        assertThat(report.sampleSufficient()).isFalse();
+        // 노쇼율 분모 = 예약 시각이 지난 취소 아닌 예약(어제 완료·어제 예약) — 화면의 「표본 적음(n건)」 재료
+        assertThat(report.reservations().pastReservations()).isEqualTo(2);
 
         ReportResponse other = reportService.report(shopB, today.minusDays(6), today);
         assertThat(other.reservations().total()).isEqualTo(2);
@@ -132,6 +133,29 @@ class InsightsDbTest {
             .satisfies(i -> assertThat(i.date()).isEqualTo(today.minusDays(2)));
         assertThat(briefing.distinctCustomerCount()).isEqualTo(1);
         assertThat(briefing.slots().days()).hasSize(7);
+    }
+
+    @Test
+    @DisplayName("PM #315 ③: 58 제안 R3 고객 수 = 57 CONTACTED_NO_RESERVATION 건수, 가장 최근 연락이 거부(REFUSED)인 고객은 둘 다에서 빠진다(D3 재현)")
+    void suggestionR3EqualsBriefingList() {
+        long refused = insert("INSERT INTO customer (shop_id, name, phone, consent, status, created_at, updated_at) VALUES ("
+            + shopA + ", '거부고객', '010-0000-0333', TRUE, 'ACTIVE', NOW(), NOW())");
+        insert("INSERT INTO vehicle (shop_id, customer_id, plate_number, model, created_at, updated_at) VALUES ("
+            + shopA + ", " + refused + ", 'ins-ref', '쏘나타', NOW(), NOW())");
+        long staff = jdbc.queryForObject("SELECT id FROM staff WHERE shop_id = ? LIMIT 1", Long.class, shopA);
+        jdbc.update("INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at) VALUES (?, ?, 'REFUSED', NULL, ?, ?, NOW())",
+            shopA, refused, today.minusDays(1).atTime(10, 0), staff);
+
+        BriefingResponse.Task contacted = briefingService.getBriefing(shopA).tasks().stream()
+            .filter(t -> t.key().equals("CONTACTED_NO_RESERVATION")).findFirst().orElseThrow();
+        ReportResponse report = reportService.report(shopA, today.minusDays(6), today);
+        ReportResponse.Suggestion r3 = report.suggestions().stream().filter(s -> s.id().equals("R3")).findFirst().orElseThrow();
+
+        assertThat(contacted.count()).isEqualTo(1);
+        assertThat(contacted.items()).extracting(BriefingResponse.TaskItem::customerId).doesNotContain(refused);
+        assertThat(r3.evidence()).containsEntry("customers", (long) contacted.count());
+        assertThat(report.contacts().byResult()).containsEntry("REFUSED", 1L);   // 기간 연락 결과에는 거부도 그대로 센다
+        assertThat(report.suggestions()).extracting(ReportResponse.Suggestion::id).containsOnly("R2", "R3");
     }
 
     private record Shop(long staff, long customer, long vehicle1, long vehicle2, long item) {

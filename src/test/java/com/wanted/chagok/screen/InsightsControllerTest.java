@@ -106,17 +106,17 @@ class InsightsControllerTest {
     @DisplayName("58: from·to를 넘기고(생략 가능), 비율 null은 키가 있고 값이 null, 날짜 형식 오류는 그 쿼리 400")
     void report_paramsAndNullRates() throws Exception {
         ReportResponse report = new ReportResponse(new ReportResponse.Period(TODAY.minusDays(6), TODAY, 7),
-            new ReportResponse.Period(TODAY.minusDays(13), TODAY.minusDays(7), 7), false,
-            new ReportResponse.Reservations(0, Map.of("CANCELED", 0L), java.util.Collections.singletonMap("CANCELED", null), null, null, 0, 0, 0),
+            new ReportResponse.Period(TODAY.minusDays(13), TODAY.minusDays(7), 7),
+            new ReportResponse.Reservations(0, Map.of("CANCELED", 0L), java.util.Collections.singletonMap("CANCELED", null), null, null, 0, 0, 0, 0),
             List.of(new ReportResponse.DayCount(TODAY, 0, 0)), List.of(), List.of(), List.of(),
-            new ReportResponse.Visits(0, 0, 0, 0, null), new ReportResponse.Contacts(0, Map.of(), Map.of(), 0, 0, null, 0),
+            new ReportResponse.Visits(0, 0, 0, 0, null), new ReportResponse.Contacts(0, Map.of(), Map.of(), 0),
             new ReportResponse.CanceledNotRebooked(0, List.of()), List.of(), List.of(), List.of());
         when(reportService.report(eq(1L), any(), any())).thenReturn(report);
 
         mvc.perform(get("/api/insights/report").param("from", "2026-11-24").param("to", "2026-11-30").header("Authorization", token("OWNER")))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.period.days").value(7))
-            .andExpect(jsonPath("$.data.sampleSufficient").value(false))
+            .andExpect(jsonPath("$.data.sampleSufficient").doesNotExist())   // PM #315 ①: 10건 경향 기준 없앰
             .andExpect(jsonPath("$.data.byDay[0].date").value("2026-11-30"))
             .andExpect(jsonPath("$.data.byWeekdayHour").isArray())
             .andExpect(jsonPath("$.data.reservations.cancelRate").hasJsonPath())
@@ -124,7 +124,8 @@ class InsightsControllerTest {
             .andExpect(jsonPath("$.data.reservations.byStatusRate.CANCELED").hasJsonPath())
             .andExpect(jsonPath("$.data.reservations.byStatusRate.CANCELED").isEmpty())
             .andExpect(jsonPath("$.data.reservations.totalChange").value(0))
-            .andExpect(jsonPath("$.data.contacts.activeNotConvertedCustomers").value(0))
+            .andExpect(jsonPath("$.data.reservations.pastReservations").value(0))   // 노쇼율 분모(표본 적음 표시용)
+            .andExpect(jsonPath("$.data.contacts.conversionRate").doesNotExist())   // PM 결정 5장 ④: 전환율 산정 안 함
             .andExpect(jsonPath("$.data.visits.returningRate").isEmpty())
             .andExpect(jsonPath("$.data.suggestions").isArray());
         verify(reportService).report(1L, LocalDate.parse("2026-11-24"), TODAY);

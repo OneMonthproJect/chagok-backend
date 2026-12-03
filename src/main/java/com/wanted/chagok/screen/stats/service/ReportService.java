@@ -4,10 +4,12 @@ import com.wanted.chagok.domain.account.api.StaffReader;
 import com.wanted.chagok.domain.contact.api.ContactReader;
 import com.wanted.chagok.domain.contact.api.ContactRef;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
+import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
+import com.wanted.chagok.domain.maintenance.api.MaintenanceRecordRef;
 import com.wanted.chagok.domain.maintenance.api.RecordCount;
 import com.wanted.chagok.domain.reservation.api.CancellationSummary;
 import com.wanted.chagok.domain.reservation.api.ReservationReader;
@@ -198,12 +200,33 @@ public class ReportService {
             .ifPresent(suggestions::add);
         suggestions = ReportOutcomes.ordered(suggestions);
 
+        // ---- P2-E3: 정비·담당·차량 (계약 chagok-docs#335 issuecomment-7381693062) — 재점검 판정은 cycle 한 곳이라 여기서 하지 않는다 ----
+        List<MaintenanceRecordRef> allRecords = vehicleCustomer.isEmpty() ? List.of()
+            : maintenanceReader.findRecordsByVehicle(shopId, vehicleCustomer.keySet()).values().stream().flatMap(List::stream).toList();
+        Set<Long> recordVehicles = ReportMaintenance.vehicleIds(allRecords);
+        Map<Long, VehicleRef> vehicleRefs = customerReader.findVehicleRefs(shopId, recordVehicles);
+        Map<Long, VehicleSummary> workableRecordVehicles = customerReader.findWorkableVehicleSummaries(shopId, recordVehicles);
+        Map<Long, String> itemNames = new java.util.HashMap<>();
+        itemReader.findItems(shopId, allRecords.stream().map(MaintenanceRecordRef::itemId).collect(Collectors.toSet()))
+            .forEach((id, item) -> itemNames.put(id, item.name()));
+        List<ReportMaintenance.Repeat> repeats = ReportMaintenance.repeats(allRecords, start, end);
+        ReportResponse.Maintenance maintenance = new ReportResponse.Maintenance(
+            ReportMaintenance.byType(maintenanceReader.countRecordsByItemAndType(shopId, start, end)),
+            ReportMaintenance.byType(maintenanceReader.countRecordsByItemAndType(shopId, prevStart, prevEnd)),
+            new ReportResponse.RepeatReplacements(repeats.size(), ReportMaintenance.distinctVehicles(repeats),
+                ReportMaintenance.repeatItems(repeats, workableRecordVehicles, itemNames, LIST_LIMIT)),
+            ReportMaintenance.declineFollowUp(allRecords, start, end, today));
+        List<ReportResponse.AssigneeLoad> assigneeLoads = ReportMaintenance.assigneeLoads(reservations,
+            staffReader.findNames(shopId, reservations.stream().map(ReservationStat::assigneeId).collect(Collectors.toSet())));
+        ReportResponse.Vehicles vehicleStats = ReportMaintenance.vehicles(allRecords, start, end, vehicleRefs, itemNames,
+            ReportMaintenance.top(allRecords, workableRecordVehicles, vehicleRefs));
+
         ReportResponse base = new ReportResponse(new ReportResponse.Period(start, end, days), new ReportResponse.Period(prevStart, prevEnd, days),
             reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts, canceled, cancellations, byAssignee, byItem, suggestions,
-            end.equals(today), comparison, List.of(), outcomeCells, noShows);
+            end.equals(today), comparison, List.of(), outcomeCells, noShows, maintenance, assigneeLoads, vehicleStats);
         return new ReportResponse(base.period(), base.previousPeriod(), reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts,
             canceled, cancellations, byAssignee, byItem, suggestions, base.includesToday(), comparison, ReportNarrator.summarize(base),
-            outcomeCells, noShows);
+            outcomeCells, noShows, maintenance, assigneeLoads, vehicleStats);
     }
 
     /**

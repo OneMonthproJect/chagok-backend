@@ -29,7 +29,10 @@ public record ReportResponse(
     List<Comparison> comparison,
     List<ChartSummary> summaries,
     List<OutcomeCell> byWeekdayHourOutcome,
-    NoShows noShows) {
+    NoShows noShows,
+    Maintenance maintenance,
+    List<AssigneeLoad> assigneeLoads,
+    Vehicles vehicles) {
 
     public record Period(LocalDate from, LocalDate to, int days) {
     }
@@ -169,5 +172,58 @@ public record ReportResponse(
     }
 
     public record NoShowItem(long vehicleId, String plateNumber, long customerId, String customerName, LocalDate noShowDate) {
+    }
+
+    /**
+     * 정비 분석 (P2-E3 #40~#42, 계약 chagok-docs#335 issuecomment-7381693062). 기록 수이고 방문 수가 아니다.
+     *
+     * @param byType          기록일이 기간 안인 구분별 기록 수(REPLACE·INSPECT·EXTERNAL·DECLINE, 0 포함)
+     * @param previousByType  직전 같은 길이 기간의 같은 값
+     * @param declineFollowUp 기간 안 거절 중 90일 안 같은 차량·항목 교체(관찰 끝난 것만 분모)
+     */
+    public record Maintenance(Map<String, Long> byType, Map<String, Long> previousByType, RepeatReplacements repeatReplacements,
+                              Recovery declineFollowUp) {
+    }
+
+    /** #41 기간 안 교체 중 같은 차량·항목의 직전 교체가 180일 안에 있던 것. @param items 최대 20(활성 고객의 활성 차량, 최근 순) */
+    public record RepeatReplacements(long count, long vehicles, List<RepeatItem> items) {
+    }
+
+    public record RepeatItem(long vehicleId, String plateNumber, String itemName, LocalDate previousDate, LocalDate date) {
+    }
+
+    /**
+     * #43 담당별 예약 부하(취소 제외) — 평가·순위가 아니다. 소요 시간이 없어 일정 겹침은 판단하지 않는다.
+     *
+     * @param peakDate  예약이 가장 많은 날(같으면 이른 날), 예약이 없으면 null
+     * @param byWeekday 요일 → 예약 수(7개 모두, 0 포함)
+     */
+    public record AssigneeLoad(long staffId, String name, long reserved, long inProgress, long completed, long noShow, LocalDate peakDate,
+                               long peakCount, Map<String, Long> byWeekday) {
+    }
+
+    /**
+     * 차량 분석 (#44~#46). 차량 표에 제조사·연료가 없어 {@code makerFuel}은 항상 NOT_AVAILABLE. 차종은 입력한 모델명 그대로(null = 미입력).
+     * 연식·주행거리 구간은 교체 기록 5건 미만이면 싣지 않고 {@code hidden…}에 센다. 공식 교체 주기·고장률이 아니다.
+     *
+     * @param otherVisits 상위 10개 밖 차종의 방문 합
+     * @param top         전체 기간 누적 방문 많은 차량 최대 10(활성 고객의 활성 차량)
+     */
+    public record Vehicles(List<ModelCount> byModel, long otherVisits, List<Band> yearBands, long hiddenYearBands, long unknownYear,
+                           List<Band> mileageBands, long hiddenMileageBands, long unknownMileage, List<TopVehicle> top, String makerFuel) {
+    }
+
+    /** @param visits 기간 안 방문(외부만 있는 날 제외, 차량·날짜 단위) @param records 기간 안 기록 수 */
+    public record ModelCount(String model, long vehicles, long visits, long records) {
+    }
+
+    /** 구간 [from, to] (연식은 연도, 주행거리는 km), @param sample 구간 교체 기록 수 */
+    public record Band(int from, int to, long sample, List<BandItem> items) {
+    }
+
+    public record BandItem(long itemId, String name, long count) {
+    }
+
+    public record TopVehicle(long vehicleId, String plateNumber, String model, long visits, long records, LocalDate lastVisit) {
     }
 }

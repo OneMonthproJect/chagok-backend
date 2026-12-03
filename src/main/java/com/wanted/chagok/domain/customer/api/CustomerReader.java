@@ -89,4 +89,10 @@ public interface CustomerReader {
      * 비활성·익명화 고객과 비활성 차량은 연락·예약할 수 없으므로 빠진다(동의 여부는 거르지 않는다). 입력이 비면 빈 Map.
      */
     Map<Long, VehicleSummary> findWorkableVehicleSummaries(long shopId, Collection<Long> vehicleIds);
+
+    /**
+     * 운영 분석 차량 지표(P2-E3, API 58 — chagok-docs#335 issuecomment-7381693062): 그 정비소 차량들의 모델·연식·최근 주행거리.
+     * 다른 정비소 차량 id는 빠진다({@code shop_id} 조건). 입력이 비면 빈 Map. 연락처는 싣지 않는다.
+     */
+    Map<Long, VehicleRef> findVehicleRefs(long shopId, Collection<Long> vehicleIds);
 }

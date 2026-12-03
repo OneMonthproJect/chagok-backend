@@ -64,7 +64,7 @@ class ReportNarratorTest {
     void emptyReportOneSentenceEach() {
         List<ChartSummary> s = ReportNarrator.summarize(report(empty(), 0, List.of(), List.of(), List.of(), List.of(), false, 0, 0));
 
-        assertThat(s).hasSize(10).allSatisfy(x -> {
+        assertThat(s).hasSize(13).allSatisfy(x -> {
             assertThat(x.sentences()).hasSize(1);
             assertThat(x.suggestionIds()).isEmpty();
         });
@@ -226,6 +226,6 @@ class ReportNarratorTest {
         return new ReportResponse(new ReportResponse.Period(D, D.plusDays(6), 7), new ReportResponse.Period(D.minusDays(7), D.minusDays(1), 7),
             res, days, wd, List.of(), cells, new ReportResponse.Visits(0, 0, 0, 0, null), contacts,
             new ReportResponse.CanceledNotRebooked(0, List.of()), cancellations, assignees, items, suggestions, today, comparison, List.of(),
-            List.of(), null);
+            List.of(), null, null, List.of(), null);
     }
 }

@@ -6,11 +6,13 @@
   - 조회: OSV(https://osv.dev, 무료·키 불필요) — GitHub Advisory DB(GHSA)를 포함한다
   - 실패(exit 1): 심각도 HIGH·CRITICAL이 하나라도 있으면.
     검사를 못 한 것도 통과로 보지 않는다 — OSV 조회 실패, 조회 결과 개수 불일치, 해석하지 못한 의존성(FAILED·버전 없음)
-  - 경고만: MODERATE·LOW, 심각도 없음(리뷰 때 확인)
-  - 무시 목록: 한 줄에 「ID # 사유·기한」. 위험을 받아들인 것만 적고 PR에서 리뷰받는다(목록에 있으면 실패 대신 경고).
-    GHSA·CVE 별칭 어느 쪽으로 적어도 맞춘다
+  - 경고만: MODERATE·LOW, 심각도 없음(UNKNOWN — 차단하지 않고 경고로 통과하므로 리뷰 때 확인)
+  - 무시 목록: 한 줄에 「ID # 사유·재검토 기한(YYYY-MM-DD)」. 위험을 받아들인 것만 적고 PR에서 리뷰받는다(목록에 있으면 실패 대신 경고).
+    GHSA·CVE 별칭 어느 쪽으로 적어도 맞춘다. 기한이 없거나 지난 줄이 있으면 실패(한국 시간 기준, 기한 당일까지 유효).
+    사유에 날짜가 여럿이면 마지막 날짜를 기한으로 본다. 기한 상한은 두지 않는다(정책 — 리뷰에서 본다)
 출력: ::error·::warning 줄은 표준 출력, 요약 표는 GITHUB_STEP_SUMMARY(있으면)와 표준 출력.
 """
+import datetime
 import json
 import os
 import re
@@ -21,6 +23,8 @@ import urllib.request
 
 OSV = "https://api.osv.dev/v1"
 BLOCKING = {"CRITICAL", "HIGH"}
+DEADLINE = re.compile(r"\d{4}-\d{2}-\d{2}")
+KST = datetime.timezone(datetime.timedelta(hours=9))
 LINE = re.compile(r"^[|\s]*[+\\]--- (?P<dep>.+?)(?: \((?:\*|c|n)\))?$")
 STRICTLY = re.compile(r"^\{(?:strictly|require|prefer) ([^};]+)")
 
@@ -75,18 +79,30 @@ def severity_of(vuln):
     return severity.upper() if isinstance(severity, str) else "UNKNOWN"
 
 
-def load_ignored(path):
-    ignored = {}
+def load_ignored(path, today):
+    """무시 목록을 읽는다. 줄마다 재검토 기한(YYYY-MM-DD, 그날까지 유효)이 있어야 한다.
+    기한이 없거나 읽을 수 없거나 지났으면 그 줄을 문제로 돌려준다(검사 실패 — 받아들인 위험을 기한 없이 두지 않음)."""
+    ignored, problems = {}, []
     if not path or not os.path.exists(path):
-        return ignored
-    with open(path, encoding="utf-8") as f:
-        for line in f:
+        return ignored, problems
+    with open(path, encoding="utf-8-sig") as f:  # Windows 편집기가 붙인 BOM은 떼고 읽는다
+        for number, line in enumerate(f, 1):
             text = line.strip()
             if not text or text.startswith("#"):
                 continue
             vuln_id, _, reason = text.partition("#")
-            ignored[vuln_id.strip()] = reason.strip()
-    return ignored
+            dates = DEADLINE.findall(reason)
+            try:
+                deadline = datetime.date.fromisoformat(dates[-1]) if dates else None
+            except ValueError:
+                deadline = None
+            if deadline is None:
+                problems.append(f"{number}행 {vuln_id.strip()}: 재검토 기한(YYYY-MM-DD)이 없거나 날짜가 아닙니다")
+            elif deadline < today:
+                problems.append(f"{number}행 {vuln_id.strip()}: 재검토 기한 {deadline}이 지났습니다 — 업그레이드하거나 사유·기한을 다시 리뷰받으세요")
+            else:
+                ignored[vuln_id.strip()] = reason.strip()
+    return ignored, problems
 
 
 def write_summary(lines):
@@ -104,7 +120,11 @@ def main():
         return 2
     with open(sys.argv[1], encoding="utf-8") as f:
         deps, problems = parse_dependencies(f.read())
-    ignored = load_ignored(sys.argv[2] if len(sys.argv) > 2 else None)
+    ignored, ignore_problems = load_ignored(sys.argv[2] if len(sys.argv) > 2 else None, datetime.datetime.now(KST).date())
+    if ignore_problems:
+        for problem in ignore_problems:
+            print(f"::error::무시 목록 {problem}")
+        return 1
     if problems:
         for dep in problems:
             print(f"::error::해석하지 못한 의존성: {dep} — gradle dependencies 출력을 확인하세요(검사를 못 한 것을 통과로 보지 않음).")

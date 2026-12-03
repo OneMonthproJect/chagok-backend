@@ -3,8 +3,8 @@
 # 한 경로에 주인은 1명(필요하면 2명). 아래 줄이 위 줄보다 우선한다.
 # 사람 팀원 계정만 쓴다. Claude·AI 계정은 넣지 않는다.
 
-# 형상관리
-# /.github/                         @형상관리
+# 형상관리 — /.github/는 CI·보안 검사(D-97 S3)를 바꾸므로 먼저 켠다. 형상관리 dyk816 + 대행 eunjung01230(D-93, 대행이 끝나면 뺀다)
+/.github/                           @dyk816 @eunjung01230
 # /.claude/settings.json            @형상관리
 # /.coderabbit.yaml                 @형상관리
 # /CLAUDE.md                        @형상관리

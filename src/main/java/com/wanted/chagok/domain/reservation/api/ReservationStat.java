@@ -8,6 +8,7 @@ import java.time.LocalDateTime;
  * @param status     예약 상태 이름(08 0.4: RESERVED·IN_PROGRESS·COMPLETED·CANCELED·NO_SHOW)
  * @param assigneeId 담당 정비사
  * @param createdAt  예약을 등록한 시각(연락 뒤 예약 판정에 쓴다)
+ * @param canceledAt 취소 처리 시각(㉑ V5). 취소가 아니거나 V5 전 취소면 null
  */
 public record ReservationStat(
     long reservationId,
@@ -15,8 +16,15 @@ public record ReservationStat(
     LocalDateTime reservedAt,
     String status,
     long assigneeId,
-    LocalDateTime createdAt
+    LocalDateTime createdAt,
+    LocalDateTime canceledAt
 ) {
+
+    /** 시험 편의(취소 시각 없음). 운영 코드는 7개 인자 생성자만 쓴다(ReservationService.toStat) */
+    public ReservationStat(long reservationId, long vehicleId, LocalDateTime reservedAt, String status, long assigneeId,
+                           LocalDateTime createdAt) {
+        this(reservationId, vehicleId, reservedAt, status, assigneeId, createdAt, null);
+    }
 
     public boolean canceled() {
         return "CANCELED".equals(status);

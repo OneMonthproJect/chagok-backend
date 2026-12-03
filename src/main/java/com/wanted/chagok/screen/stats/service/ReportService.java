@@ -9,6 +9,7 @@ import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
 import com.wanted.chagok.domain.maintenance.api.RecordCount;
+import com.wanted.chagok.domain.reservation.api.CancellationSummary;
 import com.wanted.chagok.domain.reservation.api.ReservationReader;
 import com.wanted.chagok.domain.reservation.api.ReservationStat;
 import com.wanted.chagok.global.error.BusinessException;
@@ -123,12 +124,13 @@ public class ReportService {
             visitStats.visitedCustomers(), visitStats.returningCustomers(), rate(visitStats.returningCustomers(), visitStats.visitedCustomers()));
         ReportResponse.Contacts contacts = contacts(shopId, start, end);
         ReportResponse.CanceledNotRebooked canceled = canceledNotRebooked(shopId, reservations);
+        ReportResponse.Cancellations cancellations = cancellations(shopId, reservations);
         List<ReportResponse.AssigneeCount> byAssignee = byAssignee(shopId, live);
         List<ReportResponse.ItemCount> byItem = byItem(shopId, start, end);
 
         List<Suggestion> suggestions = suggestions(shopId, canceled);
         return new ReportResponse(new ReportResponse.Period(start, end, days), new ReportResponse.Period(prevStart, prevEnd, days),
-            reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts, canceled, byAssignee, byItem, suggestions);
+            reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts, canceled, cancellations, byAssignee, byItem, suggestions);
     }
 
     private static ReportResponse.Reservations reservationStats(List<ReservationStat> reservations, List<ReservationStat> previous,
@@ -234,6 +236,13 @@ public class ReportService {
             })
             .toList();
         return new ReportResponse.CanceledNotRebooked(matched.size(), matched.stream().limit(LIST_LIMIT).toList());
+    }
+
+    /** 취소 시각(㉑) 기준 지표 — 판정은 reservation {@code summarizeCancellations} 한 곳, 여기서는 비율만 더한다 */
+    private ReportResponse.Cancellations cancellations(long shopId, List<ReservationStat> reservations) {
+        CancellationSummary s = reservationReader.summarizeCancellations(shopId, reservations);
+        return new ReportResponse.Cancellations(s.withTime(), s.withoutTime(), s.rebookedWithin14Days(),
+            rate(s.rebookedWithin14Days(), s.withTime()), s.leadTime());
     }
 
     /** 담당별 배정 건수(취소 제외)·완료 건수. 소요 시간·난이도가 없어 평가하지 않는다. 많은 순 */

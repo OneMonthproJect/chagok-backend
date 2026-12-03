@@ -6,6 +6,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.wanted.chagok.domain.reservation.api.CancellationSummary;
+import com.wanted.chagok.domain.reservation.api.ReservationReader;
+import com.wanted.chagok.domain.reservation.api.ReservationStat;
 import com.wanted.chagok.domain.reservation.entity.Reservation;
 import com.wanted.chagok.domain.reservation.repository.ReservationRepository;
 import com.wanted.chagok.global.auth.TestJwts;
@@ -71,6 +74,9 @@ class ReservationCorrectionDbTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private ReservationReader reader;
+
     @PersistenceContext
     private EntityManager em;
 
@@ -130,6 +136,68 @@ class ReservationCorrectionDbTest {
 
     private String statusOf(long reservationId) {
         return jdbc.queryForObject("SELECT status FROM reservation WHERE id = ?", String.class, reservationId);
+    }
+
+    private java.time.LocalDateTime canceledAtOf(long reservationId) {
+        return jdbc.queryForObject("SELECT canceled_at FROM reservation WHERE id = ?", java.time.LocalDateTime.class, reservationId);
+    }
+
+    @Test
+    @DisplayName("㉑ 20 취소는 canceled_at을 남기고, 40 노쇼→취소는 정정 시각을 남기고, 취소→완료·노쇼는 비운다(V5 CHECK에 걸리지 않음)")
+    void canceledAtIsStoredAndClearedWithinCheck() throws Exception {
+        long vehicle = insertVehicle(shopA, customerA, "12가0099");
+        long live = reservations.saveAndFlush(
+            Reservation.register(shopA, vehicle, TODAY.plusDays(2).atTime(10, 0), false, null, assigneeA, ownerA)).getId();
+        em.clear();
+        mvc.perform(post("/api/reservations/" + live + "/cancel").header("Authorization", ownerToken())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
+            .andExpect(status().isOk());
+        em.clear();
+        assertThat(canceledAtOf(live)).isEqualTo(java.time.LocalDateTime.now(BUSINESS_CLOCK)); // 서버 Clock 값 그대로(PM 리뷰 minor 1)
+
+        long noShow = finished("12가0098", 5, "NO_SHOW", null);
+        correct(ownerToken(), noShow, "{\"version\":0,\"status\":\"CANCELED\"}").andExpect(status().isOk());
+        em.clear();
+        assertThat(canceledAtOf(noShow)).isEqualTo(java.time.LocalDateTime.now(BUSINESS_CLOCK)); // 정정한 시각
+
+        long canceled = finished("12가0097", 5, "CANCELED", null);
+        jdbc.update("UPDATE reservation SET canceled_at = ? WHERE id = ?", TODAY.minusDays(6).atTime(9, 0), canceled);
+        em.clear();
+        correct(ownerToken(), canceled, "{\"version\":0,\"status\":\"COMPLETED\"}").andExpect(status().isOk());
+        em.clear();
+        assertThat(statusOf(canceled)).isEqualTo("COMPLETED");
+        assertThat(canceledAtOf(canceled)).isNull();
+
+        long canceledToNoShow = finished("12가0095", 5, "CANCELED", null);
+        jdbc.update("UPDATE reservation SET canceled_at = ? WHERE id = ?", TODAY.minusDays(6).atTime(9, 0), canceledToNoShow);
+        em.clear();
+        correct(ownerToken(), canceledToNoShow, "{\"version\":0,\"status\":\"NO_SHOW\"}").andExpect(status().isOk());
+        em.clear();
+        assertThat(statusOf(canceledToNoShow)).isEqualTo("NO_SHOW");
+        assertThat(canceledAtOf(canceledToNoShow)).isNull();
+    }
+
+    @Test
+    @DisplayName("㉑ 58 취소 집계 격리: A의 취소 뒤 재예약은 A로 세면 1건, 같은 취소 목록을 B 정비소로 세면 A 예약을 읽지 않아 0건")
+    void cancellationSummaryIsShopIsolated() {
+        long canceled = finished("12가0096", 1, "CANCELED", null);
+        long vehicle = jdbc.queryForObject("SELECT vehicle_id FROM reservation WHERE id = ?", Long.class, canceled);
+        jdbc.update("UPDATE reservation SET canceled_at = ? WHERE id = ?", java.time.LocalDateTime.now(BUSINESS_CLOCK).minusHours(1), canceled);
+        reservations.saveAndFlush(Reservation.register(shopA, vehicle, TODAY.plusDays(3).atTime(10, 0), false, null, assigneeA, ownerA));
+        em.clear();
+        List<ReservationStat> stats = reader.findStatsInPeriod(shopA, TODAY.minusDays(3).atStartOfDay(), TODAY.plusDays(1).atStartOfDay())
+            .stream().filter(s -> s.reservationId() == canceled).toList();
+        assertThat(stats).singleElement().satisfies(s -> assertThat(s.canceledAt()).isNotNull());
+
+        CancellationSummary ofA = reader.summarizeCancellations(shopA, stats);
+        CancellationSummary ofB = reader.summarizeCancellations(shopB, stats);
+
+        assertThat(ofA.withTime()).isEqualTo(1);
+        assertThat(ofA.rebookedWithin14Days()).isEqualTo(1);
+        // 넘긴 취소 목록은 그대로 세지만(호출하는 쪽이 자기 정비소 목록을 넘긴다), 재예약 조회는 B 정비소 조건이라 A 예약을 읽지 않는다
+        assertThat(ofB.withTime()).isEqualTo(1);
+        assertThat(ofB.leadTime().values().stream().mapToLong(Long::longValue).sum()).isEqualTo(1);
+        assertThat(ofB.rebookedWithin14Days()).isZero();
     }
 
     @Test

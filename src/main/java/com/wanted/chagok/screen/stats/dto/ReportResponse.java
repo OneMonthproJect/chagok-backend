@@ -21,6 +21,7 @@ public record ReportResponse(
     Visits visits,
     Contacts contacts,
     CanceledNotRebooked canceledNotRebooked,
+    Cancellations cancellations,
     List<AssigneeCount> byAssignee,
     List<ItemCount> byItem,
     List<Suggestion> suggestions) {
@@ -76,6 +77,17 @@ public record ReportResponse(
     }
 
     public record CanceledItem(long vehicleId, String plateNumber, long customerId, String customerName, LocalDate canceledReservationDate) {
+    }
+
+    /**
+     * 취소 시각(㉑ {@code canceled_at}) 기준 지표 (계약 chagok-docs#317 issuecomment-7371208653). 대상 = 기간 안 예약 시각의 취소 예약
+     * ({@code reservations.byStatus.CANCELED}와 같은 집합). 취소 시각이 없는 취소({@code withoutTime})는 아래 지표에서 뺀다.
+     *
+     * @param rebookedWithin14DaysRate 분모 {@code withTime}, 0이면 null. 5건 미만의 「표본 적음(n건)」 표시는 화면이 한다
+     * @param leadTime                 예약 날짜 − 취소 날짜: {@code SAME_DAY}(0 이하)·{@code D1_2}·{@code D3_7}·{@code D8_PLUS}
+     */
+    public record Cancellations(long withTime, long withoutTime, long rebookedWithin14Days, Double rebookedWithin14DaysRate,
+                                Map<String, Long> leadTime) {
     }
 
     /** 담당 배정 건수(평가 아님). @param reservations 취소 제외 예약, @param completed 방문 완료 */

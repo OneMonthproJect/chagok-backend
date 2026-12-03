@@ -8,6 +8,7 @@ import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
+import com.wanted.chagok.domain.reservation.api.CancellationSummary;
 import com.wanted.chagok.domain.reservation.api.ReservationAssignee;
 import com.wanted.chagok.domain.reservation.api.ReservationDay;
 import com.wanted.chagok.domain.reservation.api.ReservationDetail;
@@ -154,6 +155,15 @@ public class ReservationService implements ReservationReader {
 
     @Override
     @Transactional(readOnly = true)
+    public CancellationSummary summarizeCancellations(long shopId, Collection<ReservationStat> canceled) {
+        // 취소 시각이 있는 취소의 차량만 읽는다(시각 없는 취소는 재예약 판정에 쓰지 않는다)
+        Set<Long> vehicleIds = canceled.stream().filter(r -> r.canceled() && r.canceledAt() != null).map(ReservationStat::vehicleId)
+            .collect(java.util.stream.Collectors.toSet());
+        return CancellationStats.summarize(canceled, findStatsByVehicleIds(shopId, vehicleIds));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Set<Long> findKeysBookedSince(long shopId, Map<Long, LocalDateTime> contactedAtByKey, Map<Long, List<Long>> vehiclesByKey) {
         Set<Long> vehicleIds = new java.util.HashSet<>();
         vehiclesByKey.values().forEach(vehicleIds::addAll);
@@ -177,7 +187,7 @@ public class ReservationService implements ReservationReader {
 
     private static ReservationStat toStat(Reservation r) {
         return new ReservationStat(r.getId(), r.getVehicleId(), r.getReservedAt(), r.getStatus().name(), r.getAssigneeStaffId(),
-            r.getCreatedAt());
+            r.getCreatedAt(), r.getCanceledAt());
     }
 
     /** 담당 정비사의 유효 예약 중 가장 이른 것(API 50 K10). 유효 예약의 정의는 {@link #activeCandidates}와 같다. */
@@ -397,7 +407,7 @@ public class ReservationService implements ReservationReader {
     @Transactional
     public ReservationResponse cancel(long shopId, long reservationId, int expectedVersion) {
         Reservation reservation = getOwned(shopId, reservationId);
-        reservation.cancel(expectedVersion);
+        reservation.cancel(expectedVersion, LocalDateTime.now(clock));
         reservationRepository.saveAndFlush(reservation);
         return ReservationResponse.statusChanged(reservation);
     }
@@ -642,7 +652,7 @@ public class ReservationService implements ReservationReader {
         ReservationStatus prevStatus = reservation.getStatus();
         String prevMemo = reservation.getPurposeMemo();
         if (statusChanges) {
-            reservation.correctStatus(target); // 허용표 밖이면 여기서 409 — 메모는 아직 바뀌지 않았다
+            reservation.correctStatus(target, LocalDateTime.now(clock)); // 허용표 밖이면 여기서 409 — 메모는 아직 바뀌지 않았다
         }
         if (memoChanges) {
             reservation.correctMemo(request.purposeMemo());

@@ -74,6 +74,13 @@ public class Reservation {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
+    /**
+     * 취소 처리 시각 (V5, ㉑ chagok-backend#224, 계약 chagok-docs#317 issuecomment-7371208653). 취소({@code CANCELED})일 때만 값이 있고
+     * (DB CHECK), V5 전에 취소된 예약·시연 시드는 NULL(「취소 시각 기록 없음」)이다. 노쇼 → 취소 정정이면 정정한 시각이다.
+     */
+    @Column(name = "canceled_at")
+    private LocalDateTime canceledAt;
+
     protected Reservation() {
     }
 
@@ -157,11 +164,14 @@ public class Reservation {
     /**
      * 취소 (08 20번, 04 F-RSV-07). {@code RESERVED}·{@code IN_PROGRESS}에서 시각 전·후 모두 가능하고, 끝난 예약(완료·취소·노쇼)은
      * 409 {@code INVALID_STATUS_TRANSITION}. 순서는 18과 같다: 상태 → {@code version}(409 {@code CONCURRENT_MODIFICATION}).
-     * 취소 사유는 받지 않는다 (POL-100).
+     * 취소 사유는 받지 않는다 (POL-100). 취소 시각({@code canceledAt})을 남긴다(㉑).
+     *
+     * @param now 호출하는 쪽이 {@code Clock}에서 꺼내 넘긴다(Entity는 시각을 직접 읽지 않는다)
      */
-    public void cancel(int expectedVersion) {
+    public void cancel(int expectedVersion, LocalDateTime now) {
         assertCompletable(expectedVersion);
         this.status = ReservationStatus.CANCELED;
+        this.canceledAt = now;
     }
 
     /**
@@ -221,14 +231,18 @@ public class Reservation {
     /**
      * 상태 정정 (08 40번 허용표, D-53): 취소→노쇼, 노쇼→취소, 취소→완료, 노쇼→완료. 완료에서는 어디로도 못 바꾸고(완료→취소·노쇼 R26),
      * 허용표 밖은 모두 409 {@code INVALID_STATUS_TRANSITION}이다. 사장 전용·같은 값 제외는 service가 먼저 판정한 전제다.
+     * 취소 시각(㉑): 취소로 정정하면 정정한 시각을 남기고, 취소에서 다른 상태로 정정하면 비운다(DB CHECK — 취소에만 값).
+     *
+     * @param now 호출하는 쪽이 {@code Clock}에서 꺼내 넘긴다
      */
-    public void correctStatus(ReservationStatus target) {
+    public void correctStatus(ReservationStatus target, LocalDateTime now) {
         boolean fromCancelOrNoShow = status == ReservationStatus.CANCELED || status == ReservationStatus.NO_SHOW;
         boolean allowed = fromCancelOrNoShow && target != status && isCorrectTarget(target);
         if (!allowed) {
             throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION);
         }
         this.status = target;
+        this.canceledAt = target == ReservationStatus.CANCELED ? now : null;
     }
 
     /** 정정(API 40)의 대상이 될 수 있는 상태 (08 40번): 완료·취소·노쇼. 예약·진행중으로 정정하는 것은 허용표에 없다. service의 형식 검사와 {@link #correctStatus}가 같이 쓴다. */
@@ -302,5 +316,10 @@ public class Reservation {
 
     public Integer getVersion() {
         return version;
+    }
+
+    /** 취소 처리 시각(㉑). 취소가 아니거나 V5 전 취소면 null */
+    public LocalDateTime getCanceledAt() {
+        return canceledAt;
     }
 }

@@ -1,6 +1,8 @@
 package com.wanted.chagok.global;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -97,6 +99,17 @@ class SecurityHeadersProdTest {
             .andExpect(status().isForbidden())
             .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN))
             .andExpect(content().string("Invalid CORS request"));
+    }
+
+    @Test
+    @DisplayName("허용하지 않은 출처의 실제 요청(POST)도 403, 허용 헤더 없음, 로그인 처리까지 가지 않는다 (#215 PM 리뷰 nit)")
+    void otherOriginActualRequestRejected() throws Exception {
+        mvc.perform(post("/api/auth/login").header(HttpHeaders.ORIGIN, "https://evil.example")
+                .contentType(MediaType.APPLICATION_JSON).content(LOGIN_JSON))
+            .andExpect(status().isForbidden())
+            .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN))
+            .andExpect(content().string("Invalid CORS request"));
+        verify(authService, never()).login(any(), any());
     }
 
     @Test

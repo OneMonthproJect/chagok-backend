@@ -43,7 +43,9 @@ import org.springframework.stereotype.Component;
  * 않게, chagok-backend#201 PM 사후 리뷰 minor 1). 한 번 훑을 때 만료된 기록을 지우고 <b>제한 중이 아닌</b> 기록을 오래된 순으로 세운 후보
  * 목록을 만든 뒤, 그다음부터는 후보를 앞에서 하나씩 꺼내 지운다(그사이 바뀌었거나 제한 중이 된 후보는 건너뜀). 제한 중이 아닌 기록은 만료 시각이
  * 마지막 시각 + 고정 시간이라 오래된 순 = 만료 순이므로, 「만료된 것부터, 그다음 제한 중이 아닌 가장 오래된 것」이 그대로 지켜진다. 후보가 떨어지면
- * 다시 훑고, 모두 제한 중이면 가장 이른 만료 시각까지는 훑지 않고 기록하지 않는다. 훑기는 후보 수만큼의 지우기마다 한 번이다.
+ * 다시 훑고, 훑은 뒤에도 가득 찬 채 모두 제한 중이면 가장 이른 만료 시각까지는 훑지 않고 기록하지 않는다. 훑기는 후보 수만큼의 지우기마다 한
+ * 번이다. LIMIT: 표 대부분이 제한 중이고 자리가 하나씩만 나는 동안에는 제한 아닌 기록이 하나씩만 생기므로 새 키마다 훑을 수 있다(그래도
+ * 제한 중인 기록은 지우지 않고, 「제한 아닌 것을 지움」 규칙이 우선 — chagok-backend#215 PM 리뷰 1).
  */
 @Component
 public class LoginAttemptLimiter {
@@ -169,7 +171,11 @@ public class LoginAttemptLimiter {
         private final ArrayDeque<Candidate> candidates = new ArrayDeque<>();
         /** 훑을 때 제한 중이던 기록 중 가장 이른 만료 시각. 이 시각이 지나면 만료된 기록이 생겼으니 다시 훑는다. */
         private Instant nextLockedExpiry = Instant.MAX;
-        /** 지난번 훑을 때 남은 기록이 모두 제한 중이었는가. 그 제한이 끝나기(nextLockedExpiry) 전에는 다시 훑지 않는다. */
+        /**
+         * 지난번 훑은 뒤에도 표가 가득 찼고 남은 기록이 모두 제한 중이었는가. 그 제한이 끝나기(nextLockedExpiry) 전에는 다시 훑지 않는다.
+         * 훑어서 자리가 났으면 켜지 않는다 — 그 자리에 들어온 새 키는 제한 중이 아니고 후보에도 없으므로, 다음 새 키 때 다시 훑어 찾아야 한다
+         * (chagok-backend#215 PM 리뷰 1).
+         */
         private boolean allLocked;
         int scans;
 
@@ -231,7 +237,7 @@ public class LoginAttemptLimiter {
             open.sort(Comparator.comparing(Candidate::touchedAt));
             candidates.addAll(open);
             nextLockedExpiry = earliestLocked;
-            allLocked = open.isEmpty() && !map.isEmpty();
+            allLocked = open.isEmpty() && map.size() >= maxEntries;
         }
     }
 

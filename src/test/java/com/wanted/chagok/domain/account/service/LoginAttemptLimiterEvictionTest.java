@@ -91,6 +91,24 @@ class LoginAttemptLimiterEvictionTest {
     }
 
     @Test
+    @DisplayName("모두 제한 중일 때 훑어 자리가 났으면, 그 뒤 들어온 제한 아닌 키는 다음 새 키를 위해 지울 수 있다 (chagok-backend#215 PM 리뷰 1)")
+    void roomAfterAllLockedScanDoesNotStayAllLocked() {
+        LoginAttemptLimiter limiter = limiter(3);
+        fail(limiter, staff(1), 5);                      // t0: 1 제한(t0+5분 만료)
+        clock.advance(Duration.ofMinutes(4));
+        fail(limiter, staff(2), 5);                      // t0+4분: 2·3 제한(t0+9분 만료)
+        fail(limiter, staff(3), 5);
+        clock.advance(Duration.ofMinutes(1));            // t0+5분: 1 만료
+        fail(limiter, staff(4), 1);                      // 훑기: 1을 지움, 남은 2·3은 모두 제한 중 → 자리가 나서 4가 들어감(제한 아님)
+
+        fail(limiter, staff(5), 5);                      // 가득 참 → 제한 아닌 4를 지우고 5를 세야 한다
+
+        assertThat(locked(limiter, staff(5))).isTrue();
+        assertThat(locked(limiter, staff(2))).isTrue();  // 제한 중인 기록은 만료 전에 지우지 않음
+        assertThat(locked(limiter, staff(3))).isTrue();
+    }
+
+    @Test
     @DisplayName("훑을 때 제한 중이던 기록이 그 뒤 만료되면, 제한 중이 아닌 기록보다 먼저 지운다(만료된 것부터)")
     void expiredFormerlyLockedGoesBeforeOldestOpen() {
         LoginAttemptLimiter limiter = limiter(2);

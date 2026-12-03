@@ -14,6 +14,7 @@ import com.wanted.chagok.domain.customer.dto.CustomerUpdateRequest;
 import com.wanted.chagok.domain.customer.dto.CustomerUpdateResponse;
 import com.wanted.chagok.domain.customer.dto.VehicleAddResponse;
 import com.wanted.chagok.domain.customer.dto.VehicleDetailResponse;
+import com.wanted.chagok.domain.customer.dto.VehicleModelListResponse;
 import com.wanted.chagok.domain.customer.dto.VehicleUpdateRequest;
 import com.wanted.chagok.domain.customer.dto.VehicleUpdateResponse;
 import com.wanted.chagok.domain.customer.entity.Customer;
@@ -24,6 +25,7 @@ import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.global.web.MileageRange;
 import com.wanted.chagok.global.web.PageLimit;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -121,6 +123,32 @@ public class CustomerService implements CustomerReader, CustomerWriter {
     public Map<Long, Long> findVehicleCustomerIds(long shopId) {
         return vehicles.findByShopId(shopId).stream()
             .collect(Collectors.toMap(Vehicle::getId, Vehicle::getCustomerId));
+    }
+
+    /** API 61 응답 상한 (chagok-docs#317 issuecomment-7364602686, PM 승인 300) */
+    static final int VEHICLE_MODEL_LIMIT = 300;
+
+    /**
+     * API 61 우리 정비소 등록 차종: 묶음·대상·정렬은 {@link VehicleRepository#findModelGroups} 한 곳. 차종 밖의 값은 싣지 않고 로그에 남기지 않는다.
+     */
+    public VehicleModelListResponse findVehicleModels(long shopId) {
+        List<Object[]> rows = vehicles.findModelGroups(shopId, VEHICLE_MODEL_LIMIT);
+        List<VehicleModelListResponse.Item> items = rows.stream()
+            .map(row -> new VehicleModelListResponse.Item((String) row[0], ((Number) row[1]).longValue(), toDateTime(row[2])))
+            .toList();
+        long totalModels = rows.isEmpty() ? 0 : ((Number) rows.get(0)[3]).longValue();
+        return new VehicleModelListResponse(items, totalModels);
+    }
+
+    /** 네이티브 조회의 DATETIME 값(드라이버·Hibernate 설정에 따라 Timestamp 또는 LocalDateTime) → LocalDateTime */
+    private static LocalDateTime toDateTime(Object value) {
+        if (value instanceof LocalDateTime dateTime) {
+            return dateTime;
+        }
+        if (value instanceof Timestamp timestamp) {
+            return timestamp.toLocalDateTime();
+        }
+        throw new IllegalStateException("unexpected DATETIME type: " + (value == null ? "null" : value.getClass().getSimpleName()));
     }
 
     /** API 06. 고객과 첫 차량을 한 트랜잭션으로 저장한다. 차량번호 중복은 막지 않는다 (04 F-CUS-02). */

@@ -244,4 +244,17 @@ class EndpointGuardTest {
         // 13(GET)은 정비사도 그대로 쓴다
         mvc.perform(get("/api/items").header("Authorization", mechanicToken())).andExpect(status().isOk());
     }
+
+    @Test
+    @DisplayName("61 GET /api/vehicle-models는 사장·정비사 200(차량 없는 정비소는 빈 목록·0), 서비스 관리자 403, 토큰 없음 401 (chagok-docs#317)")
+    void vehicleModels61_roles() throws Exception {
+        for (String token : new String[] {ownerToken(), mechanicToken()}) {
+            mvc.perform(get("/api/vehicle-models").header("Authorization", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items").isEmpty())
+                .andExpect(jsonPath("$.data.totalModels").value(0));
+        }
+        expectError(mvc.perform(get("/api/vehicle-models").header("Authorization", adminToken())), 403, "FORBIDDEN");
+        expectError(mvc.perform(get("/api/vehicle-models")), 401, "AUTH_REQUIRED");
+    }
 }

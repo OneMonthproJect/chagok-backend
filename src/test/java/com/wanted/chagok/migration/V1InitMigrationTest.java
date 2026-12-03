@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * V1__init.sql 검증 — chagok-docs 07 6.3 체크리스트 V1-1 ~ V1-10, V1-12, V1-13 (TEST 명세서 6.1).
- * V4(D-56, chagok-backend#153)까지 적용된 DB 기준이다. V1-1·V1-2·V1-8·V1-12·V1-13은 V2·V3·V4 기대값으로 옮겼다(아래 LIMIT).
+ * V5(예약 취소 시각, chagok-backend#224)까지 적용된 DB 기준이다. V1-1·V1-2·V1-8·V1-12·V1-13은 V2~V5 기대값으로 옮겼다(아래 LIMIT).
  *
  * <p>서버 검증을 거치지 않고 SQL을 직접 넣어 DB 제약이 막는지 본다. 거부는 MySQL 오류 번호까지 확인한다
  * (1452 FK, 3819 CHECK, 1062 UNIQUE, 1364 기본값 없음). 다른 이유로 실패해도 통과로 세지 않기 위해서다.
@@ -49,6 +49,8 @@ import org.springframework.transaction.annotation.Transactional;
  * V4(D-56, #153)에서 옮긴 것: V1-12({@code customer.status}·{@code anonymized_at}·{@code vehicle.active}가 칼럼 목록에 들어옴,
  * 이전의 "없어야 할 칼럼" 확인은 없앰). V1-12는 CHECK 이름 2개({@code ck_customer_status}·{@code ck_customer_status_anonymized_at})도 본다.
  * 새 칼럼의 기본값·CHECK 거부·묶음 CHECK(07 3.4)는 V4 테스트가 따로 본다.
+ * V5(#224)에서 옮긴 것: V1-1(버전 목록에 5)·V1-12({@code reservation.canceled_at}이 칼럼 목록에, CHECK 이름
+ * {@code ck_reservation_canceled_at_status}). 값 규칙은 V5 테스트가 따로 본다.
  * 명세가 바뀐 만큼만 옮기는 것이고 검증을 약하게 하는 것이 아니다(CONVENTIONS 12장).
  */
 @Tag("db")
@@ -133,10 +135,10 @@ class V1InitMigrationTest {
     }
 
     @Test
-    @DisplayName("V1-1 빈 DB에 V1→V4 적용·앱 기동(validate) 성공, 테이블 13개")
+    @DisplayName("V1-1 빈 DB에 V1→V5 적용·앱 기동(validate) 성공, 테이블 13개")
     void v1_1_appliedAndThirteenTables() {
         // 이 테스트가 실행된다는 것 자체가 Spring 컨텍스트(Flyway 적용 + ddl-auto: validate) 기동 성공이다
-        for (String version : List.of("1", "2", "3", "4")) {
+        for (String version : List.of("1", "2", "3", "4", "5")) {
             Map<String, Object> history = jdbc.queryForMap(
                 "SELECT version, success FROM flyway_schema_history WHERE version = ?", version);
             assertThat(history.get("success")).as("flyway V%s success", version).isIn(true, 1, (byte) 1);
@@ -418,7 +420,7 @@ class V1InitMigrationTest {
     }
 
     @Test
-    @DisplayName("V1-12 V4까지의 표·칼럼·값이 있고(D-56 칼럼 포함), 있어야 할 칼럼(assignee_staff_id 등)은 있음")
+    @DisplayName("V1-12 V5까지의 표·칼럼·값이 있고(D-56 칼럼·취소 시각 포함), 있어야 할 칼럼(assignee_staff_id 등)은 있음")
     void v1_12_noLaterStageColumnsOrValues() {
         Map<String, List<String>> expectedColumns = Map.ofEntries(
             Map.entry("platform_admin", List.of("id", "login_id", "password_hash", "name", "created_at")),
@@ -440,8 +442,10 @@ class V1InitMigrationTest {
             Map.entry("maintenance_record", List.of("id", "shop_id", "vehicle_id", "service_item_id", "visit_key",
                 "record_date", "mileage", "record_type", "source", "staff_id", "memo", "created_at",
                 "inspect_result", "version", "updated_at")),
+            // V5 (#224): canceled_at
             Map.entry("reservation", List.of("id", "shop_id", "vehicle_id", "reserved_at", "status", "purpose_other",
-                "purpose_memo", "assignee_staff_id", "created_by_staff_id", "version", "created_at", "updated_at")),
+                "purpose_memo", "assignee_staff_id", "created_by_staff_id", "version", "created_at", "updated_at",
+                "canceled_at")),
             Map.entry("reservation_item", List.of("id", "shop_id", "reservation_id", "service_item_id", "created_at")),
             // V2 이력 표 (07 4.1·4.2)
             Map.entry("maintenance_record_revision", List.of("id", "shop_id", "record_id", "revision_no",
@@ -486,6 +490,9 @@ class V1InitMigrationTest {
         // 7) V4 CHECK (07 3.4): 고객 상태 3개 값, 익명화 상태와 익명화 시각을 묶는 CHECK
         assertThat(checkClause("ck_customer_status")).contains("ACTIVE", "INACTIVE", "ANONYMIZED");
         assertThat(checkClause("ck_customer_status_anonymized_at")).contains("ANONYMIZED", "anonymized_at");
+
+        // 8) V5 CHECK (#224): 취소 시각은 CANCELED 예약에만
+        assertThat(checkClause("ck_reservation_canceled_at_status")).contains("canceled_at", "CANCELED");
     }
 
     @Test
@@ -786,6 +793,45 @@ class V1InitMigrationTest {
         assertThat(jdbc.queryForObject("SELECT active FROM vehicle WHERE id = ?", Boolean.class, vehicleA)).isFalse();
 
         assertRejected(COLUMN_CANNOT_BE_NULL, "UPDATE vehicle SET active = NULL WHERE id = ?", vehicleB);
+    }
+
+    @Test
+    @DisplayName("V5 reservation.canceled_at: NULL 허용 DATETIME·기본값 없음, 기존 예약은 NULL, CANCELED에만 값 허용, 그 밖의 상태에 값 → 3819")
+    void v5_canceledAtOnlyOnCanceledReservations() {
+        assertThat(jdbc.queryForMap(
+            "SELECT is_nullable, data_type, column_default FROM information_schema.columns"
+                + " WHERE table_schema = DATABASE() AND table_name = 'reservation' AND column_name = 'canceled_at'"))
+            .containsEntry("is_nullable", "YES")
+            .containsEntry("data_type", "datetime")
+            .containsEntry("column_default", null);
+        // 값을 쓰지 않는 기존 INSERT(setUp의 예약)는 그대로 성공하고 NULL이다
+        assertThat(jdbc.queryForObject("SELECT canceled_at FROM reservation WHERE id = ?", Object.class, reservationA))
+            .isNull();
+
+        String canceledSql = "INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, assignee_staff_id,"
+            + " created_by_staff_id, created_at, updated_at, canceled_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        // 양성 대조: 취소된 예약은 시각이 있어도(기록 후), 없어도(기록 전 취소) 저장된다
+        insert(canceledSql, shopA, vehicleA, "2026-11-25 10:00:00", "CANCELED", staffA, staffA, NOW, NOW,
+            "2026-11-24 10:00:00");
+        insert(canceledSql, shopA, vehicleA, "2026-11-25 10:30:00", "CANCELED", staffA, staffA, NOW, NOW, null);
+
+        // 취소가 아닌 예약에 값이 있으면 막는다 (INSERT)
+        for (String status : List.of("RESERVED", "IN_PROGRESS", "COMPLETED", "NO_SHOW")) {
+            assertRejectedBy(CHECK_VIOLATION, "ck_reservation_canceled_at_status", canceledSql,
+                shopA, vehicleA, "2026-11-25 11:00:00", status, staffA, staffA, NOW, NOW, "2026-11-24 10:00:00");
+        }
+
+        // UPDATE도 같다: 취소가 아닌 예약에 값을 넣을 수 없고, 값이 있는 취소를 다른 상태로 바꾸면서 값을 비우지 않으면 막는다
+        assertRejectedBy(CHECK_VIOLATION, "ck_reservation_canceled_at_status",
+            "UPDATE reservation SET canceled_at = ? WHERE id = ?", "2026-11-24 10:00:00", reservationA);
+        long canceled = insert(canceledSql, shopA, vehicleA, "2026-11-25 12:00:00", "CANCELED", staffA, staffA, NOW, NOW,
+            "2026-11-24 10:00:00");
+        assertRejectedBy(CHECK_VIOLATION, "ck_reservation_canceled_at_status",
+            "UPDATE reservation SET status = 'COMPLETED' WHERE id = ?", canceled);
+        // 비우면서 바꾸는 것은 성공한다 (API 40 정정 흐름)
+        jdbc.update("UPDATE reservation SET status = 'COMPLETED', canceled_at = NULL WHERE id = ?", canceled);
+        assertThat(jdbc.queryForObject("SELECT status FROM reservation WHERE id = ?", String.class, canceled))
+            .isEqualTo("COMPLETED");
     }
 
     @Test

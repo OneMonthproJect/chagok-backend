@@ -51,6 +51,20 @@ class CanceledFollowUpTest {
     }
 
     @Test
+    @DisplayName("등록 시각이 취소 예약과 같은 예약도 재예약(「이후」는 같은 시각 포함), 1분 앞서 등록된 것은 아님")
+    void sameRegisteredTimeIsRebooked() {
+        ReservationStat canceled = r(1, 10, "2026-12-03T23:00", "CANCELED", "2026-12-03T09:00");
+        ReservationStat same = r(2, 10, "2026-12-04T10:00", "RESERVED", "2026-12-03T09:00");
+        ReservationStat canceled2 = r(3, 20, "2026-12-03T23:00", "CANCELED", "2026-12-03T09:00");
+        ReservationStat oneMinuteBefore = r(4, 20, "2026-12-04T10:00", "RESERVED", "2026-12-03T08:59");
+
+        Map<Long, ReservationStat> result = CanceledFollowUp.notRebooked(List.of(canceled, canceled2),
+            List.of(canceled, same, canceled2, oneMinuteBefore), Map.of());
+
+        assertThat(result.keySet()).containsExactly(20L);
+    }
+
+    @Test
     @DisplayName("노쇼 예약은 재예약으로 치지 않고, 취소 예약보다 먼저 등록된 예약도 재예약이 아니다")
     void noShowAndEarlierRegisteredAreNotRebooked() {
         ReservationStat canceled1 = r(1, 10, "2026-11-20T10:00", "CANCELED", "2026-11-15T09:00");

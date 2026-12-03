@@ -13,6 +13,7 @@ import com.wanted.chagok.domain.reservation.api.ReservationDay;
 import com.wanted.chagok.domain.reservation.api.ReservationDetail;
 import com.wanted.chagok.domain.reservation.api.ReservationReader;
 import com.wanted.chagok.domain.reservation.api.ReservationRef;
+import com.wanted.chagok.domain.reservation.api.ReservationStat;
 import com.wanted.chagok.domain.reservation.api.ReservationSummary;
 import com.wanted.chagok.domain.reservation.dto.ReservationCorrectRequest;
 import com.wanted.chagok.domain.reservation.dto.ReservationCreateRequest;
@@ -110,6 +111,46 @@ public class ReservationService implements ReservationReader {
             active.putIfAbsent(r.getVehicleId(), new ReservationRef(r.getId(), r.getVehicleId(), r.getReservedAt()));
         }
         return active;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ReservationStat> findStatsInPeriod(long shopId, LocalDateTime from, LocalDateTime toExclusive) {
+        return reservationRepository.findInPeriod(shopId, from, toExclusive).stream().map(ReservationService::toStat).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ReservationStat> findStatsByVehicleIds(long shopId, Collection<Long> vehicleIds) {
+        if (vehicleIds == null || vehicleIds.isEmpty()) {
+            return List.of();
+        }
+        return reservationRepository.findAllByVehicles(shopId, vehicleIds).stream().map(ReservationService::toStat).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ReservationStat> findNeedsAction(long shopId) {
+        // 근거: Reservation.needsAction(now)와 같은 조건(D-23) — RESERVED이고 예약 시각 < 지금. 쿼리로 거르려고 옮겨 적었다
+        // LIMIT: 날짜 하한 없이 지난 RESERVED 전부(처리하지 않은 예약이 수십 건 이하라는 가정, 넘으면 기간 하한을 둔다)
+        return reservationRepository.findNeedsAction(shopId, LocalDateTime.now(clock)).stream().map(ReservationService::toStat).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, ReservationStat> findCanceledNotRebooked(long shopId, Collection<ReservationStat> canceled,
+                                                             Map<Long, List<LocalDate>> visitDates) {
+        Set<Long> vehicleIds = canceled.stream().filter(ReservationStat::canceled).map(ReservationStat::vehicleId)
+            .collect(java.util.stream.Collectors.toSet());
+        if (vehicleIds.isEmpty()) {
+            return Map.of();
+        }
+        return CanceledFollowUp.notRebooked(canceled, findStatsByVehicleIds(shopId, vehicleIds), visitDates);
+    }
+
+    private static ReservationStat toStat(Reservation r) {
+        return new ReservationStat(r.getId(), r.getVehicleId(), r.getReservedAt(), r.getStatus().name(), r.getAssigneeStaffId(),
+            r.getCreatedAt());
     }
 
     /** 담당 정비사의 유효 예약 중 가장 이른 것(API 50 K10). 유효 예약의 정의는 {@link #activeCandidates}와 같다. */

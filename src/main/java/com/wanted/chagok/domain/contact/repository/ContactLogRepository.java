@@ -41,6 +41,15 @@ public interface ContactLogRepository extends JpaRepository<ContactLog, Long> {
                                                    @Param("customerIds") Collection<Long> customerIds,
                                                    @Param("since") LocalDateTime since);
 
+    /** 운영 집계(04): 연락 시각이 기간 안인 기록 전부, 연락 시각 순. */
+    @Query("""
+        select c from ContactLog c
+        where c.shopId = :shopId and c.contactedAt >= :from and c.contactedAt < :toExclusive
+        order by c.contactedAt asc, c.id asc
+        """)
+    List<ContactLog> findInPeriod(@Param("shopId") Long shopId, @Param("from") LocalDateTime from,
+                                  @Param("toExclusive") LocalDateTime toExclusive);
+
     /** {@link #findLatestContactedAtSince}의 한 행. */
     interface LatestContact {
 

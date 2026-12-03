@@ -83,4 +83,10 @@ public interface CustomerReader {
      * 그 정비소 차량 전부의 차량 id → 고객 id (F-STAT-01 재방문 집계에서 방문을 고객으로 묶는 재료). 차량이 없으면 빈 Map.
      */
     Map<Long, Long> findVehicleCustomerIds(long shopId);
+
+    /**
+     * 운영 브리핑(P1-보완 04, API 57) 업무 목록용: 그 차량들 가운데 <b>활성 고객({@code ACTIVE})의 활성 차량</b>만 요약을 돌려준다.
+     * 비활성·익명화 고객과 비활성 차량은 연락·예약할 수 없으므로 빠진다(동의 여부는 거르지 않는다). 입력이 비면 빈 Map.
+     */
+    Map<Long, VehicleSummary> findWorkableVehicleSummaries(long shopId, Collection<Long> vehicleIds);
 }

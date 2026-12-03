@@ -8,6 +8,7 @@ import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceRecordRef;
+import com.wanted.chagok.domain.maintenance.api.RecordCount;
 import com.wanted.chagok.domain.maintenance.api.VisitRef;
 import com.wanted.chagok.domain.maintenance.dto.RecordEditRequest;
 import com.wanted.chagok.domain.maintenance.dto.RecordEditResponse;
@@ -466,6 +467,13 @@ public class MaintenanceService implements MaintenanceReader {
     /** 방문 횟수: 외부 기록만 있는 방문은 세지 않는다 (05 POL-45). 11 {@code visitCount}·17 {@code totalVisitCount}가 같이 쓴다. */
     private static long countShopVisits(List<VisitGroup> visits) {
         return visits.stream().filter(VisitGroup::hasShopRecord).count();
+    }
+
+    @Override
+    public List<RecordCount> countRecordsByItemAndType(long shopId, LocalDate from, LocalDate to) {
+        return records.countByItemAndType(shopId, from, to).stream()
+            .map(row -> new RecordCount(row.getItemId(), row.getType().name(), row.getCnt()))
+            .toList();
     }
 
     @Override

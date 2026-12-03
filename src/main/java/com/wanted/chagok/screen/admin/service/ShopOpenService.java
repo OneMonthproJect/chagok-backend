@@ -5,6 +5,8 @@ import com.wanted.chagok.domain.item.api.ItemInitializer;
 import com.wanted.chagok.domain.shop.api.ShopRegistrar;
 import com.wanted.chagok.screen.admin.dto.ShopOpenRequest;
 import com.wanted.chagok.screen.admin.dto.ShopOpenResponse;
+import com.wanted.chagok.global.audit.AuditLog;
+import com.wanted.chagok.global.audit.AuditLog.Event;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +40,7 @@ public class ShopOpenService {
         ShopOpenRequest.Owner owner = request.owner();
         long ownerStaffId = ownerAccountRegistrar.registerOwner(shopId, owner.loginId(), owner.name(), owner.temporaryPassword());
         itemInitializer.createDefaultItems(shopId);
+        AuditLog.ok(Event.SHOP_CREATED, AuditLog.shop(shopId));
         return new ShopOpenResponse(shopId, ownerStaffId);
     }
 }

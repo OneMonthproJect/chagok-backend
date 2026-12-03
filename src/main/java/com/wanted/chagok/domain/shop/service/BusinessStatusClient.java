@@ -25,7 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code UNAVAILABLE}로 본다 — 확인하지 못한 것을 성공으로 보이지 않는다.
  */
 @Component
-public class BusinessStatusClient {
+class BusinessStatusClient {
 
     private static final Logger log = LoggerFactory.getLogger(BusinessStatusClient.class);
     private static final JsonMapper JSON = JsonMapper.builder().build();

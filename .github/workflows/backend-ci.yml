@@ -43,6 +43,8 @@ jobs:
           java-version: "21"
           cache: gradle
       - run: chmod +x gradlew
+      - name: 검사 스크립트 자체 시험 (무시 목록 기한·다음 쪽 이어 받기, 네트워크 없음)
+        run: python3 -B .github/scripts/osv-audit.py --self-test
       - name: 운영 의존성 목록 (runtimeClasspath)
         run: ./gradlew dependencies --configuration runtimeClasspath -q --no-daemon > dependencies.txt
       - name: 의존성 취약점 검사 (OSV, HIGH·CRITICAL 차단)
@@ -79,7 +81,9 @@ jobs:
     runs-on: ubuntu-latest
     services:
       mysql:
-        image: mysql:8.0
+        # 패치 버전까지 고정: 콜레이션 가중치 시험(AuthServiceDbTest)이 태그가 바뀌어 CI에서만 깨지지 않게(chagok-backend#215 PM 리뷰).
+        # 2026-12-03 기준 mysql:8.0 = 8.0.46(같은 digest). 올릴 때는 이 줄과 로컬 MySQL을 함께 맞춘다
+        image: mysql:8.0.46
         env:
           MYSQL_DATABASE: chagok
           MYSQL_USER: wanted

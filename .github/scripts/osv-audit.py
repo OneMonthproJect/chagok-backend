@@ -9,7 +9,7 @@
   - 경고만: MODERATE·LOW, 심각도 없음(UNKNOWN — 차단하지 않고 경고로 통과하므로 리뷰 때 확인)
   - 무시 목록: 한 줄에 「ID # 사유·재검토 기한(YYYY-MM-DD)」. 위험을 받아들인 것만 적고 PR에서 리뷰받는다(목록에 있으면 실패 대신 경고).
     GHSA·CVE 별칭 어느 쪽으로 적어도 맞춘다. 기한이 없거나 지난 줄이 있으면 실패(한국 시간 기준, 기한 당일까지 유효).
-    한 줄에 날짜는 기한 하나만(둘 이상이면 실패 — 날짜를 덧붙여 연장하지 못하게). 기한 상한은 두지 않는다(정책 — PM 결정 대기, 리뷰에서 본다)
+    사유에 날짜가 여럿이면 마지막 날짜를 기한으로 본다. 기한 상한(오늘 + 90일)은 PM 결정(chagok-docs#324 issuecomment-7365535686)대로 별도 후속 PR
   - 결과가 잘려 next_page_token이 오면 그 의존성은 다음 쪽을 이어 받는다
   - 자체 시험: python3 .github/scripts/osv-audit.py --self-test (네트워크 없음, CI가 검사 전에 돌림)
 출력: ::error·::warning 줄은 표준 출력, 요약 표는 GITHUB_STEP_SUMMARY(있으면)와 표준 출력.
@@ -94,12 +94,8 @@ def load_ignored(path, today):
                 continue
             vuln_id, _, reason = text.partition("#")
             dates = DEADLINE.findall(reason)
-            if len(dates) > 1:
-                # 날짜를 덧붙여 조용히 연장하지 못하게 한 줄에 날짜는 기한 하나만(연장은 그 날짜를 고치는 PR로, chagok-backend#216 PM 리뷰)
-                problems.append(f"{number}행 {vuln_id.strip()}: 날짜가 {len(dates)}개입니다 — 재검토 기한 하나만 적으세요")
-                continue
             try:
-                deadline = datetime.date.fromisoformat(dates[0]) if dates else None
+                deadline = datetime.date.fromisoformat(dates[-1]) if dates else None
             except ValueError:
                 deadline = None
             if deadline is None:
@@ -151,7 +147,8 @@ def self_test():
         ("GHSA-a # 사유만\n", 0, 1),                                 # 기한 없음
         ("GHSA-a\n", 0, 1),                                          # 사유·기한 없음
         ("GHSA-a # 2026-02-30\n", 0, 1),                             # 없는 날짜
-        ("GHSA-a # 2025-01-01 만료 → 2099-12-31\n", 0, 1),           # 날짜 둘(덧붙여 연장 금지)
+        ("GHSA-a # 2025-01-01 발견, 2027-01-31까지\n", 1, 0),        # 날짜가 여럿이면 마지막 날짜
+        ("GHSA-a # 2099-01-01 공개, 2026-01-01까지\n", 0, 1),        # 마지막 날짜가 지남
         ("﻿# 주석\nGHSA-b # 사유 2026-12-31\n", 1, 0),           # BOM
         ("# 예) GHSA-x # 2020-01-01\n\n", 0, 0),                     # 주석만
     ]

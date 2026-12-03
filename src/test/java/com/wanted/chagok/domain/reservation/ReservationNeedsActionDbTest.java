@@ -34,8 +34,9 @@ class ReservationNeedsActionDbTest {
     private JdbcTemplate jdbc;
 
     @Test
-    @DisplayName("처리 필요 쿼리 경계: 예약 시각이 지금보다 1초 이전이면 포함, 정확히 지금·이후면 제외, RESERVED 아닌 상태 제외 — 엔티티 needsAction과 같다")
+    @DisplayName("처리 필요 쿼리 경계: 예약 시각이 지금과 같으면 제외, 지금보다 이전(1초라도)이면 포함, RESERVED 아닌 상태 제외 — 엔티티 needsAction과 같다")
     void boundaryMatchesEntityRule() {
+        // 예약 시각은 V1 ck_reservation_reserved_at 때문에 정각·30분·0초만 넣을 수 있다 → 행은 그 시각으로, 경계는 now(1초 차이)로 움직인다
         long shop = insert("INSERT INTO shop (name, phone, status, created_at) VALUES ('경계정비소', '02-900-0581', 'ACTIVE', NOW())");
         long staff = insert("INSERT INTO staff (shop_id, login_id, password_hash, name, role, created_at) VALUES (" + shop
             + ", 'needs-boundary', 'x', '박사장', 'OWNER', NOW())");
@@ -44,19 +45,22 @@ class ReservationNeedsActionDbTest {
         long vehicle = insert("INSERT INTO vehicle (shop_id, customer_id, plate_number, model, created_at, updated_at) VALUES (" + shop
             + ", " + customer + ", 'nb-1', '아반떼', NOW(), NOW())");
 
-        long justBefore = reservation(shop, staff, vehicle, NOW.minusSeconds(1), "RESERVED");
-        reservation(shop, staff, vehicle, NOW, "RESERVED"); // 정확히 지금 — 아직 지나지 않음
-        reservation(shop, staff, vehicle, NOW.plusMinutes(1), "RESERVED");
+        long earlier = reservation(shop, staff, vehicle, NOW.minusMinutes(30), "RESERVED");
+        long atNow = reservation(shop, staff, vehicle, NOW, "RESERVED");
+        reservation(shop, staff, vehicle, NOW.plusMinutes(30), "RESERVED");
         reservation(shop, staff, vehicle, NOW.minusHours(1), "CANCELED");
         reservation(shop, staff, vehicle, NOW.minusHours(2), "COMPLETED");
-
-        List<Reservation> found = reservationRepository.findNeedsAction(shop, NOW);
-
-        assertThat(found).extracting(Reservation::getId).containsExactly(justBefore);
-        // 같은 행을 엔티티 규칙으로 판정해도 같은 결과(쿼리 ↔ 엔티티 어긋남 방지)
         List<Reservation> all = reservationRepository.findAll().stream().filter(r -> r.getShopId() == shop).toList();
         assertThat(all).hasSize(5);
-        assertThat(all.stream().filter(r -> r.needsAction(NOW)).map(Reservation::getId)).containsExactly(justBefore);
+
+        // now = 예약 시각과 같음 → 아직 지나지 않아 제외(엄격한 <)
+        assertThat(reservationRepository.findNeedsAction(shop, NOW)).extracting(Reservation::getId).containsExactly(earlier);
+        assertThat(all.stream().filter(r -> r.needsAction(NOW)).map(Reservation::getId)).containsExactly(earlier);
+
+        // now = 예약 시각 + 1초 → 그 예약도 지나서 포함(쿼리·엔티티 같은 결과, 예약 시각 순)
+        LocalDateTime oneSecondLater = NOW.plusSeconds(1);
+        assertThat(reservationRepository.findNeedsAction(shop, oneSecondLater)).extracting(Reservation::getId).containsExactly(earlier, atNow);
+        assertThat(all.stream().filter(r -> r.needsAction(oneSecondLater)).map(Reservation::getId)).containsExactlyInAnyOrder(earlier, atNow);
     }
 
     private long reservation(long shop, long staff, long vehicle, LocalDateTime at, String status) {

@@ -17,7 +17,8 @@ import org.springframework.stereotype.Service;
  * #315 ② 승인). 참고 조회만 한다 — DB를 읽거나 쓰지 않고 결과를 저장하지 않으며, 32·54 저장을 막지 않는다.
  *
  * <p>시연용 예외(E): {@code chagok.public-data.nts.demo-whitelist}는 {@code application-demo.yaml}에만 값이 있다. 기본·{@code prod}
- * 프로필에서는 비어 있어 동작하지 않는다(#277 안전장치 8, {@code DemoWhitelistProfileTest}).
+ * 프로필에서는 비어 있어 동작하지 않는다(#277 안전장치 8, {@code DemoWhitelistProfileTest}). {@code prod,demo}를 함께 켜면
+ * {@link DemoWhitelistGuard}가 기동을 막는다.
  */
 @Service
 public class ShopLookupService {

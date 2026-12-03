@@ -175,6 +175,11 @@ class AddressSearchClientTest {
 
         assertThat(client(KEY).search("세종대로", 0, 10).kind()).isEqualTo(Kind.UNAVAILABLE);
         assertThat(server.calls()).isEqualTo(1);
+
+        // 따라가지 않은 3xx에 정상 모양 본문이 붙어 와도 성공으로 보이지 않는다(#277 안전장치 7)
+        server.respond(302, "{\"results\":{\"common\":{\"errorCode\":\"0\",\"totalCount\":\"0\"},\"juso\":[]}}");
+        assertThat(client(KEY).search("세종대로", 0, 10).kind()).isEqualTo(Kind.UNAVAILABLE);
+        assertThat(server.calls()).isEqualTo(2);
     }
 
     @Test

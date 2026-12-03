@@ -25,7 +25,7 @@ final class PublicDataHttp {
             @Override
             protected void prepareConnection(HttpURLConnection connection, String httpMethod) throws IOException {
                 super.prepareConnection(connection, httpMethod);
-                // 3xx를 따라가지 않는다: 키가 든 URL이 다른 호스트로 넘어가지 않게(PM 리뷰 #211 2). 3xx 본문은 해석 실패 → UNAVAILABLE
+                // 3xx를 따라가지 않는다: 키가 든 URL이 다른 호스트로 넘어가지 않게(PM 리뷰 #211 2). 3xx는 readBody에서 실패 → UNAVAILABLE
                 connection.setInstanceFollowRedirects(false);
             }
         };
@@ -43,13 +43,14 @@ final class PublicDataHttp {
     }
 
     /**
-     * 요청을 보내고 본문을 최대 {@link #MAX_RESPONSE_BYTES}까지 읽는다. 4xx·5xx는 {@link UpstreamStatusException}, 상한을 넘으면
+     * 요청을 보내고 본문을 최대 {@link #MAX_RESPONSE_BYTES}까지 읽는다. 2xx가 아니면(4xx·5xx·3xx) {@link UpstreamStatusException}, 상한을 넘으면
      * {@link ResponseTooLargeException}, 입출력 오류는 RestClient가 감싼 예외 — 모두 호출 쪽에서 {@code UNAVAILABLE}이 된다.
      * 예외 메시지에는 외부 응답 내용을 넣지 않는다(로그는 예외 클래스 이름만).
      */
     static byte[] readBody(RestClient.RequestHeadersSpec<?> request) {
         return request.exchange((req, response) -> {
-            if (response.getStatusCode().isError()) {
+            // 2xx가 아니면 본문을 읽지 않는다: 4xx·5xx와 따라가지 않은 3xx(본문이 정상 모양이어도 성공으로 보이지 않게, #277 안전장치 7)
+            if (!response.getStatusCode().is2xxSuccessful()) {
                 throw new UpstreamStatusException();
             }
             try (InputStream in = response.getBody()) {
@@ -62,10 +63,10 @@ final class PublicDataHttp {
         });
     }
 
-    /** 외부 API가 4xx·5xx로 답함 */
+    /** 외부 API가 2xx가 아닌 상태로 답함 */
     static final class UpstreamStatusException extends RuntimeException {
         UpstreamStatusException() {
-            super("upstream error status");
+            super("upstream non-2xx status");
         }
     }
 

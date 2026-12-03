@@ -144,7 +144,7 @@ pr-check는 여기에 더해 **비밀값**(`.github/scripts/secret-scan.sh`)과 
 | `CHAGOK_JUSO_API_KEY` | 행정안전부 도로명주소 검색 API 승인키 |
 | `CHAGOK_NTS_SERVICE_KEY` | 공공데이터포털 「국세청 사업자등록정보 진위확인 및 상태조회」 일반 인증키 중 **Decoding** 값(서버가 인코딩해 보냄) |
 
-**시연 프로필** `demo`: 시연용 시드를 넣은 시연 전용 DB에서만 `SPRING_PROFILES_ACTIVE=demo`로 띄웁니다. 시드 정비소의 가짜 사업자등록번호(`0000000001`·`0000000002`)는 외부를 부르지 않고 「시연용 예외」(`DEMO_EXCEPTION`)로 답합니다(`application-demo.yaml`). 기본·`prod` 프로필에서는 동작하지 않습니다(`DemoWhitelistProfileTest`). `prod`와 함께 켜지 않습니다(`prod,demo`로 켜면 시연용 예외가 살아남).
+**시연 프로필** `demo`: 시연용 시드를 넣은 시연 전용 DB에서만 `SPRING_PROFILES_ACTIVE=demo`로 띄웁니다. 시드 정비소의 가짜 사업자등록번호(`0000000001`·`0000000002`)는 외부를 부르지 않고 「시연용 예외」(`DEMO_EXCEPTION`)로 답합니다(`application-demo.yaml`). 기본·`prod` 프로필에서는 동작하지 않습니다(`DemoWhitelistProfileTest`). `prod`와 함께 켜면(`prod,demo`) 기동하지 않습니다(`DemoWhitelistGuard`).
 
 ## 공통 기반 사용법 (global)
 

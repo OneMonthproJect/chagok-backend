@@ -1,9 +1,12 @@
 package com.wanted.chagok.global;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -15,6 +18,7 @@ import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.config.SecurityConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
+import com.wanted.chagok.global.error.TooManyRequestsException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -64,6 +68,18 @@ class SecurityHeadersProdTest {
     }
 
     @Test
+    @DisplayName("허용 출처의 429 응답은 Retry-After를 화면이 읽을 수 있게 노출한다 (Access-Control-Expose-Headers)")
+    void retryAfterIsExposedToAllowedOrigin() throws Exception {
+        when(authService.login(any(), any())).thenThrow(new TooManyRequestsException(ErrorCode.LOGIN_TOO_MANY_ATTEMPTS, 300));
+
+        mvc.perform(post("/api/auth/login").header(HttpHeaders.ORIGIN, ALLOWED).contentType(MediaType.APPLICATION_JSON).content(LOGIN_JSON))
+            .andExpect(status().isTooManyRequests())
+            .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED))
+            .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, HttpHeaders.RETRY_AFTER))
+            .andExpect(header().string(HttpHeaders.RETRY_AFTER, "300"));
+    }
+
+    @Test
     @DisplayName("허용 출처의 사전 요청은 허용 메서드·헤더를 돌려주고 자격 정보는 허용하지 않는다")
     void allowedOriginPreflight() throws Exception {
         mvc.perform(options("/api/customers").header(HttpHeaders.ORIGIN, ALLOWED)
@@ -76,12 +92,24 @@ class SecurityHeadersProdTest {
     }
 
     @Test
-    @DisplayName("허용하지 않은 출처의 사전 요청은 403, 허용 헤더 없음")
+    @DisplayName("허용하지 않은 출처의 사전 요청은 403, 허용 헤더 없음, 본문은 공통 JSON이 아닌 Spring CORS 문구 (08 0.1에 명시, #215 PM 리뷰)")
     void otherOriginRejected() throws Exception {
         mvc.perform(options("/api/customers").header(HttpHeaders.ORIGIN, "https://evil.example")
                 .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST"))
             .andExpect(status().isForbidden())
-            .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
+            .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN))
+            .andExpect(content().string("Invalid CORS request"));
+    }
+
+    @Test
+    @DisplayName("허용하지 않은 출처의 실제 요청(POST)도 403, 허용 헤더 없음, 로그인 처리까지 가지 않는다 (#215 PM 리뷰 nit)")
+    void otherOriginActualRequestRejected() throws Exception {
+        mvc.perform(post("/api/auth/login").header(HttpHeaders.ORIGIN, "https://evil.example")
+                .contentType(MediaType.APPLICATION_JSON).content(LOGIN_JSON))
+            .andExpect(status().isForbidden())
+            .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN))
+            .andExpect(content().string("Invalid CORS request"));
+        verify(authService, never()).login(any(), any());
     }
 
     @Test

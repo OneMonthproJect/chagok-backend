@@ -35,7 +35,9 @@ import tools.jackson.databind.json.JsonMapper;
  * 먼저 401이다. 어느 경우든 본문은 읽지 않는다(보안 필터는 본문을 읽지 않음, chagok-backend#200 계약 점검 1).
  *
  * <p>LIMIT: 길이를 모르는 본문은 읽을 때만 센다. 본문을 읽지 않는 요청(GET 등)에 붙은 큰 chunked 본문은 400 없이 그대로 처리되지만,
- * 읽지 않으므로 자원을 쓰지 않는다(계약 점검 4). 컨테이너의 연결·헤더 한도는 그대로다.
+ * 읽지 않으므로 자원을 쓰지 않는다(계약 점검 4). 컨테이너의 연결·헤더 한도는 그대로다. 길이를 모르는 form·multipart 본문은
+ * 컨테이너가 {@code getParameter}·{@code getParts}로 직접 읽어 이 래퍼를 거치지 않는다 — 그쪽은 Tomcat {@code maxPostSize}·multipart 설정이
+ * 막는다(지금 API는 JSON만 받는다, chagok-backend#201 PM 사후 리뷰).
  */
 @Component
 @Order(0)

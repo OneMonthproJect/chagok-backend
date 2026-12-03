@@ -138,8 +138,8 @@ class ReservationCorrectionDbTest {
         return jdbc.queryForObject("SELECT status FROM reservation WHERE id = ?", String.class, reservationId);
     }
 
-    private Object canceledAtOf(long reservationId) {
-        return jdbc.queryForObject("SELECT canceled_at FROM reservation WHERE id = ?", Object.class, reservationId);
+    private java.time.LocalDateTime canceledAtOf(long reservationId) {
+        return jdbc.queryForObject("SELECT canceled_at FROM reservation WHERE id = ?", java.time.LocalDateTime.class, reservationId);
     }
 
     @Test
@@ -153,12 +153,12 @@ class ReservationCorrectionDbTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
             .andExpect(status().isOk());
         em.clear();
-        assertThat(canceledAtOf(live)).isNotNull();
+        assertThat(canceledAtOf(live)).isEqualTo(java.time.LocalDateTime.now(BUSINESS_CLOCK)); // 서버 Clock 값 그대로(PM 리뷰 minor 1)
 
         long noShow = finished("12가0098", 5, "NO_SHOW", null);
         correct(ownerToken(), noShow, "{\"version\":0,\"status\":\"CANCELED\"}").andExpect(status().isOk());
         em.clear();
-        assertThat(canceledAtOf(noShow)).isNotNull();
+        assertThat(canceledAtOf(noShow)).isEqualTo(java.time.LocalDateTime.now(BUSINESS_CLOCK)); // 정정한 시각
 
         long canceled = finished("12가0097", 5, "CANCELED", null);
         jdbc.update("UPDATE reservation SET canceled_at = ? WHERE id = ?", TODAY.minusDays(6).atTime(9, 0), canceled);
@@ -194,6 +194,9 @@ class ReservationCorrectionDbTest {
 
         assertThat(ofA.withTime()).isEqualTo(1);
         assertThat(ofA.rebookedWithin14Days()).isEqualTo(1);
+        // 넘긴 취소 목록은 그대로 세지만(호출하는 쪽이 자기 정비소 목록을 넘긴다), 재예약 조회는 B 정비소 조건이라 A 예약을 읽지 않는다
+        assertThat(ofB.withTime()).isEqualTo(1);
+        assertThat(ofB.leadTime().values().stream().mapToLong(Long::longValue).sum()).isEqualTo(1);
         assertThat(ofB.rebookedWithin14Days()).isZero();
     }
 

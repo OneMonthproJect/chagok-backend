@@ -76,6 +76,15 @@ public interface CustomerReader {
      */
     List<CustomerPage.Item> searchAll(long shopId, String q, boolean includeInactive);
 
+    /**
+     * 차량 목록(P2-E5 차량 보기, chagok-docs#335)의 재료: 그 정비소 차량 전부와 고객(이름·마스킹 연락처), 차량 id 내림차순(최근 등록순).
+     * {@code includeInactive}가 {@code false}면 활성 고객({@code ACTIVE})의 활성 차량만, {@code true}면 비활성 차량·비활성 고객의 차량도 나온다.
+     * 익명화 고객의 차량은 어느 쪽에서도 나오지 않는다(05와 같음). 검색·정렬은 호출하는 쪽이 한다.
+     *
+     * <p>LIMIT: 정비소당 차량 수백~수천 대 가정(전부 읽음, {@link #findVehicleCustomerIds}와 같다).
+     */
+    List<VehicleListRow> findVehicleRows(long shopId, boolean includeInactive);
+
     /** 검색어 없이 그 목록의 전체 고객 수 (05 {@code totalAll}, P2-E5). {@code includeInactive}는 {@link #search}와 같은 뜻이다. */
     long countCustomers(long shopId, boolean includeInactive);
 

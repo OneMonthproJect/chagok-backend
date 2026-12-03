@@ -353,6 +353,36 @@ class AuthServiceTest {
     }
 
     @Test
+    @DisplayName("D-97 01·02: 없는 아이디는 DB 비교 키(collationKeyOf)로 센다 — DB가 같은 아이디로 보는 변형(제로폭 문자 등)도 같은 429 (#201 PM 사후 리뷰)")
+    void unknownLoginIdVariantsShareCollationKey() {
+        String zeroWidth = "nobody_x" + "\u200B";
+        when(staffRepository.collationKeyOf("nobody_x")).thenReturn("K-NOBODY-X");
+        when(staffRepository.collationKeyOf(zeroWidth)).thenReturn("K-NOBODY-X");
+        when(adminRepository.collationKeyOf("nobody_x")).thenReturn("K-NOBODY-X");
+        when(adminRepository.collationKeyOf(zeroWidth)).thenReturn("K-NOBODY-X");
+        AuthService limited = serviceWithDefaultLimits();
+        for (int i = 0; i < 5; i++) {
+            assertLoginFailed(() -> limited.login(new LoginRequest("nobody_x", "wrong"), "10.0.0.1"));
+            assertLoginFailed(() -> limited.adminLogin(new LoginRequest("nobody_x", "wrong"), "10.0.0.2"));
+        }
+
+        assertLimited(() -> limited.login(new LoginRequest(zeroWidth, "wrong"), "10.0.0.3"));
+        assertLimited(() -> limited.adminLogin(new LoginRequest(zeroWidth, "wrong"), "10.0.0.3"));
+    }
+
+    @Test
+    @DisplayName("D-97 01·02: 있는 계정일 때도 DB 비교 키를 묻는다 — 없는 아이디와 조회 횟수가 같아 응답 시간으로 구분되지 않음")
+    void collationKeyIsAskedForExistingAccountsToo() {
+        givenOwner();
+        when(adminRepository.findByLoginId("admin")).thenReturn(Optional.of(admin(1, "admin", "1234", "운영관리자")));
+        service.login(new LoginRequest("owner_a", "1234"), "10.0.0.1");
+        service.adminLogin(new LoginRequest("admin", "1234"), "10.0.0.1");
+
+        verify(staffRepository).collationKeyOf("owner_a");
+        verify(adminRepository).collationKeyOf("admin");
+    }
+
+    @Test
     @DisplayName("D-97 01: 정지 정비소(비밀번호는 맞음)는 실패로 세지 않는다 — 6번 시도해도 429가 아니라 SHOP_SUSPENDED")
     void suspendedIsNotCounted() {
         givenOwner();

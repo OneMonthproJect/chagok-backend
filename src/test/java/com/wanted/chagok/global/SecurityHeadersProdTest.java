@@ -15,6 +15,7 @@ import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.config.SecurityConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
+import com.wanted.chagok.global.error.TooManyRequestsException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,6 +62,18 @@ class SecurityHeadersProdTest {
             .andExpect(header().string("Strict-Transport-Security", "max-age=31536000"));
         mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(LOGIN_JSON))
             .andExpect(header().doesNotExist("Strict-Transport-Security"));
+    }
+
+    @Test
+    @DisplayName("허용 출처의 429 응답은 Retry-After를 화면이 읽을 수 있게 노출한다 (Access-Control-Expose-Headers)")
+    void retryAfterIsExposedToAllowedOrigin() throws Exception {
+        when(authService.login(any(), any())).thenThrow(new TooManyRequestsException(ErrorCode.LOGIN_TOO_MANY_ATTEMPTS, 300));
+
+        mvc.perform(post("/api/auth/login").header(HttpHeaders.ORIGIN, ALLOWED).contentType(MediaType.APPLICATION_JSON).content(LOGIN_JSON))
+            .andExpect(status().isTooManyRequests())
+            .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED))
+            .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, HttpHeaders.RETRY_AFTER))
+            .andExpect(header().string(HttpHeaders.RETRY_AFTER, "300"));
     }
 
     @Test

@@ -6,11 +6,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
-import java.util.Locale;
-import java.text.Normalizer;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,9 +19,10 @@ import org.springframework.stereotype.Component;
  * <ul>
  *   <li><b>접속 IP 기준</b>: 형식 검증을 통과한 01·02 요청을 IP마다 합쳐 센다(성공·실패 모두). 창(기본 1분) 안에서 한도(기본 30)를
  *       넘으면 그 창이 끝날 때까지 429. IP는 서버가 받은 연결 주소만 쓴다 — {@code X-Forwarded-For} 같은 헤더는 믿지 않는다</li>
- *   <li><b>계정 기준</b>: 01·02를 따로 센다. 있는 계정은 계정 id, 없는 아이디는 받은 아이디를 호환 분해(NFKD)·결합 부호 제거·소문자로
- *       바꾼 값 — DB 콜레이션 {@code utf8mb4_0900_ai_ci}(악센트·전각·대소문자 무시, D-72)와 같게 보려는 것이다. 그러지 않으면
- *       {@code ówner_a}로 5회 틀린 뒤 {@code owner_a}를 보내 429/401 차이로 계정 존재가 드러난다(chagok-backend#200 자가 점검). <b>없는 아이디도 똑같이 센다</b>
+ *   <li><b>계정 기준</b>: 01·02를 따로 센다. 있는 계정은 계정 id, 없는 아이디는 DB가 준 비교 키({@code collationKeyOf}: 로그인 아이디 비교
+ *       콜레이션 {@code utf8mb4_0900_ai_ci}의 {@code WEIGHT_STRING}, D-72) — DB가 같은 아이디로 보는 값은 같은 키다. 그러지 않으면
+ *       {@code nobody_x}로 5회 틀린 뒤 제로폭 문자를 붙인 {@code nobody_x}를 보내 429/401 차이로 계정 존재가 드러난다(chagok-backend#200,
+ *       #201 PM 사후 리뷰). Java 정규화(NFKD 등)로는 콜레이션과 같아지지 않는다 — 실 MySQL 대조에서 1천 자 넘게 어긋났다. <b>없는 아이디도 똑같이 센다</b>
  *       (제한 응답으로 계정 존재가 드러나지 않게). {@code LOGIN_FAILED}가 연속 한도(기본 5)에 닿으면 그 뒤 잠금 시간(기본 5분) 동안
  *       비밀번호를 확인하지 않고 429. 마지막 실패 뒤 기본 15분이 지나면 기록을 지우고, 로그인에 성공하면 그 계정 기록을 지운다.
  *       영구 잠금은 없다</li>
@@ -36,7 +34,8 @@ import org.springframework.stereotype.Component;
  *
  * <p>LIMIT: 서버 메모리라 재시작하면 모두 풀리고, 서버를 여러 대 두면 대마다 따로 센다(11 5장). 크기 검사는 동시 요청에서 약간 넘칠 수 있다(대략
  * 상한). 같은 계정의 동시 실패는 {@code compute}로 정확히 세지만, 한도 직전에 동시에 들어온 요청 몇 개는 비밀번호 확인까지 갈 수 있다 —
- * IP 한도가 함께 막는다.
+ * IP 한도가 함께 막는다. 표가 가득 찬 동안에는 새 키마다 표 전체(최대 {@code max-entries})를 훑는다 — IPv6 주소를 바꿔 가며 보내면 요청당
+ * 비용이 커진다(11 5장). 만료 순서 큐로 바꾸는 것은 후속(chagok-backend#201 PM 사후 리뷰 minor 1).
  */
 @Component
 public class LoginAttemptLimiter {
@@ -78,21 +77,16 @@ public class LoginAttemptLimiter {
     /** 01과 02의 계정 기록을 나눈다. */
     public enum Scope { STAFF, ADMIN }
 
-    /** 계정 기준 기록의 키. {@code accountId}가 없으면(없는 아이디) 받은 아이디의 소문자로 센다. */
+    /**
+     * 계정 기준 기록의 키. {@code accountId}가 없으면(없는 아이디) {@code unknownKey}로 센다 — 호출하는 쪽이 DB 비교 키
+     * ({@code StaffRepository#collationKeyOf})를 넘긴다. 여기서는 받은 값을 바꾸지 않는다.
+     */
     public record AccountKey(Scope scope, boolean known, String value) {
 
-        private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{M}+");
-
-        public static AccountKey of(Scope scope, Long accountId, String loginId) {
+        public static AccountKey of(Scope scope, Long accountId, String unknownKey) {
             return accountId != null
                 ? new AccountKey(scope, true, scope + ":" + accountId)
-                : new AccountKey(scope, false, scope + ":" + normalize(loginId));
-        }
-
-        /** 악센트·전각·대소문자 차이를 없앤다(ai_ci 근사). 계정 아이디는 {@code [a-z0-9_]}(05 11장)라 이것으로 충분하다. */
-        static String normalize(String loginId) {
-            String decomposed = Normalizer.normalize(loginId, Normalizer.Form.NFKD);
-            return COMBINING_MARKS.matcher(decomposed).replaceAll("").toLowerCase(Locale.ROOT);
+                : new AccountKey(scope, false, scope + ":" + unknownKey);
         }
     }
 

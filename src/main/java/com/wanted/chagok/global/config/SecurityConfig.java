@@ -11,6 +11,7 @@ import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -71,10 +72,20 @@ public class SecurityConfig {
     /** HSTS 1년, 하위 도메인은 배포 도메인이 정해지기 전이라 넣지 않는다 (08 0.1). */
     static final long HSTS_MAX_AGE_SECONDS = 31_536_000L;
 
-    /** 쉼표로 받은 허용 출처. 비어 있으면 CORS를 켜지 않는다(지금처럼 다른 출처 차단). */
+    /**
+     * 쉼표로 받은 허용 출처. 비어 있으면 CORS를 켜지 않는다(지금처럼 다른 출처 차단). 모든 출처({@code *}, 와일드카드)와 {@code null}
+     * 출처(파일·샌드박스 iframe)는 설정 실수로 보고 앱을 띄우지 않는다 — 출처를 하나씩 적는다(chagok-backend#201 PM 사후 리뷰).
+     */
     static List<String> allowedOrigins(String[] configured) {
-        return configured == null ? List.of()
+        List<String> origins = configured == null ? List.of()
             : Arrays.stream(configured).map(String::trim).filter(origin -> !origin.isEmpty()).toList();
+        origins.stream()
+            .filter(origin -> origin.contains("*") || origin.equalsIgnoreCase("null"))
+            .findFirst()
+            .ifPresent(origin -> {
+                throw new IllegalArgumentException("chagok.cors.allowed-origins에 모든 출처(*)나 null 출처를 넣을 수 없다: " + origin);
+            });
+        return origins;
     }
 
     private static UrlBasedCorsConfigurationSource corsSource(List<String> origins) {
@@ -82,6 +93,8 @@ public class SecurityConfig {
         cors.setAllowedOrigins(origins);
         cors.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE"));
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        // 429의 남은 시간(08 0.1 ③)을 다른 출처 화면도 읽게 한다
+        cors.setExposedHeaders(List.of(HttpHeaders.RETRY_AFTER));
         cors.setAllowCredentials(false);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", cors);

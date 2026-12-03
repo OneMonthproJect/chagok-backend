@@ -16,6 +16,14 @@ public interface StaffRepository extends JpaRepository<Staff, Long> {
     /** 로그인용. 아이디는 전체에서 유일하다 (07 3.3 uk_staff_login_id). */
     Optional<Staff> findByLoginId(String loginId);
 
+    /**
+     * 로그인 시도 제한(D-97, 08 0.1)의 없는 아이디 키. 받은 값을 {@code login_id} 비교 콜레이션 {@code utf8mb4_0900_ai_ci}(07 6.1)의
+     * 비교 키({@code WEIGHT_STRING})로 바꾼다. {@link #findByLoginId}가 같은 아이디로 찾는 값(대소문자·악센트·전각·제로폭 문자·{@code ß}={@code ss} 등)은
+     * 모두 같은 키가 된다. 컬럼 콜레이션이 바뀌면 {@code AuthServiceDbTest}가 실패한다.
+     */
+    @Query(value = "SELECT HEX(WEIGHT_STRING(CONVERT(:loginId USING utf8mb4) COLLATE utf8mb4_0900_ai_ci))", nativeQuery = true)
+    String collationKeyOf(@Param("loginId") String loginId);
+
     /** 내 계정용. 정비소 데이터는 토큰의 shopId 조건과 함께만 조회한다 (CONVENTIONS 5장, 07 I-3). */
     Optional<Staff> findByIdAndShopId(Long id, Long shopId);
 

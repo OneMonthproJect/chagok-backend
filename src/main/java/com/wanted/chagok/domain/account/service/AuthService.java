@@ -68,7 +68,8 @@ public class AuthService {
     public LoginResponse login(LoginRequest request, String clientIp) {
         loginAttemptLimiter.checkIp(clientIp);
         Staff staff = staffRepository.findByLoginId(request.loginId()).orElse(null);
-        AccountKey key = AccountKey.of(Scope.STAFF, staff == null ? null : staff.getId(), request.loginId());
+        String unknownKey = unknownKey(staffRepository.collationKeyOf(request.loginId()), request.loginId());
+        AccountKey key = AccountKey.of(Scope.STAFF, staff == null ? null : staff.getId(), unknownKey);
         loginAttemptLimiter.checkAccount(key);
         if (!passwordMatches(request.password(), staff == null ? null : staff.getPasswordHash())) {
             loginAttemptLimiter.recordFailure(key);
@@ -92,7 +93,8 @@ public class AuthService {
     public AdminLoginResponse adminLogin(LoginRequest request, String clientIp) {
         loginAttemptLimiter.checkIp(clientIp);
         PlatformAdmin admin = platformAdminRepository.findByLoginId(request.loginId()).orElse(null);
-        AccountKey key = AccountKey.of(Scope.ADMIN, admin == null ? null : admin.getId(), request.loginId());
+        String unknownKey = unknownKey(platformAdminRepository.collationKeyOf(request.loginId()), request.loginId());
+        AccountKey key = AccountKey.of(Scope.ADMIN, admin == null ? null : admin.getId(), unknownKey);
         loginAttemptLimiter.checkAccount(key);
         if (!passwordMatches(request.password(), admin == null ? null : admin.getPasswordHash())) {
             loginAttemptLimiter.recordFailure(key);
@@ -125,6 +127,14 @@ public class AuthService {
         boolean termsRequired = accountStatusService.termsAgreementRequired(staff);
         return new MeResponse(staff.getId(), staff.getName(), staff.getRole(), staff.getShopId(), shop.name(),
             staff.isPasswordChangeRequired(), termsRequired, termsRequired ? termsPolicy.currentVersion() : null);
+    }
+
+    /**
+     * 없는 아이디의 제한 키: DB가 같은 아이디로 보는 값은 같은 키(08 0.1). 있는 계정일 때도 DB에 묻는다 — 조회 횟수가 같아야 응답 시간으로
+     * 계정 존재가 드러나지 않는다. DB가 바꾸지 못한 입력(NULL)은 받은 값 그대로 센다.
+     */
+    private static String unknownKey(String collationKey, String loginId) {
+        return collationKey != null ? collationKey : loginId;
     }
 
     private boolean passwordMatches(String rawPassword, String storedHash) {

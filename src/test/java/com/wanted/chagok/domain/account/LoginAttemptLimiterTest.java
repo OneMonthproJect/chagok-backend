@@ -69,8 +69,9 @@ class LoginAttemptLimiterTest {
         return AccountKey.of(Scope.STAFF, id, "ignored");
     }
 
-    private static AccountKey unknown(String loginId) {
-        return AccountKey.of(Scope.STAFF, null, loginId);
+    /** 없는 아이디: 실제로는 AuthService가 DB 비교 키(collationKeyOf)를 넘긴다. 여기서는 그 키를 직접 준다 */
+    private static AccountKey unknown(String unknownKey) {
+        return AccountKey.of(Scope.STAFF, null, unknownKey);
     }
 
     private static void failTimes(LoginAttemptLimiter limiter, AccountKey key, int times) {
@@ -137,27 +138,25 @@ class LoginAttemptLimiterTest {
     }
 
     @Test
-    @DisplayName("없는 아이디도 똑같이 세고 같은 429를 준다. 대소문자는 같은 아이디로 본다")
+    @DisplayName("없는 아이디도 똑같이 세고 같은 429를 준다")
     void unknownLoginIdIsCountedTheSame() {
         LoginAttemptLimiter limiter = defaults();
-        failTimes(limiter, unknown("Nobody"), 3);
-        failTimes(limiter, unknown("NOBODY"), 2);
+        failTimes(limiter, unknown("6E6F626F6479"), 5);
 
-        TooManyRequestsException e = limitedOf(() -> limiter.checkAccount(unknown("nobody")));
+        TooManyRequestsException e = limitedOf(() -> limiter.checkAccount(unknown("6E6F626F6479")));
         assertThat(e.retryAfterSeconds()).isEqualTo(300);
         assertThat(e.code().message()).isEqualTo(ErrorCode.LOGIN_TOO_MANY_ATTEMPTS.message());
     }
 
     @Test
-    @DisplayName("없는 아이디 키는 DB 콜레이션(ai_ci)처럼 악센트·전각·대소문자를 무시한다 — ówner_a·ｏｗｎｅｒ_Ａ·OWNER_A가 같은 기록 (계정 존재 노출 방지)")
-    void unknownLoginIdIsNormalizedLikeCollation() {
+    @DisplayName("없는 아이디 키는 받은 비교 키 그대로 쓴다(바꾸지 않음) — 같은 아이디 판정은 DB 콜레이션이 한다(AuthServiceDbTest)")
+    void unknownKeyIsUsedAsGiven() {
         LoginAttemptLimiter limiter = defaults();
-        failTimes(limiter, unknown("ówner_a"), 2);
-        failTimes(limiter, unknown("ｏｗｎｅｒ_Ａ"), 2);
-        failTimes(limiter, unknown("OWNER_A"), 1);
+        failTimes(limiter, unknown("K1"), 5);
 
-        limitedOf(() -> limiter.checkAccount(unknown("owner_a")));
-        assertThat(unknown("Nóbódy").value()).isEqualTo(unknown("nobody").value());
+        limitedOf(() -> limiter.checkAccount(unknown("K1")));
+        assertThatCode(() -> limiter.checkAccount(unknown("k1"))).doesNotThrowAnyException();
+        assertThat(unknown("K1").value()).isEqualTo("STAFF:K1");
     }
 
     @Test

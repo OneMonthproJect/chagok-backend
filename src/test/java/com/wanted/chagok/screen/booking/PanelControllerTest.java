@@ -66,7 +66,7 @@ class PanelControllerTest {
             new PanelResponse.ReservationBlock(4L, LocalDateTime.of(2026, 11, 23, 15, 0), "RESERVED", true, 0,
                 new PanelResponse.Purpose(List.of(new PanelResponse.PurposeItem(6L, "배터리")), false, null),
                 new ReservationAssignee(1L, "박사장", 0)),
-            new PanelResponse.CustomerBlock(10L, "오세훈", "010-0000-0010", true),
+            new PanelResponse.CustomerBlock(10L, "오세훈", "010-0000-0010", true, 2),
             new PanelResponse.VehicleBlock(10L, "55차0010", "쏘나타", 2018, 97000),
             List.of(new VisitRef("5eed-15", LocalDate.of(2026, 10, 24), null, "김정비", List.of(
                 new VisitRef.VisitRecord(16L, 1L, "엔진오일", "REPLACE", LocalDate.of(2026, 10, 24), null,
@@ -98,6 +98,7 @@ class PanelControllerTest {
             .andExpect(jsonPath("$.data.reservation.assignee.colorIndex").value(0))
             .andExpect(jsonPath("$.data.customer.phone").value("010-0000-0010"))
             .andExpect(jsonPath("$.data.customer.consent").value(true))
+            .andExpect(jsonPath("$.data.customer.noShowCount").value(2))
             .andExpect(jsonPath("$.data.vehicle.latestMileage").value(97000))
             .andExpect(jsonPath("$.data.recentVisits[0].visitKey").value("5eed-15"))
             .andExpect(jsonPath("$.data.recentVisits[0].records[0].itemName").value("엔진오일"))

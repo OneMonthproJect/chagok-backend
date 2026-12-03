@@ -64,6 +64,9 @@ public class ReservationService implements ReservationReader {
     /** 08 15번: 기간은 최대 42일(월 보기 6주), 시작·끝 날짜를 모두 포함해 센다. */
     static final int MAX_PERIOD_DAYS = 42;
 
+    /** P2-B2a: 노쇼 횟수를 세는 기간(개월). 이 값은 여기 한 곳에만 둔다. */
+    static final int NO_SHOW_WINDOW_MONTHS = 12;
+
     /** 같은 담당·같은 시작 시각을 막는 유효 예약의 상태: 예약·진행중 (08 16번, R15·R17). 취소·완료·노쇼는 막지 않는다. */
     private static final List<ReservationStatus> SLOT_BLOCKING_STATUSES =
         List.of(ReservationStatus.RESERVED, ReservationStatus.IN_PROGRESS);
@@ -172,6 +175,17 @@ public class ReservationService implements ReservationReader {
     @Transactional(readOnly = true)
     public boolean existsAnyReservation(long shopId, Collection<Long> vehicleIds) {
         return !vehicleIds.isEmpty() && reservationRepository.existsByShopIdAndVehicleIdIn(shopId, vehicleIds);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public int countRecentNoShows(long shopId, Collection<Long> vehicleIds) {
+        if (vehicleIds.isEmpty()) {
+            return 0;
+        }
+        LocalDateTime from = LocalDate.now(clock).minusMonths(NO_SHOW_WINDOW_MONTHS).atStartOfDay();
+        return Math.toIntExact(reservationRepository.countByShopIdAndVehicleIdInAndStatusAndReservedAtGreaterThanEqual(
+            shopId, vehicleIds, ReservationStatus.NO_SHOW, from));
     }
 
     /**

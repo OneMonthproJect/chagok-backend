@@ -1,6 +1,7 @@
 package com.wanted.chagok.screen.booking.service;
 
 import com.wanted.chagok.domain.customer.api.CustomerReader;
+import com.wanted.chagok.domain.customer.api.CustomerRef;
 import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.cycle.api.CycleNoteKind;
@@ -76,12 +77,18 @@ public class PanelService {
         return new PanelResponse(
             reservationBlock(shopId, reservation),
             new PanelResponse.CustomerBlock(customer.customerId(), customer.customerName(), customer.phone(),
-                customer.consent()),
+                customer.consent(), noShowCount(shopId, customer.customerId())),
             new PanelResponse.VehicleBlock(vehicle.vehicleId(), vehicle.plateNumber(), vehicle.model(),
                 vehicle.modelYear(), vehicle.latestMileage()),
             maintenanceReader.findRecentVisits(shopId, vehicleId, RECENT_VISIT_LIMIT),
             maintenanceReader.countVisits(shopId, vehicleId),
             itemStatuses(shopId, vehicleId, new HashSet<>(reservation.purposeItemIds())));
+    }
+
+    /** 고객 단위 최근 12개월 노쇼 횟수(P2-B2a): 그 고객의 모든 차량(비활성 포함)을 모아 reservation에 한 번 묻는다. */
+    private int noShowCount(long shopId, long customerId) {
+        CustomerRef owner = customerReader.getOwnedCustomer(shopId, customerId);
+        return reservationReader.countRecentNoShows(shopId, owner.vehicles().stream().map(VehicleRef::vehicleId).toList());
     }
 
     /** 예약 목적 항목 이름은 한 번에 가져오고, 줄 순서는 항목 {@code sortOrder} 순이다(08 15번 purposeSummary와 같다). */

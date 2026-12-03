@@ -20,6 +20,7 @@ import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceRecordRef;
+import com.wanted.chagok.domain.reservation.api.ReservationReader;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.screen.visit.dto.CustomerDetailResponse;
@@ -56,9 +57,10 @@ class CustomerDetailServiceTest {
     private final CustomerReader customerReader = mock(CustomerReader.class);
     private final ItemReader itemReader = mock(ItemReader.class);
     private final MaintenanceReader maintenanceReader = mock(MaintenanceReader.class);
+    private final ReservationReader reservationReader = mock(ReservationReader.class);
     private final ItemStatusService itemStatusService =
         new ItemStatusService(customerReader, itemReader, maintenanceReader, CLOCK);
-    private final CustomerDetailService service = new CustomerDetailService(customerReader, maintenanceReader, itemStatusService);
+    private final CustomerDetailService service = new CustomerDetailService(customerReader, maintenanceReader, itemStatusService, reservationReader);
 
     private static VehicleRef vehicle(long id, String plate, String model, Integer year, Integer mileage) {
         return new VehicleRef(id, CUSTOMER, plate, model, year, mileage);
@@ -141,6 +143,29 @@ class CustomerDetailServiceTest {
         verify(itemReader, times(1)).findActiveItems(SHOP);
         verify(maintenanceReader, times(1)).findRecordsByVehicle(SHOP, List.of(10L, 11L, 12L));
         verify(customerReader, times(1)).getOwnedCustomer(SHOP, CUSTOMER);
+    }
+
+    @Test
+    @DisplayName("노쇼 횟수(P2-B2a): 그 고객 모든 차량(비활성 포함)을 토큰의 정비소로 한 번 묻고 값을 그대로 싣는다")
+    void noShowCountAsksOnceForAllVehicles() {
+        givenCustomer(vehicle(10, "55차0010", "쏘나타", 2018, 97_000), vehicle(11, "66카0011", "K3", null, null),
+            vehicle(12, "77하0012", "아반떼", 2020, 1_000));
+        givenItemsAndRecords();
+        when(reservationReader.countRecentNoShows(SHOP, List.of(10L, 11L, 12L))).thenReturn(2);
+
+        assertThat(service.getCustomerDetail(SHOP, CUSTOMER).noShowCount()).isEqualTo(2);
+
+        verify(reservationReader, times(1)).countRecentNoShows(SHOP, List.of(10L, 11L, 12L));
+    }
+
+    @Test
+    @DisplayName("노쇼 횟수: 차량이 없는 고객은 빈 차량 묶음으로 묻고 기본값 0이 나온다 (null이 아니다)")
+    void noShowCountZeroWithoutVehicles() {
+        givenCustomer();
+
+        assertThat(service.getCustomerDetail(SHOP, CUSTOMER).noShowCount()).isZero();
+
+        verify(reservationReader).countRecentNoShows(SHOP, List.of());
     }
 
     @Test

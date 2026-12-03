@@ -89,4 +89,12 @@ public interface ReservationReader {
 
     /** 운영 브리핑(57): 「처리 필요」 예약 — {@code RESERVED}인데 예약 시각이 지금보다 이전(D-23, {@code Reservation.needsAction}과 같은 판정). */
     List<ReservationStat> findNeedsAction(long shopId);
+
+    /**
+     * 그 차량들의 최근 12개월 노쇼 횟수 (P2-B2a, 08 07·17의 {@code noShowCount}). 상태가 {@code NO_SHOW}인 예약만 세고, 예약 날짜가
+     * (서버 {@code Clock}의 서울 오늘 − 12개월, {@code minusMonths}) 00:00 이후면 센다(그 날짜 당일 포함, 전날 제외).
+     * 기준일은 service가 구하므로 호출하는 쪽이 날짜를 넘기지 않는다. 입력이 비어 있으면 0. 차량은 호출하는 쪽이 같은 정비소의
+     * 한 고객 차량으로 모아 넘긴다(고객 단위 합산, 비활성 차량 포함).
+     */
+    int countRecentNoShows(long shopId, Collection<Long> vehicleIds);
 }

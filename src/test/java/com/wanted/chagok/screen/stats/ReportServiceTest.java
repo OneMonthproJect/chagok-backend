@@ -172,18 +172,18 @@ class ReportServiceTest {
     }
 
     @Test
-    @DisplayName("기간 검사: from > to 400(from), 92일 넘으면 400(from), 생략하면 오늘까지 30일")
+    @DisplayName("기간 검사: from > to 400(from), 366일 넘으면 400(from), 생략하면 오늘까지 30일 (P2-E2: 92 → 366)")
     void periodValidation() {
         assertThatThrownBy(() -> service.report(SHOP, TO, FROM))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.fieldErrors()).extracting(f -> f.field()).containsExactly("from"));
-        assertThatThrownBy(() -> service.report(SHOP, TO.minusDays(92), TO))
+        assertThatThrownBy(() -> service.report(SHOP, TO.minusDays(366), TO))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT));
-        assertThat(service.report(SHOP, TO.minusDays(91), TO).period().days()).isEqualTo(92);
+        assertThat(service.report(SHOP, TO.minusDays(365), TO).period().days()).isEqualTo(366);
         assertThat(service.report(SHOP, null, null).period()).isEqualTo(new ReportResponse.Period(LocalDate.of(2026, 11, 1), TO, 30));
     }
 
     @Test
-    @DisplayName("기간 검사 극단값(PM 리뷰): int로 감기면 30일로 보일 만큼 먼 from·DB 범위 밖 to → 400, 범위 안의 아주 긴 기간도 92일 검사로 400")
+    @DisplayName("기간 검사 극단값(PM 리뷰): int로 감기면 30일로 보일 만큼 먼 from·DB 범위 밖 to → 400, 범위 안의 아주 긴 기간도 366일 검사로 400")
     void periodValidationExtremes() {
         // 일수 84 × 2^32 + 29 — int로 자르면 30일로 보이던 값
         LocalDate farPast = TO.minusDays(84L * (1L << 32) + 28);
@@ -191,12 +191,12 @@ class ReportServiceTest {
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.fieldErrors()).extracting(f -> f.field()).containsExactly("from"));
         assertThatThrownBy(() -> service.report(SHOP, TO, LocalDate.of(10000, 1, 1)))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.fieldErrors()).extracting(f -> f.field()).containsExactly("to"));
-        // 범위 안(1000-01-01 ~ 9999-12-30)의 가장 긴 기간은 범위 검사를 지나 92일 검사(from)로 400 — 9999-12-31은 범위 검사(to)가 먼저 막는다
+        // 범위 안(1000-01-01 ~ 9999-12-30)의 가장 긴 기간은 범위 검사를 지나 366일 검사(from)로 400 — 9999-12-31은 범위 검사(to)가 먼저 막는다
         assertThatThrownBy(() -> service.report(SHOP, LocalDate.of(1000, 1, 1), LocalDate.of(9999, 12, 30)))
             .isInstanceOfSatisfying(BusinessException.class, e -> {
                 assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT);
                 assertThat(e.fieldErrors()).extracting(f -> f.field()).containsExactly("from");
-                assertThat(e.fieldErrors().get(0).reason()).contains("92");
+                assertThat(e.fieldErrors().get(0).reason()).contains("366");
             });
         assertThatThrownBy(() -> service.report(SHOP, LocalDate.of(9999, 12, 1), LocalDate.of(9999, 12, 31)))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.fieldErrors()).extracting(f -> f.field()).containsExactly("to"));
@@ -301,5 +301,63 @@ class ReportServiceTest {
         assertThat(byItem.get(0).total()).isEqualTo(3);
         assertThat(byItem.get(0).byType()).containsExactly(Map.entry("REPLACE", 2L), Map.entry("INSPECT", 0L),
             Map.entry("EXTERNAL", 0L), Map.entry("DECLINE", 1L));
+    }
+
+    @Test
+    @DisplayName("P2-E2 비교: 직전 같은 길이 기간 — 건수 2건·비율 5%p 문턱, 비율은 두 분모 모두 5 이상일 때만 비교, 요약 9개·오늘 포함 표시")
+    void comparisonAndSummaries() {
+        List<ReservationStat> current = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            current.add(r(100 + i, 10 + i, "2026-11-2" + (4 + i % 6) + "T10:00", i < 2 ? "CANCELED" : "COMPLETED", 7));
+        }
+        List<ReservationStat> previous = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            previous.add(r(200 + i, 30 + i, "2026-11-" + (17 + i) + "T10:00", "COMPLETED", 7));
+        }
+        period(current, previous);
+
+        ReportResponse report = service.report(SHOP, FROM, TO);
+
+        assertThat(report.includesToday()).isTrue(); // TO = 오늘(11-30)
+        Map<String, ReportResponse.Comparison> c = new java.util.HashMap<>();
+        report.comparison().forEach(x -> c.put(x.key(), x));
+        assertThat(c).containsOnlyKeys("RESERVATIONS", "CANCEL_RATE", "NO_SHOW_RATE", "VISITS", "RETURNING_RATE", "CONTACTS", "RESERVED_RESULT_RATE");
+        assertThat(c.get("RESERVATIONS")).isEqualTo(new ReportResponse.Comparison("RESERVATIONS", "COUNT", 8L, 5L, 8, 5, 3L, true, "UP"));
+        // 취소율 2/8 = 0.25 vs 0/5 = 0 → 두 분모 8·5 ≥ 5, 차이 0.25 ≥ 0.05 → UP
+        assertThat(c.get("CANCEL_RATE").comparable()).isTrue();
+        assertThat(c.get("CANCEL_RATE").direction()).isEqualTo("UP");
+        assertThat(c.get("CANCEL_RATE").change()).isEqualTo(0.25);
+        // 방문·연락 없음 → 비율 null → 비교 안 함
+        assertThat(c.get("RETURNING_RATE").comparable()).isFalse();
+        assertThat(c.get("RETURNING_RATE").direction()).isNull();
+        assertThat(c.get("CONTACTS").direction()).isEqualTo("SAME");
+        assertThat(report.summaries()).extracting(ReportResponse.ChartSummary::chart).containsExactly(
+            "TREND", "STATUS", "WEEKDAY_HOUR", "VISITS", "CONTACTS", "CANCELED_NOT_REBOOKED", "CANCELLATIONS", "ITEMS", "ASSIGNEES");
+        assertThat(report.summaries().get(0).sentences()).containsExactly(
+            "이 기간 예약은 8건이고, 취소를 뺀 예약이 가장 많았던 날은 11월 24일(1건)입니다.", "직전 7일보다 예약이 3건 늘었습니다.");
+    }
+
+    @Test
+    @DisplayName("P2-E2 비교: 직전 기간 분모가 4건이면 비율 비교를 하지 않는다(5 미만), 과거 기간이면 includesToday false")
+    void rateNotComparableBelowFive() {
+        List<ReservationStat> previous = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            previous.add(r(200 + i, 30 + i, "2026-11-" + (17 + i) + "T10:00", i == 0 ? "CANCELED" : "COMPLETED", 7));
+        }
+        List<ReservationStat> current = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            current.add(r(100 + i, 10 + i, "2026-11-2" + (4 + i) + "T10:00", "COMPLETED", 7));
+        }
+        period(current, previous);
+
+        ReportResponse report = service.report(SHOP, FROM, TO);
+        ReportResponse.Comparison cancel = report.comparison().stream().filter(x -> x.key().equals("CANCEL_RATE")).findFirst().orElseThrow();
+        assertThat(cancel.previousBase()).isEqualTo(4);
+        assertThat(cancel.comparable()).isFalse();
+        assertThat(cancel.direction()).isNull();
+        assertThat(cancel.change()).isEqualTo(-0.25); // 값은 싣되 비교 판단은 안 함
+
+        when(reservations.findStatsInPeriod(anyLong(), any(), any())).thenReturn(List.of());
+        assertThat(service.report(SHOP, FROM.minusDays(7), TO.minusDays(7)).includesToday()).isFalse();
     }
 }

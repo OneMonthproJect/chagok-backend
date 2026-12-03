@@ -42,13 +42,15 @@ import org.springframework.transaction.annotation.Transactional;
  * PM 결정(chagok-docs#315 issuecomment-7343928641 5장 ④⑥, 7368697732 ①)대로 연락 → 예약 전환율은 산정하지 않고(예약함 비율만),
  * 제안은 사실 기반 R2(취소 후 미재예약)·R3(연락 후 미예약, 57과 같은 판정)만 만든다 — 요일·담당 쏠림 같은 문턱 판단(옛 R4·R5)은 없다.
  * 영업시간·휴무·수용량 데이터가 없어 「가동률」·「예약 가능」을 계산하지 않는다.
+ * P2-E2 1단계(chagok-backend#233, 계약 chagok-docs#335 issuecomment-7372537183): 기간 상한 366일, 직전 같은 길이 기간과의 비교({@code comparison}),
+ * 차트별 요약 문장({@code summaries}, {@link ReportNarrator} — 규칙·문장 틀, 생성형 AI 없음).
  */
 @Service
 @Transactional(readOnly = true)
 public class ReportService {
 
     static final int DEFAULT_DAYS = 30;
-    static final int MAX_DAYS = 92;
+    static final int MAX_DAYS = 366;
     static final int LIST_LIMIT = 20;
     private static final List<String> STATUSES = List.of("RESERVED", "IN_PROGRESS", "COMPLETED", "CANCELED", "NO_SHOW");
     private static final List<String> RESULTS = List.of("RESERVED", "ABSENT", "ALREADY_DONE", "CONTACTED", "WRONG_NUMBER", "REFUSED");
@@ -78,11 +80,11 @@ public class ReportService {
 
     /**
      * 확인 순서: DB 날짜 범위({@link QueryDateRange}, 1000-01-01 ~ 9999-12-30) 밖 400(그 쿼리) → {@code from} > {@code to} 400(from)
-     * → 기간 92일 초과 400(from) → 집계.
+     * → 기간 366일 초과 400(from) → 집계.
      * 생략하면 오늘까지 30일.
      * 이전 기간 = 같은 길이의 바로 앞 기간.
      */
-    // LIMIT: 기간(최대 92일) 예약·연락과 정비소 차량의 방문을 한 번씩 읽어 메모리에서 센다(정비소당 기록 수천 건 이하 가정)
+    // LIMIT: 기간(최대 366일)과 직전 같은 길이 기간의 예약·연락, 정비소 차량의 방문을 읽어 메모리에서 센다(정비소당 기록 수천 건 이하 가정)
     public ReportResponse report(long shopId, LocalDate from, LocalDate to) {
         LocalDate today = LocalDate.now(clock);
         LocalDate end = to != null ? to : today;
@@ -93,7 +95,7 @@ public class ReportService {
         if (start.isAfter(end)) {
             throw BusinessException.invalidField("from", "시작일은 종료일보다 늦을 수 없습니다.");
         }
-        // long으로 비교한다 — int로 먼저 자르면 아주 긴 기간이 감겨 92일 검사를 지나갈 수 있다
+        // long으로 비교한다 — int로 먼저 자르면 아주 긴 기간이 감겨 366일 검사를 지나갈 수 있다
         long span = ChronoUnit.DAYS.between(start, end) + 1;
         if (span > MAX_DAYS) {
             throw BusinessException.invalidField("from", "기간은 " + MAX_DAYS + "일 이내로 골라 주세요.");
@@ -129,8 +131,36 @@ public class ReportService {
         List<ReportResponse.ItemCount> byItem = byItem(shopId, start, end);
 
         List<Suggestion> suggestions = suggestions(shopId, canceled);
-        return new ReportResponse(new ReportResponse.Period(start, end, days), new ReportResponse.Period(prevStart, prevEnd, days),
-            reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts, canceled, cancellations, byAssignee, byItem, suggestions);
+        List<ReportResponse.Comparison> comparison = comparison(shopId, reservationStats, previous, visits, contacts, prevStart, prevEnd);
+        ReportResponse base = new ReportResponse(new ReportResponse.Period(start, end, days), new ReportResponse.Period(prevStart, prevEnd, days),
+            reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts, canceled, cancellations, byAssignee, byItem, suggestions,
+            end.equals(today), comparison, List.of());
+        return new ReportResponse(base.period(), base.previousPeriod(), reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts,
+            canceled, cancellations, byAssignee, byItem, suggestions, base.includesToday(), comparison, ReportNarrator.summarize(base));
+    }
+
+    /**
+     * 직전 같은 길이 기간과의 비교 (P2-E2 1단계). 비율의 분모는 이번 응답과 같은 정의(취소율 = 전체, 노쇼율 = 지난 예약 중 취소 아닌 것,
+     * 재방문 비율 = 방문 고객, 「예약함」 비율 = 연락 기록 — 전환율 아님). 직전 기간은 모두 지난 날짜라 노쇼율 분모 = 취소 아닌 예약.
+     */
+    private List<ReportResponse.Comparison> comparison(long shopId, ReportResponse.Reservations now, List<ReservationStat> previous,
+                                                      ReportResponse.Visits visits, ReportResponse.Contacts contacts,
+                                                      LocalDate prevStart, LocalDate prevEnd) {
+        long prevPast = previous.stream().filter(r -> !r.canceled()).count();
+        long prevNoShow = previous.stream().filter(r -> "NO_SHOW".equals(r.status())).count();
+        VisitStats prevVisits = customerStatsService.visitStats(shopId, prevStart, prevEnd);
+        ReportResponse.Contacts prevContacts = contacts(shopId, prevStart, prevEnd);
+        long prevReserved = prevContacts.byResult().getOrDefault("RESERVED", 0L);
+        return List.of(
+            ReportNarrator.compareCount("RESERVATIONS", now.total(), now.previousTotal()),
+            ReportNarrator.compareRate("CANCEL_RATE", now.cancelRate(), now.total(), rate(now.previousCanceled(), now.previousTotal()), now.previousTotal()),
+            ReportNarrator.compareRate("NO_SHOW_RATE", now.noShowRate(), now.pastReservations(), rate(prevNoShow, prevPast), prevPast),
+            ReportNarrator.compareCount("VISITS", visits.visits(), prevVisits.visits()),
+            ReportNarrator.compareRate("RETURNING_RATE", visits.returningRate(), visits.visitedCustomers(),
+                rate(prevVisits.returningCustomers(), prevVisits.visitedCustomers()), prevVisits.visitedCustomers()),
+            ReportNarrator.compareCount("CONTACTS", contacts.total(), prevContacts.total()),
+            ReportNarrator.compareRate("RESERVED_RESULT_RATE", contacts.byResultRate().get("RESERVED"), contacts.total(),
+                rate(prevReserved, prevContacts.total()), prevContacts.total()));
     }
 
     private static ReportResponse.Reservations reservationStats(List<ReservationStat> reservations, List<ReservationStat> previous,

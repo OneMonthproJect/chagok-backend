@@ -112,7 +112,9 @@ class InsightsControllerTest {
             new ReportResponse.Visits(0, 0, 0, 0, null), new ReportResponse.Contacts(0, Map.of(), Map.of(), 0),
             new ReportResponse.CanceledNotRebooked(0, List.of()),
             new ReportResponse.Cancellations(0, 0, 0, null, Map.of("SAME_DAY", 0L, "D1_2", 0L, "D3_7", 0L, "D8_PLUS", 0L)),
-            List.of(), List.of(), List.of());
+            List.of(), List.of(), List.of(), true,
+            List.of(new ReportResponse.Comparison("CANCEL_RATE", "RATE", null, null, 0, 0, null, false, null)),
+            List.of(new ReportResponse.ChartSummary("TREND", List.of("이 기간 예약 기록이 없습니다."), List.of())));
         when(reportService.report(eq(1L), any(), any())).thenReturn(report);
 
         mvc.perform(get("/api/insights/report").param("from", "2026-11-24").param("to", "2026-11-30").header("Authorization", token("OWNER")))
@@ -122,6 +124,11 @@ class InsightsControllerTest {
             .andExpect(jsonPath("$.data.byDay[0].date").value("2026-11-30"))
             .andExpect(jsonPath("$.data.byWeekdayHour").isArray())
             .andExpect(jsonPath("$.data.cancellations.withTime").value(0))                  // ㉑ 새 블록
+            .andExpect(jsonPath("$.data.includesToday").value(true))                        // P2-E2 1단계
+            .andExpect(jsonPath("$.data.comparison[0].key").value("CANCEL_RATE"))
+            .andExpect(jsonPath("$.data.comparison[0].current").hasJsonPath())               // 분모 0 → null이어도 키는 있다
+            .andExpect(jsonPath("$.data.comparison[0].direction").hasJsonPath())
+            .andExpect(jsonPath("$.data.summaries[0].sentences[0]").value("이 기간 예약 기록이 없습니다."))
             .andExpect(jsonPath("$.data.cancellations.rebookedWithin14DaysRate").hasJsonPath())
             .andExpect(jsonPath("$.data.cancellations.rebookedWithin14DaysRate").isEmpty())
             .andExpect(jsonPath("$.data.cancellations.leadTime.SAME_DAY").value(0))

@@ -164,7 +164,7 @@ class ListQueryDbTest {
     }
 
     @Test
-    @DisplayName("차량 목록(P2-E5, API 번호 ❓): 최근 방문순 2쪽도 전체 기준, 고객 이름 검색, 비활성 차량·비활성 고객은 includeInactive일 때만, 마스킹, B 차량 섞임 없음")
+    @DisplayName("차량 목록(P2-E5, API 번호 ❓): 최근 방문순 2쪽도 전체 기준, 고객 이름 검색, 비활성 차량·비활성 고객은 includeInactive일 때만, 익명화 고객 차량은 없음, 마스킹, B 차량 섞임 없음")
     void vehicleList() throws Exception {
         long kim = customer(shopA, "김" + suffix, "010-4000-0001", today.minusYears(1));
         long v1 = newVehicle(shopA, kim);
@@ -179,6 +179,9 @@ class ListQueryDbTest {
         long v5 = newVehicle(shopA, gone);
         jdbc.update("UPDATE customer SET status = 'INACTIVE' WHERE id = ?", gone);
         long other = newVehicle(shopB, customer(shopB, "김" + suffix, "010-4000-0001", today.minusYears(1)));
+        long anonymized = customer(shopA, "익명" + suffix, "010-4000-0004", today.minusYears(1));
+        long hidden = newVehicle(shopA, anonymized);
+        jdbc.update("UPDATE customer SET status = 'ANONYMIZED', anonymized_at = NOW() WHERE id = ?", anonymized);
 
         String first = body("/api/vehicles?sort=lastVisitDate&size=2", token(mechanic, shopA, "MECHANIC"));
         String second = body("/api/vehicles?sort=lastVisitDate&size=2&page=1", token(mechanic, shopA, "MECHANIC"));
@@ -194,7 +197,8 @@ class ListQueryDbTest {
         assertThat(JsonPath.<Integer>read(byName, "$.data.totalAll")).isEqualTo(3);
 
         String withInactive = body("/api/vehicles?includeInactive=true", token(owner, shopA, "OWNER"));
-        assertThat(vehicleIds(withInactive)).containsExactly(v5, off, v3, v2, v1).doesNotContain(other);
+        // 익명화 고객의 차량은 includeInactive여도 나오지 않는다
+        assertThat(vehicleIds(withInactive)).containsExactly(v5, off, v3, v2, v1).doesNotContain(other, hidden);
         assertThat(vehicleIds(body("/api/vehicles", token(ownerB, shopB, "OWNER")))).containsExactly(other);
     }
 

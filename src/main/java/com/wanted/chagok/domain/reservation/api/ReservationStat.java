@@ -20,7 +20,7 @@ public record ReservationStat(
     LocalDateTime canceledAt
 ) {
 
-    /** 취소 시각을 모르는 줄(V5 전 데이터·시험용) */
+    /** 시험 편의(취소 시각 없음). 운영 코드는 7개 인자 생성자만 쓴다(ReservationService.toStat) */
     public ReservationStat(long reservationId, long vehicleId, LocalDateTime reservedAt, String status, long assigneeId,
                            LocalDateTime createdAt) {
         this(reservationId, vehicleId, reservedAt, status, assigneeId, createdAt, null);

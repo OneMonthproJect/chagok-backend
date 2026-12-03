@@ -1,5 +1,8 @@
 package com.wanted.chagok.global.auth;
 
+import com.wanted.chagok.global.audit.AuditLog;
+import com.wanted.chagok.global.audit.AuditLog.Event;
+import com.wanted.chagok.global.audit.AuditLog.Result;
 import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.global.response.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
@@ -44,6 +47,8 @@ public class SecurityErrorResponder implements AuthenticationEntryPoint, AccessD
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException e)
         throws IOException {
         log.debug("access denied: {} {}", request.getMethod(), request.getRequestURI());
+        // 감사 로그(D-97 S2): 역할·경로 거부(서비스 관리자의 정비소 API, 정비소 계정의 관리자 API 포함). 호출한 사람은 보안 컨텍스트에서 읽는다
+        AuditLog.rejected(Event.ACCESS_DENIED, Result.DENIED, AuditLog.NONE, ErrorCode.FORBIDDEN.name());
         respond(response, ErrorCode.FORBIDDEN);
     }
 

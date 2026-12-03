@@ -13,12 +13,15 @@ import com.wanted.chagok.domain.account.repository.StaffRepository;
 import com.wanted.chagok.domain.account.repository.TermsAgreementRepository;
 import com.wanted.chagok.domain.account.api.OwnerAccountRegistrar;
 import com.wanted.chagok.domain.shop.api.ShopReader;
+import com.wanted.chagok.global.audit.AuditLog;
+import com.wanted.chagok.global.audit.AuditLog.Event;
 import com.wanted.chagok.global.auth.LoginStaff;
 import com.wanted.chagok.global.auth.StaffRole;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.Optional;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -65,6 +68,7 @@ public class AccountService implements OwnerAccountRegistrar {
             throw BusinessException.invalidField("currentPassword", "현재 비밀번호가 맞지 않습니다.");
         }
         staff.changePassword(passwordEncoder.encode(request.newPassword()));
+        AuditLog.ok(Event.PASSWORD_CHANGED, AuditLog.staff(login.staffId()));
     }
 
     /**
@@ -81,9 +85,13 @@ public class AccountService implements OwnerAccountRegistrar {
         if (!current.equals(request.termsVersion())) {
             throw BusinessException.invalidField("termsVersion", "현재 약관 버전과 다릅니다. 화면을 새로 불러 최신 약관을 확인해 주세요.");
         }
-        TermsAgreement agreement = termsAgreementRepository.findByShopIdAndTermsVersion(login.shopId(), current)
-            .orElseGet(() -> termsAgreementRepository.save(
-                TermsAgreement.agree(login.shopId(), login.staffId(), current, LocalDateTime.now(clock))));
+        Optional<TermsAgreement> existing = termsAgreementRepository.findByShopIdAndTermsVersion(login.shopId(), current);
+        TermsAgreement agreement = existing.orElseGet(() -> termsAgreementRepository.save(
+            TermsAgreement.agree(login.shopId(), login.staffId(), current, LocalDateTime.now(clock))));
+        if (existing.isEmpty()) {
+            // 감사 로그(D-97 S2): 새로 기록했을 때만. 두 번 눌러 기존 기록을 돌려준 호출은 바뀐 것이 없어 남기지 않는다
+            AuditLog.ok(Event.TERMS_AGREED, AuditLog.shop(login.shopId()));
+        }
         return new TermsAgreementResponse(agreement.getShopId(), agreement.getTermsVersion(), agreement.getAcceptedAt());
     }
 
@@ -97,6 +105,7 @@ public class AccountService implements OwnerAccountRegistrar {
         Staff owner = staffRepository.findFirstByShopIdAndRoleOrderByIdAsc(shopId, StaffRole.OWNER)
             .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         owner.resetToTemporary(passwordEncoder.encode(request.temporaryPassword()));
+        AuditLog.ok(Event.PASSWORD_RESET, AuditLog.staff(owner.getId()));
     }
 
     /**
@@ -109,6 +118,7 @@ public class AccountService implements OwnerAccountRegistrar {
     public StaffCreateResponse registerMechanic(LoginStaff owner, StaffCreateRequest request) {
         Staff saved = saveNewStaff(Staff.registerMechanic(
             owner.shopId(), request.loginId(), passwordEncoder.encode(request.temporaryPassword()), request.name()));
+        AuditLog.ok(Event.STAFF_CREATED, AuditLog.staff(saved.getId()));
         return new StaffCreateResponse(saved.getId());
     }
 
@@ -162,5 +172,6 @@ public class AccountService implements OwnerAccountRegistrar {
             throw BusinessException.invalidField("staffId", "비활성화된 계정입니다.");
         }
         target.resetToTemporary(passwordEncoder.encode(request.temporaryPassword()));
+        AuditLog.ok(Event.PASSWORD_RESET, AuditLog.staff(target.getId()));
     }
 }

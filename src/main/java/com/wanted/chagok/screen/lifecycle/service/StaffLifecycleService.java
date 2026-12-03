@@ -3,6 +3,8 @@ package com.wanted.chagok.screen.lifecycle.service;
 import com.wanted.chagok.domain.account.api.StaffAccountManager;
 import com.wanted.chagok.domain.account.api.StaffAccountManager.StaffTarget;
 import com.wanted.chagok.domain.reservation.api.ReservationReader;
+import com.wanted.chagok.global.audit.AuditLog;
+import com.wanted.chagok.global.audit.AuditLog.Event;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.screen.lifecycle.dto.StaffDeactivateResponse;
@@ -44,6 +46,7 @@ public class StaffLifecycleService {
             throw new BusinessException(ErrorCode.HAS_ACTIVE_RESERVATION, Map.of("reservationId", reservation.reservationId()));
         });
         staffAccountManager.deactivate(shopId, staffId);
+        AuditLog.ok(Event.STAFF_DEACTIVATED, AuditLog.staff(staffId));
         return new StaffDeactivateResponse(staffId, false);
     }
 }

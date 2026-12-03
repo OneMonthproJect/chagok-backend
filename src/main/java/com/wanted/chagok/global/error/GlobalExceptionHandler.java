@@ -1,5 +1,8 @@
 package com.wanted.chagok.global.error;
 
+import com.wanted.chagok.global.audit.AuditLog;
+import com.wanted.chagok.global.audit.AuditLog.Event;
+import com.wanted.chagok.global.audit.AuditLog.Result;
 import com.wanted.chagok.global.response.ApiResponse;
 import com.wanted.chagok.global.response.ApiResponse.FieldErrorDetail;
 import java.util.List;
@@ -168,6 +171,10 @@ public class GlobalExceptionHandler {
     }
 
     private static ResponseEntity<ApiResponse<Void>> respond(ErrorCode code, List<FieldErrorDetail> fields, Object details) {
+        // 감사 로그(D-97 S2): 403 FORBIDDEN은 모두 이 한 곳을 지난다(AccessDeniedException·서비스의 BusinessException(FORBIDDEN)·ResponseStatusException 403)
+        if (code == ErrorCode.FORBIDDEN) {
+            AuditLog.rejected(Event.ACCESS_DENIED, Result.DENIED, AuditLog.NONE, code.name());
+        }
         // Content-Type을 JSON으로 고정한다: Accept가 JSON이 아니어도(406 상황) 이 처리기의 JSON 본문을 그대로 쓰게 해 /error로 넘어가지 않게 한다 (#17)
         return ResponseEntity.status(code.status()).contentType(MediaType.APPLICATION_JSON).body(ApiResponse.fail(code, fields, details));
     }

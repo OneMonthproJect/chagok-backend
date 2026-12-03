@@ -95,6 +95,8 @@ class EndpointGuardTest {
         expectError(mvc.perform(get("/api/home")), 401, "AUTH_REQUIRED");
         expectError(mvc.perform(get("/api/admin/shops")), 401, "AUTH_REQUIRED");
         expectError(mvc.perform(get("/api/home").header("Authorization", "Basic b3duZXJfYToxMjM0")), 401, "AUTH_REQUIRED");
+        // P1-보완 61 우리 정비소 등록 차종(chagok-docs#317 02-2 A): 같은 /api/** 규칙
+        expectError(mvc.perform(get("/api/vehicle-models")), 401, "AUTH_REQUIRED");
     }
 
     @Test
@@ -122,6 +124,8 @@ class EndpointGuardTest {
         // P1-보완 55 방문 한 건(chagok-docs#317 03-3): 같은 /api/** 규칙(X18)
         expectError(mvc.perform(get("/api/vehicles/1/visits/00000000-0000-4000-8000-000000000001")
             .header("Authorization", adminToken())), 403, "FORBIDDEN");
+        // P1-보완 61 우리 정비소 등록 차종(chagok-docs#317 02-2 A): 같은 /api/** 규칙(X18)
+        expectError(mvc.perform(get("/api/vehicle-models").header("Authorization", adminToken())), 403, "FORBIDDEN");
     }
 
     @Test

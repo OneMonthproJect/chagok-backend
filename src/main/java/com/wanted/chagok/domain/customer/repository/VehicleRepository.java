@@ -54,4 +54,33 @@ public interface VehicleRepository extends JpaRepository<Vehicle, Long> {
         order by v.id
         """)
     List<VehicleSummary> findConsentedSummaries(@Param("shopId") long shopId);
+
+    /**
+     * API 61 우리 정비소 등록 차종 (chagok-docs#317 issuecomment-7364602686). 행 = [model, vehicleCount, lastRegisteredAt].
+     * 익명화 고객 차량·NULL·공백 차종 제외, 비활성 포함. 차종은 컬럼 콜레이션(utf8mb4_0900_ai_ci)이 같다고 보는 값끼리 한 묶음이고,
+     * 표시 글자는 묶음에서 가장 최근 등록(created_at) 차량의 값(같으면 바이너리 오름차순). 정렬: 최근 등록 내림차순 → 글자 바이너리 오름차순.
+     */
+    @Query(value = """
+        select m.model, m.cnt, m.last_at from (
+          select trim(v.model) as model,
+                 count(*) over (partition by trim(v.model)) as cnt,
+                 max(v.created_at) over (partition by trim(v.model)) as last_at,
+                 row_number() over (partition by trim(v.model)
+                                    order by v.created_at desc, trim(v.model) collate utf8mb4_bin asc, v.id desc) as rn
+          from vehicle v join customer c on c.shop_id = v.shop_id and c.id = v.customer_id
+          where v.shop_id = :shopId and c.status <> 'ANONYMIZED' and v.model is not null and trim(v.model) <> ''
+        ) m
+        where m.rn = 1
+        order by m.last_at desc, m.model collate utf8mb4_bin asc
+        limit :limit
+        """, nativeQuery = true)
+    List<Object[]> findModelGroups(@Param("shopId") long shopId, @Param("limit") int limit);
+
+    /** API 61 totalModels — {@link #findModelGroups}와 같은 대상·같은 묶음 기준의 묶음 수 */
+    @Query(value = """
+        select count(distinct trim(v.model))
+        from vehicle v join customer c on c.shop_id = v.shop_id and c.id = v.customer_id
+        where v.shop_id = :shopId and c.status <> 'ANONYMIZED' and v.model is not null and trim(v.model) <> ''
+        """, nativeQuery = true)
+    long countModelGroups(@Param("shopId") long shopId);
 }

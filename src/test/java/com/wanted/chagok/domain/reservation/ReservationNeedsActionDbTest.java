@@ -34,7 +34,7 @@ class ReservationNeedsActionDbTest {
     private JdbcTemplate jdbc;
 
     @Test
-    @DisplayName("처리 필요 쿼리 경계: 예약 시각이 지금과 같으면 제외, 지금보다 이전(1초라도)이면 포함, RESERVED 아닌 상태 제외 — 엔티티 needsAction과 같다")
+    @DisplayName("처리 필요 쿼리 경계: 예약 시각이 지금과 같으면 제외, 지금보다 이전(1초라도)이면 포함, RESERVED 아닌 상태·다른 정비소 제외 — 엔티티 needsAction과 같다")
     void boundaryMatchesEntityRule() {
         // 예약 시각은 CHECK ck_reservation_reserved_at(V1에서 만들어 V4까지 그대로, 09 30분 칸) 때문에 정각·30분·0초만 넣을 수 있다
         // → 행은 그 시각으로 넣고, 경계는 now를 1초 움직여 확인한다
@@ -51,6 +51,17 @@ class ReservationNeedsActionDbTest {
         reservation(shop, staff, vehicle, NOW.plusMinutes(30), "RESERVED");
         reservation(shop, staff, vehicle, NOW.minusHours(1), "CANCELED");
         reservation(shop, staff, vehicle, NOW.minusHours(2), "COMPLETED");
+        // 다른 정비소의 더 이른 RESERVED — shopId 조건으로 빠져야 한다(격리, dyk816 리뷰)
+        long otherShop = insert("INSERT INTO shop (name, phone, status, created_at) VALUES ('경계다른정비소', '02-900-0582', 'ACTIVE', NOW())");
+        long otherStaff = insert("INSERT INTO staff (shop_id, login_id, password_hash, name, role, created_at) VALUES (" + otherShop
+            + ", 'needs-boundary-b', 'x', '박사장', 'OWNER', NOW())");
+        long otherCustomer = insert("INSERT INTO customer (shop_id, name, phone, consent, created_at, updated_at) VALUES (" + otherShop
+            + ", '고객', '010-9000-0582', TRUE, NOW(), NOW())");
+        long otherVehicle = insert("INSERT INTO vehicle (shop_id, customer_id, plate_number, model, created_at, updated_at) VALUES ("
+            + otherShop + ", " + otherCustomer + ", 'nb-2', '아반떼', NOW(), NOW())");
+        long otherEarlier = reservation(otherShop, otherStaff, otherVehicle, NOW.minusHours(3), "RESERVED");
+        assertThat(reservationRepository.findNeedsAction(otherShop, NOW)).extracting(Reservation::getId).containsExactly(otherEarlier);
+
         List<Reservation> all = reservationRepository.findAll().stream().filter(r -> r.getShopId() == shop).toList();
         assertThat(all).hasSize(5);
 

@@ -1,4 +1,4 @@
-package com.wanted.chagok.domain.shop;
+package com.wanted.chagok.domain.shop.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -11,9 +11,6 @@ import static org.mockito.Mockito.when;
 
 import com.wanted.chagok.domain.shop.dto.AddressSearchResponse;
 import com.wanted.chagok.domain.shop.dto.BusinessStatusResponse;
-import com.wanted.chagok.domain.shop.service.AddressSearchClient;
-import com.wanted.chagok.domain.shop.service.BusinessStatusClient;
-import com.wanted.chagok.domain.shop.service.ShopLookupService;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import java.time.Clock;

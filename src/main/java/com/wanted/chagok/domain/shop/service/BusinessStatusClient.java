@@ -25,7 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code UNAVAILABLE}로 본다 — 확인하지 못한 것을 성공으로 보이지 않는다.
  */
 @Component
-public class BusinessStatusClient {
+class BusinessStatusClient {
 
     private static final Logger log = LoggerFactory.getLogger(BusinessStatusClient.class);
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -51,12 +51,10 @@ public class BusinessStatusClient {
         }
         long started = System.nanoTime();
         try {
-            byte[] body = restClient.post()
+            byte[] body = PublicDataHttp.readBody(restClient.post()
                 .uri("/api/nts-businessman/v1/status?serviceKey={key}&returnType=JSON", Map.of("key", serviceKey))
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(JSON.writeValueAsString(Map.of("b_no", new String[] {brn})))
-                .retrieve()
-                .body(byte[].class);
+                .body(JSON.writeValueAsString(Map.of("b_no", new String[] {brn}))));
             Result result = parse(body, brn);
             log.info("public-data nts result={} elapsedMs={}", result.kind(), elapsedMs(started));
             return result;

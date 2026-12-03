@@ -24,7 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
  * (#317 02-2, 키 발급 때 확인). 모르는 모양이면 해석 실패로 보고 {@code UNAVAILABLE}로 돌린다 — 확인하지 못한 것을 성공으로 보이지 않는다.
  */
 @Component
-public class AddressSearchClient {
+class AddressSearchClient {
 
     private static final Logger log = LoggerFactory.getLogger(AddressSearchClient.class);
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -53,11 +53,9 @@ public class AddressSearchClient {
         }
         long started = System.nanoTime();
         try {
-            byte[] body = restClient.get()
+            byte[] body = PublicDataHttp.readBody(restClient.get()
                 .uri("/addrlink/addrLinkApi.do?confmKey={key}&currentPage={page}&countPerPage={size}&keyword={keyword}&resultType=json",
-                    Map.of("key", apiKey, "page", page + 1, "size", size, "keyword", keyword))
-                .retrieve()
-                .body(byte[].class);
+                    Map.of("key", apiKey, "page", page + 1, "size", size, "keyword", keyword)));
             Result result = parse(body, page, size);
             log.info("public-data juso result={} elapsedMs={}", result.kind(), elapsedMs(started));
             return result;

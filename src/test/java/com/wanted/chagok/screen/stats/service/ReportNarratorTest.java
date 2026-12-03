@@ -167,7 +167,8 @@ class ReportNarratorTest {
             false, 0, 0);
         ReportResponse crossing = new ReportResponse(new ReportResponse.Period(LocalDate.of(2025, 12, 4), LocalDate.of(2026, 12, 3), 365),
             r.previousPeriod(), r.reservations(), r.byDay(), r.byWeekday(), r.byHour(), r.byWeekdayHour(), r.visits(), r.contacts(),
-            r.canceledNotRebooked(), r.cancellations(), r.byAssignee(), r.byItem(), r.suggestions(), r.includesToday(), r.comparison(), List.of());
+            r.canceledNotRebooked(), r.cancellations(), r.byAssignee(), r.byItem(), r.suggestions(), r.includesToday(), r.comparison(), List.of(),
+            List.of(), null);
         assertThat(ReportNarrator.summarize(crossing).get(0).sentences().get(0)).contains("2025년 12월 31일(3건)");
         assertThat(ReportNarrator.summarize(r).get(0).sentences().get(0)).contains("가장 많았던 날은 12월 31일(3건)");
     }

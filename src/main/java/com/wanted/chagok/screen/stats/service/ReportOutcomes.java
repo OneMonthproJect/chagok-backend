@@ -130,6 +130,12 @@ final class ReportOutcomes {
             && r.createdAt() != null && r.createdAt().isAfter(since) && !r.createdAt().toLocalDate().isAfter(since.toLocalDate().plusDays(days)));
     }
 
+    /** 같은 차량에 기준 시각 뒤 등록된 취소·노쇼 아닌 예약이 지금까지 하나라도 있는가(R6 — 기한 없음, 계약 정정 #335 7382125904 ①) */
+    static boolean rebookedSince(ReservationStat base, LocalDateTime since, List<ReservationStat> vehicleReservations) {
+        return vehicleReservations.stream().anyMatch(r -> r.reservationId() != base.reservationId() && !r.canceled() && !r.noShow()
+            && r.createdAt() != null && r.createdAt().isAfter(since));
+    }
+
     static boolean visitedWithin(LocalDate event, List<LocalDate> visits, int days) {
         return visits.stream().anyMatch(d -> within(event, d, days));
     }
@@ -149,7 +155,8 @@ final class ReportOutcomes {
     }
 
     /**
-     * R6 재료: 노쇼 날짜 + 14일이 지난 노쇼(차량마다 가장 최근 것) 중 그 뒤 재예약(등록)·방문·연락이 하나도 없는 차량. 연락 대상이 아닌 고객
+     * R6 재료(계약 정정 chagok-docs#335 issuecomment-7382125904 ①): 노쇼 날짜 + 14일이 지난 노쇼(차량마다 가장 최근 것) 중
+     * 그 뒤 지금까지 재예약(등록)·방문·연락이 하나도 없는 차량 — 「아직 아무 후속도 없는 차량」. 연락 대상이 아닌 고객
      * ({@code excludedCustomers} — 최근 12개월 마지막 연락이 연락 거부·번호 오류)은 뺀다. 활성 고객·차량 거르기는 호출하는 쪽.
      */
     static List<ReservationStat> notRecovered(List<ReservationStat> noShows, Map<Long, List<ReservationStat>> byVehicle,
@@ -165,7 +172,7 @@ final class ReportOutcomes {
                     return false;
                 }
                 LocalDateTime at = n.reservedAt();
-                boolean rebooked = rebookedWithin(n, at, byVehicle.getOrDefault(n.vehicleId(), List.of()), Integer.MAX_VALUE / 2);
+                boolean rebooked = rebookedSince(n, at, byVehicle.getOrDefault(n.vehicleId(), List.of()));
                 boolean visited = visits.getOrDefault(n.vehicleId(), List.of()).stream().anyMatch(d -> d.isAfter(at.toLocalDate()));
                 boolean contacted = contactsByCustomer.getOrDefault(customer, List.of()).stream().anyMatch(c -> c.contactedAt().isAfter(at));
                 return !rebooked && !visited && !contacted;

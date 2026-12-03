@@ -402,4 +402,40 @@ class ReportServiceTest {
         assertThat(report.byWeekdayHourOutcome()).allSatisfy(c -> assertThat(c.noShow()).isEqualTo(1));
         assertThat(report.summaries().get(9).suggestionIds()).containsExactly("R6");
     }
+
+    @Test
+    @DisplayName("P2-E2 2단계 읽기 범위: 반복 횟수는 (오늘 − 12개월) 00:00부터 상한 없이, 앞으로 예약은 지금 ~ 7일 뒤 끝 — 모두 이 정비소로만 읽는다")
+    void readRangesAndShop() {
+        service.report(SHOP, FROM, TO);
+
+        org.mockito.Mockito.verify(reservations).findStatsInPeriod(SHOP, LocalDate.of(2025, 11, 30).atStartOfDay(), LocalDate.of(9999, 12, 31).atStartOfDay());
+        org.mockito.Mockito.verify(reservations).findStatsInPeriod(SHOP, LocalDateTime.of(2026, 11, 30, 15, 0), LocalDate.of(2026, 12, 8).atStartOfDay());
+        org.mockito.Mockito.verify(contacts, org.mockito.Mockito.atLeastOnce()).findContactsInPeriod(eq(SHOP), any(), any());
+        org.mockito.Mockito.verify(reservations, org.mockito.Mockito.never()).findStatsInPeriod(org.mockito.ArgumentMatchers.longThat(id -> id != SHOP), any(), any());
+        org.mockito.Mockito.verify(reservations, org.mockito.Mockito.never()).findStatsByVehicleIds(org.mockito.ArgumentMatchers.longThat(id -> id != SHOP), any());
+        org.mockito.Mockito.verify(customers, org.mockito.Mockito.never()).findWorkableVehicleSummaries(org.mockito.ArgumentMatchers.longThat(id -> id != SHOP), any());
+    }
+
+    @Test
+    @DisplayName("P2-E2 2단계 R6 목록: 최근 12개월 마지막 연락이 연락 거부인 고객의 차량과 익명화(활성 목록에 없음) 차량은 빠진다")
+    void notRecoveredExcludesRefusedAndAnonymized() {
+        LocalDate from = LocalDate.of(2026, 11, 1);
+        ReservationStat n1 = new ReservationStat(1, 1, LocalDateTime.parse("2026-11-03T10:00"), "NO_SHOW", 7, LocalDateTime.parse("2026-10-30T09:00"), null);
+        ReservationStat n2 = new ReservationStat(2, 2, LocalDateTime.parse("2026-11-04T10:00"), "NO_SHOW", 7, LocalDateTime.parse("2026-10-30T09:00"), null);
+        ReservationStat n3 = new ReservationStat(3, 3, LocalDateTime.parse("2026-11-05T10:00"), "NO_SHOW", 7, LocalDateTime.parse("2026-10-30T09:00"), null);
+        when(reservations.findStatsInPeriod(SHOP, from.atStartOfDay(), TO.plusDays(1).atStartOfDay())).thenReturn(List.of(n1, n2, n3));
+        when(reservations.findStatsByVehicleIds(eq(SHOP), any())).thenReturn(List.of(n1, n2, n3));
+        when(maintenance.findVisitDates(eq(SHOP), any())).thenReturn(Map.of());
+        when(customers.findVehicleCustomerIds(SHOP)).thenReturn(Map.of(1L, 10L, 2L, 20L, 3L, 30L));
+        // 고객 20: 마지막 연락이 연락 거부(노쇼 전) → 연락 대상 아님
+        when(contacts.findContactsInPeriod(eq(SHOP), any(), any())).thenReturn(List.of(new ContactRef(20, "REFUSED", LocalDateTime.parse("2026-10-01T10:00"))));
+        // 차량 3은 익명화 고객(활성 목록에 없음)
+        when(customers.findWorkableVehicleSummaries(eq(SHOP), any())).thenReturn(Map.of(1L, new VehicleSummary(1, "11가0001", 10, "고객10", "010", true),
+            2L, new VehicleSummary(2, "22나0002", 20, "고객20", "010", true)));
+
+        ReportResponse report = service.report(SHOP, from, TO);
+
+        assertThat(report.noShows().notRecovered().items()).extracting(ReportResponse.NoShowItem::vehicleId).containsExactly(1L);
+        assertThat(report.noShows().notRecovered().count()).isEqualTo(1);
+    }
 }

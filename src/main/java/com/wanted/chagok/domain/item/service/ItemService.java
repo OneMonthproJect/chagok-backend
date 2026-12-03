@@ -3,6 +3,7 @@ package com.wanted.chagok.domain.item.service;
 import com.wanted.chagok.domain.item.api.ItemInitializer;
 import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
+import com.wanted.chagok.domain.item.dto.ItemCreateRequest;
 import com.wanted.chagok.domain.item.dto.ItemListResponse;
 import com.wanted.chagok.domain.item.dto.ItemUpdateRequest;
 import com.wanted.chagok.domain.item.entity.ServiceItem;
@@ -28,6 +29,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class ItemService implements ItemReader, ItemInitializer {
 
     private static final String NOT_USABLE = "사용할 수 없는 항목입니다.";
+    /** API 56 항목 수 상한(꺼진 항목 포함, chagok-docs#316 ④ 사용자 결정 2026-12-02) */
+    static final int MAX_ITEMS = 12;
+    /** API 56 정비소가 추가한 항목의 code 앞부분(08 0.4 확장, 기본 6개 code와 겹치지 않음) */
+    static final String CUSTOM_PREFIX = "CUSTOM_";
 
     private final ServiceItemRepository items;
 
@@ -60,6 +65,34 @@ public class ItemService implements ItemReader, ItemInitializer {
         return ItemListResponse.from(item);
     }
 
+    /**
+     * API 56 새 항목 추가 (P1-보완 03-4, chagok-docs#316, 계약 #317 issuecomment-7343768480). 사장만(SecurityConfig).
+     * 확인 순서: 형식·범위(DTO 400) → 그 정비소 항목 잠금 → 상한 {@value #MAX_ITEMS}개(꺼진 항목 포함, 400 {@code name}) →
+     * 같은 이름(꺼진 항목 포함, 409 {@code CONFLICT}) → 저장. {@code code}는 {@code CUSTOM_n}(가장 큰 n + 1), 순서는 맨 뒤.
+     * 항목 이름은 정비소 자유 입력이라 예외 문구·로그에 넣지 않는다(#316 ⑩).
+     */
+    @Transactional
+    public ItemListResponse createItem(long shopId, ItemCreateRequest request) {
+        List<ServiceItem> current = items.findByShopIdOrderByIdAsc(shopId);
+        if (current.size() >= MAX_ITEMS) {
+            throw BusinessException.invalidField("name", "항목은 " + MAX_ITEMS + "개까지 만들 수 있습니다.");
+        }
+        if (current.stream().anyMatch(item -> item.getName().strip().equals(request.name()))) {
+            throw new BusinessException(ErrorCode.CONFLICT);
+        }
+        int nextNumber = current.stream()
+            .map(ServiceItem::getCode)
+            .filter(code -> code.startsWith(CUSTOM_PREFIX))
+            .map(code -> code.substring(CUSTOM_PREFIX.length()))
+            .filter(n -> n.matches("\\d{1,9}"))
+            .mapToInt(Integer::parseInt)
+            .max().orElse(0) + 1;
+        int nextOrder = current.stream().mapToInt(item -> item.getSortOrder()).max().orElse(0) + 1;
+        ServiceItem created = items.save(ServiceItem.custom(shopId, CUSTOM_PREFIX + nextNumber, request.name(),
+            request.cycleMonths(), request.cycleKm(), nextOrder));
+        return ItemListResponse.from(created);
+    }
+
     /** API 32 정비소 개설: 기본 기준표 6행(07 3.6 D-01)을 만든다. {@code UNIQUE(shop_id, code)}라 같은 정비소에 두 번 만들 수 없다. */
     @Override
     @Transactional
@@ -89,7 +122,7 @@ public class ItemService implements ItemReader, ItemInitializer {
      * {@code purpose.itemIds})이 길어도 DB 조회는 한 번이고 그 크기가 입력과 무관하다. 판정은 id로 조회할 때와 같다 —
      * 없음·남의 정비소·쓰지 않는 항목은 모두 쓰는 항목 목록에 없으므로 같은 400이다(X11).
      */
-    // LIMIT: 정비소의 항목은 6개 고정이다(04 F-ITEM-01: 켜기·끄기·주기 수정만, 새 항목 추가는 P2). 항목 추가가 생겨
+    // LIMIT: 정비소의 항목은 최대 12개다(기본 6 + API 56 추가, chagok-docs#316). 상한을 크게 올려
     // 정비소당 항목이 수백 개를 넘으면 이 전체 읽기를 다시 본다.
     @Override
     public void requireActiveItems(long shopId, Collection<Long> itemIds, String field) {

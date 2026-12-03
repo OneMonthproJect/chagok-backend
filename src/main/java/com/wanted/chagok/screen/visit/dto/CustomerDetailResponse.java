@@ -13,6 +13,7 @@ import java.util.List;
  * @param lastVisitDate    (P1) 고객 지표, 방문이 없으면 null (F-CUS-09, 05와 같은 계산)
  * @param visitCount       (P1) 방문 수, 없으면 0
  * @param hasUpcomingCheck (P1) 어느 차량이든 {@code dueCount + soonCount > 0}
+ * @param noShowCount      (P2-B2a) 그 고객 모든 차량(비활성 포함)의 최근 12개월 노쇼 횟수, 항상 값이 있다(0 포함)
  * @param vehicles 차량 id 오름차순, 차량이 없으면 빈 목록
  */
 public record CustomerDetailResponse(
@@ -24,6 +25,7 @@ public record CustomerDetailResponse(
     LocalDate lastVisitDate,
     int visitCount,
     boolean hasUpcomingCheck,
+    int noShowCount,
     CustomerStatus status,
     List<Vehicle> vehicles
 ) {

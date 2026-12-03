@@ -42,8 +42,8 @@ public record PanelResponse(
     public record PurposeItem(long itemId, String name) {
     }
 
-    /** phone은 P0-핵심에서 전체 번호다(D-40). consent는 고객 표의 동의 여부 그대로다. */
-    public record CustomerBlock(long customerId, String name, String phone, boolean consent) {
+    /** phone은 P0-핵심에서 전체 번호다(D-40). consent는 고객 표의 동의 여부 그대로다. noShowCount는 최근 12개월 노쇼 횟수다(P2-B2a, 0 포함). */
+    public record CustomerBlock(long customerId, String name, String phone, boolean consent, int noShowCount) {
     }
 
     public record VehicleBlock(long vehicleId, String plateNumber, String model, Integer modelYear,

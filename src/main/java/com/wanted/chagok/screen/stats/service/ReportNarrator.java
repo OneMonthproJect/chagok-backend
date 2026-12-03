@@ -110,7 +110,7 @@ final class ReportNarrator {
         }
         String first = peak == null || peak.reservations() == 0
             ? "이 기간 예약 " + total + "건이 모두 취소됐습니다."
-            : "이 기간 예약은 " + total + "건이고, 취소를 뺀 예약이 가장 많았던 날은 " + date(peak.date()) + "(" + peak.reservations() + "건)입니다.";
+            : "이 기간 예약은 " + total + "건이고, 취소를 뺀 예약이 가장 많았던 날은 " + date(peak.date(), crossesYear(r)) + "(" + peak.reservations() + "건)입니다.";
         long diff = Math.abs(c.change().longValue());
         String second = switch (c.direction()) {
             case "UP" -> "직전 " + days + "일보다 예약이 " + diff + "건 늘었습니다.";
@@ -220,7 +220,7 @@ final class ReportNarrator {
         String first = "취소 시각이 기록된 " + c.withTime() + "건 중 " + LEAD_LABEL.get(top) + " 취소가 " + c.leadTime().getOrDefault(top, 0L)
             + "건으로 가장 많습니다.";
         String second = c.withTime() < MIN_BASE
-            ? "취소가 " + c.withTime() + "건뿐이라 14일 안 재예약 비율은 참고만 해 주세요."
+            ? "시각이 기록된 취소가 " + c.withTime() + "건뿐이라 14일 안 재예약 비율은 참고만 해 주세요."
             : "취소 뒤 14일 안에 같은 차량이 다시 예약한 경우는 " + c.rebookedWithin14Days() + "건(" + pct(c.rebookedWithin14DaysRate()) + ")입니다.";
         return two("CANCELLATIONS", first, second, List.of());
     }
@@ -260,7 +260,7 @@ final class ReportNarrator {
     /** 비율 비교 문장. 비교할 수 없으면 증감을 말하지 않는다 */
     static String rateSentence(String label, Comparison c, int days) {
         if (c == null || !c.comparable()) {
-            return "비교할 이전 기록이 적어 " + label + " 변화는 판단하지 않습니다.";
+            return "비교할 기록이 적어 " + label + " 변화는 판단하지 않습니다."; // 이번·직전 어느 쪽 분모든 5 미만이면(PR 자가 점검)
         }
         String prev = pct((Double) c.previous());
         String cur = pct((Double) c.current());
@@ -280,8 +280,13 @@ final class ReportNarrator {
         return (v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v)) + "%";
     }
 
-    private static String date(LocalDate d) {
-        return d.getMonthValue() + "월 " + d.getDayOfMonth() + "일";
+    /** 기간이 해를 넘으면(예: 1년 버튼) 같은 월·일이 두 번 있을 수 있어 연도를 붙인다 */
+    private static String date(LocalDate d, boolean withYear) {
+        return (withYear ? d.getYear() + "년 " : "") + d.getMonthValue() + "월 " + d.getDayOfMonth() + "일";
+    }
+
+    private static boolean crossesYear(ReportResponse r) {
+        return r.period().from().getYear() != r.period().to().getYear();
     }
 
     private static String weekday(String name) {

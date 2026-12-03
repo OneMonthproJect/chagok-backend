@@ -28,6 +28,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -113,22 +114,17 @@ class BriefingServiceTest {
     }
 
     @Test
-    @DisplayName("연락 후 미예약: 최근 30일 마지막 결과가 부재·연락함, 그 뒤 등록된 예약 없음, 유효 예약 없음, 활성 고객만")
+    @DisplayName("연락 후 미예약: contact 후보(마지막 부재·연락함) → reservation 예약 확인 → 활성 고객만, 연락 시각 늦은 순 그대로")
     void contactedNoReservation() {
         LocalDateTime at = TODAY.minusDays(5).atTime(10, 0);
-        when(contacts.findContactsInPeriod(SHOP, TODAY.minusDays(29).atStartOfDay(), TODAY.plusDays(1).atStartOfDay())).thenReturn(List.of(
+        // 판정은 contact(ContactServiceTest)·reservation(ReservationServiceTest) 한 곳 — 여기서는 조립을 본다
+        when(contacts.findRecentNoReservationCandidates(SHOP)).thenReturn(List.of(
+            new ContactRef(30, "CONTACTED", at.plusHours(1)), // 그 뒤 예약 → 빠짐
             new ContactRef(10, "ABSENT", at),
-            new ContactRef(20, "ABSENT", at),
-            new ContactRef(20, "RESERVED", at.plusHours(1)),  // 마지막이 예약함 → 빠짐
-            new ContactRef(30, "CONTACTED", at),              // 그 뒤 예약 등록됨 → 빠짐
-            new ContactRef(40, "ABSENT", at),                 // 유효 예약 있음 → 빠짐
             new ContactRef(50, "CONTACTED", at)));            // 비활성 고객 → 빠짐
-        when(customers.findVehicleCustomerIds(SHOP)).thenReturn(Map.of(1L, 10L, 2L, 20L, 3L, 30L, 4L, 40L, 5L, 50L));
-        when(customers.findWorkableVehicleSummaries(eq(SHOP), any())).thenReturn(Map.of(
-            1L, summary(1, 10), 2L, summary(2, 20), 3L, summary(3, 30), 4L, summary(4, 40)));
-        when(reservations.findActiveByVehicleIds(eq(SHOP), any())).thenReturn(Map.of(4L, new ReservationRef(400, 4, TODAY.plusDays(1).atTime(9, 0))));
-        when(reservations.findStatsByVehicleIds(eq(SHOP), any())).thenReturn(List.of(
-            new ReservationStat(300, 3, TODAY.minusDays(1).atTime(9, 0), "COMPLETED", 1, at.plusDays(1))));
+        when(customers.findVehicleCustomerIds(SHOP)).thenReturn(Map.of(1L, 10L, 3L, 30L, 5L, 50L, 9L, 90L));
+        when(customers.findWorkableVehicleSummaries(eq(SHOP), any())).thenReturn(Map.of(1L, summary(1, 10), 3L, summary(3, 30)));
+        when(reservations.findKeysBookedSince(eq(SHOP), any(), any())).thenReturn(Set.of(30L));
 
         BriefingResponse.Task task = byKey(service.getBriefing(SHOP)).get("CONTACTED_NO_RESERVATION");
 

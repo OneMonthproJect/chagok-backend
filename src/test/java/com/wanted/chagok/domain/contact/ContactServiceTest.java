@@ -186,6 +186,24 @@ class ContactServiceTest {
         verifyNoInteractions(repository);
     }
 
+    @Test
+    @DisplayName("연락 후 미예약 후보(57·58 R3 공용): 오늘 포함 최근 30일, 고객별 가장 최근 결과가 부재·연락함인 것만, 늦은 순")
+    void recentNoReservationCandidates() {
+        LocalDateTime at = LocalDateTime.of(2026, 11, 20, 10, 0);
+        when(repository.findInPeriod(SHOP, LocalDate.of(2026, 10, 26).atStartOfDay(), LocalDate.of(2026, 11, 25).atStartOfDay()))
+            .thenReturn(List.of(   // 저장소는 연락 시각 순
+                ContactLog.record(SHOP, 10, ContactResult.ABSENT, null, at, 1),
+                ContactLog.record(SHOP, 20, ContactResult.ABSENT, null, at, 1),
+                ContactLog.record(SHOP, 30, ContactResult.REFUSED, null, at, 1),          // 거부 → 빠짐
+                ContactLog.record(SHOP, 20, ContactResult.RESERVED, null, at.plusHours(1), 1), // 20은 마지막이 예약함 → 빠짐
+                ContactLog.record(SHOP, 40, ContactResult.CONTACTED, null, at.plusHours(2), 1),
+                ContactLog.record(SHOP, 50, ContactResult.WRONG_NUMBER, null, at.plusHours(3), 1)));
+
+        assertThat(service.findRecentNoReservationCandidates(SHOP))
+            .extracting(c -> c.customerId() + ":" + c.result())
+            .containsExactly("40:CONTACTED", "10:ABSENT");
+    }
+
     private static ContactLogRepository.LatestContact latest(long customerId, LocalDateTime contactedAt) {
         return new ContactLogRepository.LatestContact() {
             @Override

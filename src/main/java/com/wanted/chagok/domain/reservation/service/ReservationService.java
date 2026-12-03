@@ -151,6 +151,29 @@ public class ReservationService implements ReservationReader {
         return CanceledFollowUp.notRebooked(canceled, findStatsByVehicleIds(shopId, vehicleIds), visitDates);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Set<Long> findKeysBookedSince(long shopId, Map<Long, LocalDateTime> contactedAtByKey, Map<Long, List<Long>> vehiclesByKey) {
+        Set<Long> vehicleIds = new java.util.HashSet<>();
+        vehiclesByKey.values().forEach(vehicleIds::addAll);
+        if (vehicleIds.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> active = findActiveByVehicleIds(shopId, vehicleIds).keySet();
+        Map<Long, List<ReservationStat>> byVehicle = findStatsByVehicleIds(shopId, vehicleIds).stream()
+            .collect(java.util.stream.Collectors.groupingBy(ReservationStat::vehicleId));
+        Set<Long> booked = new java.util.HashSet<>();
+        vehiclesByKey.forEach((key, vehicles) -> {
+            LocalDateTime contactedAt = contactedAtByKey.get(key);
+            boolean any = vehicles.stream().anyMatch(v -> active.contains(v)
+                || byVehicle.getOrDefault(v, List.of()).stream().anyMatch(r -> contactedAt != null && r.createdAt().isAfter(contactedAt)));
+            if (any) {
+                booked.add(key);
+            }
+        });
+        return booked;
+    }
+
     private static ReservationStat toStat(Reservation r) {
         return new ReservationStat(r.getId(), r.getVehicleId(), r.getReservedAt(), r.getStatus().name(), r.getAssigneeStaffId(),
             r.getCreatedAt());

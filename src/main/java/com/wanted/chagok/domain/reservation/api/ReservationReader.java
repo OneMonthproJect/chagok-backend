@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * reservation이 다른 패키지에 주는 읽기 계약. 구현은 {@code domain.reservation}의 service가 한다.
@@ -78,14 +79,26 @@ public interface ReservationReader {
     List<ReservationStat> findStatsByVehicleIds(long shopId, Collection<Long> vehicleIds);
 
     /**
-     * 「취소 후 미재예약」 판정 (04, 57·58 공통 — 계약 chagok-docs#317). {@code canceled} 중 취소 예약만 보고, 그 차량의 가장 늦은 취소 예약 시각 이후
-     * 취소 아닌 예약도 그 날짜 이후 방문도 없으면 미재예약이다(취소 처리 시각 미사용, ㉑ 전). 차량 예약은 이 메서드가 한 번에 읽고,
+     * 「취소 후 미재예약」 판정 (04, 57·58 공통 — 계약 chagok-docs#317, 기준 PM 결정 chagok-docs#315 issuecomment-7368697732 ②).
+     * {@code canceled} 중 취소 예약만 보고, 그 차량에서 가장 나중에 등록한 취소 예약을 <b>등록한 시각</b> 이후 등록된 취소·노쇼 아닌 예약도,
+     * 그 취소 예약 날짜 이후 방문도 없으면 미재예약이다(취소 처리 시각 미사용). 차량 예약은 이 메서드가 한 번에 읽고,
      * 방문 날짜는 호출하는 쪽이 {@code maintenance.api findVisitDates}로 넘긴다.
      *
-     * @return 미재예약 차량 → 기준 취소 예약, 기준 시각이 늦은 순
+     * @return 미재예약 차량 → 기준 취소 예약, 기준 예약 시각이 늦은 순
      */
     Map<Long, ReservationStat> findCanceledNotRebooked(long shopId, Collection<ReservationStat> canceled,
                                                       Map<Long, List<LocalDate>> visitDates);
+
+    /**
+     * 「연락 후 미예약」의 예약 쪽 판정 한 곳 (04, 57 {@code CONTACTED_NO_RESERVATION}·58 제안 R3 공통, chagok-docs#315 issuecomment-7368697732 ③).
+     * 묶음(호출하는 쪽의 고객)마다 연락 시각과 차량들을 받아, 그 차량 중 하나라도 유효 예약({@link #findActiveByVehicleIds}와 같은 정의)이 있거나
+     * 연락 시각 <b>뒤에 등록된</b> 예약(상태 무관)이 있는 묶음의 키를 돌려준다. 차량 예약은 이 메서드가 한 번에 읽는다.
+     *
+     * @param contactedAtByKey 묶음 키 → 연락 시각
+     * @param vehiclesByKey    묶음 키 → 차량 id들(없으면 그 묶음은 예약이 없는 것으로 본다)
+     * @return 예약이 있거나 생긴 묶음 키
+     */
+    Set<Long> findKeysBookedSince(long shopId, Map<Long, LocalDateTime> contactedAtByKey, Map<Long, List<Long>> vehiclesByKey);
 
     /** 운영 브리핑(57): 「처리 필요」 예약 — {@code RESERVED}인데 예약 시각이 지금보다 이전(D-23, {@code Reservation.needsAction}과 같은 판정). */
     List<ReservationStat> findNeedsAction(long shopId);

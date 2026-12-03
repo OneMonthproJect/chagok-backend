@@ -21,4 +21,8 @@ public record ReservationStat(
     public boolean canceled() {
         return "CANCELED".equals(status);
     }
+
+    public boolean noShow() {
+        return "NO_SHOW".equals(status);
+    }
 }

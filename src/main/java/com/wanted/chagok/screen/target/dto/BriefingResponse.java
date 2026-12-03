@@ -18,7 +18,8 @@ public record BriefingResponse(LocalDate date, List<Task> tasks, int distinctCus
      * @param key         업무 종류(PAST_DUE_RESERVATION·DUE_NOT_CONTACTED·SOON_NOT_CONTACTED·CONTACTED_NO_RESERVATION·
      *                    CANCELED_NOT_REBOOKED·TODAY_RESERVATIONS)
      * @param count       업무 건수
-     * @param targetCount 중복을 뺀 대상 수(단위는 {@code unit})
+     * @param targetCount 중복을 뺀 대상 수(단위는 {@code unit}). RESERVATION 단위는 예약 건수와 같고, TODAY_RESERVATIONS만 0
+     *                    (건수만 보이고 대상 목록 없음 — PM 확정 chagok-docs#315 issuecomment-7365068668)
      * @param unit        RESERVATION·VEHICLE·CUSTOMER
      * @param reason      판정 규칙 문구(서버 고정)
      * @param items       대상 목록, 최대 20

@@ -96,8 +96,9 @@ public class BriefingService {
                     r.vehicleId(), v == null ? "" : v.plateNumber(), r.reservedAt().toLocalDate());
             })
             .toList();
-        int vehicles = (int) needs.stream().map(ReservationStat::vehicleId).distinct().count();
-        return new Task("PAST_DUE_RESERVATION", needs.size(), vehicles, "RESERVATION",
+        // 단위가 예약이라 대상 수 = 예약 건수(예약은 중복이 없다). 차량 수가 아니다 — PM 확정 chagok-docs#315 issuecomment-7365068668 ②
+        // 비활성·익명화 고객의 예약도 넣는다(처리 필요는 D-23·POL-94대로 상태·시간으로만 정함, 같은 확정 ①)
+        return new Task("PAST_DUE_RESERVATION", needs.size(), needs.size(), "RESERVATION",
             "예약 시각이 지났는데 방문 접수·완료·취소·노쇼 처리가 되지 않은 예약", items);
     }
 

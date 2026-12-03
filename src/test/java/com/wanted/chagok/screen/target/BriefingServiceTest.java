@@ -152,7 +152,9 @@ class BriefingServiceTest {
         when(reservations.findCanceledNotRebooked(eq(SHOP), any(), any())).thenReturn(new java.util.LinkedHashMap<>(Map.of(1L, canceled, 2L, canceledInactive)));
         when(customers.findWorkableVehicleSummaries(eq(SHOP), any())).thenReturn(Map.of(1L, summary(1, 10)));
         ReservationStat overdue = new ReservationStat(9, 9, TODAY.minusDays(1).atTime(10, 0), "RESERVED", 1, TODAY.minusDays(5).atStartOfDay());
-        when(reservations.findNeedsAction(SHOP)).thenReturn(List.of(overdue));
+        // 같은 차량의 처리 필요 예약 2건 — 대상 수는 차량 수(1)가 아니라 예약 건수(2) (PM 확정 ②)
+        ReservationStat overdueSameVehicle = new ReservationStat(10, 9, TODAY.minusDays(2).atTime(10, 0), "RESERVED", 1, TODAY.minusDays(6).atStartOfDay());
+        when(reservations.findNeedsAction(SHOP)).thenReturn(List.of(overdue, overdueSameVehicle));
         when(customers.findVehicleSummaries(eq(SHOP), any())).thenReturn(Map.of(9L, summary(9, 90)));
         when(reservations.findByDate(SHOP, TODAY)).thenReturn(new ReservationDay(3, List.of()));
         when(reservations.findStatsInPeriod(SHOP, TODAY.plusDays(1).atStartOfDay(), TODAY.plusDays(8).atStartOfDay())).thenReturn(List.of(
@@ -164,9 +166,12 @@ class BriefingServiceTest {
 
         assertThat(tasks.get("CANCELED_NOT_REBOOKED").count()).isEqualTo(1);
         assertThat(tasks.get("CANCELED_NOT_REBOOKED").items()).extracting(BriefingResponse.TaskItem::vehicleId).containsExactly(1L);
-        assertThat(tasks.get("PAST_DUE_RESERVATION").items()).singleElement()
-            .satisfies(i -> assertThat(i.reservationId()).isEqualTo(9L));
+        assertThat(tasks.get("PAST_DUE_RESERVATION").items()).extracting(BriefingResponse.TaskItem::reservationId).containsExactly(9L, 10L);
+        assertThat(tasks.get("PAST_DUE_RESERVATION").count()).isEqualTo(2);
+        assertThat(tasks.get("PAST_DUE_RESERVATION").targetCount()).isEqualTo(2);
         assertThat(tasks.get("TODAY_RESERVATIONS").count()).isEqualTo(3);
+        assertThat(tasks.get("TODAY_RESERVATIONS").targetCount()).isZero(); // 건수만, 대상 목록 없음
+        assertThat(tasks.get("TODAY_RESERVATIONS").items()).isEmpty();
         assertThat(briefing.distinctCustomerCount()).isEqualTo(1); // 처리 필요 예약은 고객 합집합에 넣지 않는다
         assertThat(briefing.slots().days().get(0).count()).isEqualTo(1);
         assertThat(briefing.slots().days().get(1).count()).isZero(); // 취소는 세지 않는다

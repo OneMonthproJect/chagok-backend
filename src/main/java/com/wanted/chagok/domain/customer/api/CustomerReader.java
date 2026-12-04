@@ -61,14 +61,34 @@ public interface CustomerReader {
      * 다른 정비소 고객은 shopId 조건으로 빠진다(X1). 차량은 고객마다 묶어 한 번에 읽는다.
      */
     default CustomerPage search(long shopId, String q, PageLimit limit) {
-        return search(shopId, q, limit, false);
+        return search(shopId, q, limit, false, true);
     }
 
     /**
-     * {@link #search(long, String, PageLimit)}에 비활성 고객 포함 여부를 더한 것 (08 05 {@code includeInactive}, F-CUS-10).
-     * {@code false}면 {@code ACTIVE}만, {@code true}면 {@code INACTIVE}도 나온다. 익명화({@code ANONYMIZED}) 고객은 어느 쪽에서도 나오지 않는다.
+     * {@link #search(long, String, PageLimit)}에 비활성 고객 포함 여부(08 05 {@code includeInactive}, F-CUS-10)와 등록순 방향(P2-E5
+     * {@code sort=createdAt})을 더한 것. {@code includeInactive}가 {@code false}면 {@code ACTIVE}만, {@code true}면 {@code INACTIVE}도 나온다.
+     * 익명화({@code ANONYMIZED}) 고객은 어느 쪽에서도 나오지 않는다. {@code newestFirst}면 최근 등록순(기존 05 기본), 아니면 오래된 순.
+     * 요청 쪽이 마지막 쪽보다 크면 마지막 쪽을 돌려준다({@code page}가 실제 쪽).
      */
-    CustomerPage search(long shopId, String q, PageLimit limit, boolean includeInactive);
+    CustomerPage search(long shopId, String q, PageLimit limit, boolean includeInactive, boolean newestFirst);
+
+    /**
+     * 05 검색 조건에 맞는 고객 전부(최근 등록순, 쪽 나누기 없음, 연락처 마스킹). 정렬 키가 다른 도메인 값(최근 방문·점검 예정 등)인 정렬을
+     * 호출하는 쪽이 메모리에서 하기 위한 재료다 (P2-E5). LIMIT: 정비소당 고객 수백 명 단위 가정({@link #findRetentionCandidates}와 같다).
+     */
+    List<CustomerPage.Item> searchAll(long shopId, String q, boolean includeInactive);
+
+    /**
+     * 차량 목록(P2-E5 차량 보기, chagok-docs#335)의 재료: 그 정비소 차량 전부와 고객(이름·마스킹 연락처), 차량 id 내림차순(최근 등록순).
+     * {@code includeInactive}가 {@code false}면 활성 고객({@code ACTIVE})의 활성 차량만, {@code true}면 비활성 차량·비활성 고객의 차량도 나온다.
+     * 익명화 고객의 차량은 어느 쪽에서도 나오지 않는다(05와 같음). 검색·정렬은 호출하는 쪽이 한다.
+     *
+     * <p>LIMIT: 정비소당 차량 수백~수천 대 가정(전부 읽음, {@link #findVehicleCustomerIds}와 같다).
+     */
+    List<VehicleListRow> findVehicleRows(long shopId, boolean includeInactive);
+
+    /** 검색어 없이 그 목록의 전체 고객 수 (05 {@code totalAll}, P2-E5). {@code includeInactive}는 {@link #search}와 같은 뜻이다. */
+    long countCustomers(long shopId, boolean includeInactive);
 
     /**
      * 등록일(서버 {@code Clock}의 서울 날짜, 07 1장)이 {@code from}~{@code to}(둘 다 포함)인 그 정비소 고객 수 (F-STAT-01 신규, 08 8.2).

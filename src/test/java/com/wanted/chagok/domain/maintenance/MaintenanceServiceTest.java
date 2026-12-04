@@ -150,7 +150,7 @@ class MaintenanceServiceTest {
     }
 
     @Test
-    @DisplayName("API 11: 쪽 나누기는 방문 묶음 수 기준이고 범위를 넘는 쪽은 빈 목록")
+    @DisplayName("API 11: 쪽 나누기는 방문 묶음 수 기준이고 범위를 넘는 쪽은 마지막 쪽 (P2-E5 규약)")
     void listVisits_paging() {
         when(repository.findByShopIdAndVehicleId(SHOP, VEHICLE)).thenReturn(List.of(
             record(1, "a", 1, "2026-01-01", null, RecordType.REPLACE, "2026-01-01T10:00:00"),
@@ -164,7 +164,8 @@ class MaintenanceServiceTest {
         assertThat(second.totalPages()).isEqualTo(3);
 
         VisitListResponse beyond = service().listVisits(SHOP, VEHICLE, PageLimit.of(9, 1));
-        assertThat(beyond.items()).isEmpty();
+        assertThat(beyond.page()).isEqualTo(2);
+        assertThat(beyond.items()).extracting(VisitRef::visitKey).containsExactly("a");
         assertThat(beyond.totalElements()).isEqualTo(3);
         // visitCount는 쪽과 관계없는 차량 전체 값 (chagok-docs#317 ⑳)
         assertThat(second.visitCount()).isEqualTo(3);

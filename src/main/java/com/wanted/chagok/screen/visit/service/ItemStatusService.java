@@ -69,7 +69,7 @@ public class ItemStatusService {
      * 차량 여러 대의 도래({@code DUE})·임박({@code SOON}) 항목 수를 한 번에 센다 (API 07 고객 상세의 {@code dueCount}·{@code soonCount}).
      * API 10을 주행거리 없이 부른 결과와 같은 기준이라 같은 판정({@link #statuses})을 쓴다. 항목과 정비 기록은 각각 한 번의 조회로 가져온다
      * (차량마다 부르지 않음). 차량 소속 확인은 호출하는 쪽이 이미 했다고 본다(소속이 확인된 차량 id만 넘긴다).
-     * 같은 패키지의 {@code CustomerDetailService}만 쓰도록 package-private이다. 입력이 비어 있으면 아무것도 조회하지 않고 빈 Map. 기록이 없는 차량도 키가 있고 0·0이다(전부 미확인).
+     * 같은 패키지 {@code screen/visit}의 서비스(고객 상세·05 목록·차량 목록)만 쓰도록 package-private이다. 입력이 비어 있으면 아무것도 조회하지 않고 빈 Map. 기록이 없는 차량도 키가 있고 0·0이다(전부 미확인).
      */
     Map<Long, StatusCount> countStatuses(long shopId, Collection<Long> vehicleIds) {
         if (vehicleIds == null || vehicleIds.isEmpty()) {
@@ -86,15 +86,19 @@ public class ItemStatusService {
             // 도래·임박 수만 필요하므로 거절·주의 꼬리표(judgeNotes)는 판정하지 않는다
             int due = 0;
             int soon = 0;
+            LocalDate nextDue = null;
             for (ItemRef item : items) {
-                ItemStatus status = calculate(item, recordsByItem, cycleVehicleRecords, today, null).status();
-                if (status == ItemStatus.DUE) {
+                ItemCycleResult r = calculate(item, recordsByItem, cycleVehicleRecords, today, null);
+                if (r.status() == ItemStatus.DUE) {
                     due++;
-                } else if (status == ItemStatus.SOON) {
+                } else if (r.status() == ItemStatus.SOON) {
                     soon++;
                 }
+                if (r.nextDueDate() != null && (nextDue == null || r.nextDueDate().isBefore(nextDue))) {
+                    nextDue = r.nextDueDate();
+                }
             }
-            result.put(vehicleId, new StatusCount(due, soon));
+            result.put(vehicleId, new StatusCount(due, soon, nextDue));
         }
         return result;
     }
@@ -133,7 +137,16 @@ public class ItemStatusService {
     }
 
     /** 한 차량의 도래·임박 항목 수 (API 07). */
-    record StatusCount(int dueCount, int soonCount) {
+    /**
+     * @param nextDueDate 사용 항목들의 다음 정비일({@code ItemCycleResult.nextDueDate}, API 10과 같은 값) 중 가장 이른 날. 모두 미확인이면 null
+     *                    (05 {@code sort=nextDueDate}, P2-E5)
+     */
+    record StatusCount(int dueCount, int soonCount, LocalDate nextDueDate) {
+
+        StatusCount(int dueCount, int soonCount) {
+            this(dueCount, soonCount, null);
+        }
+
     }
 
     private static CycleRecord toCycleRecord(MaintenanceRecordRef r) {

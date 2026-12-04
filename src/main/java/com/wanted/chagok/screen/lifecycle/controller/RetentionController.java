@@ -4,9 +4,11 @@ import com.wanted.chagok.global.auth.CurrentStaff;
 import com.wanted.chagok.global.auth.LoginStaff;
 import com.wanted.chagok.global.response.ApiResponse;
 import com.wanted.chagok.global.web.PageLimit;
+import com.wanted.chagok.global.web.SortSpec;
 import com.wanted.chagok.screen.lifecycle.dto.AnonymizeResponse;
 import com.wanted.chagok.screen.lifecycle.dto.RetentionDueResponse;
 import com.wanted.chagok.screen.lifecycle.service.RetentionService;
+import jakarta.validation.constraints.Size;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,9 +30,13 @@ public class RetentionController {
 
     @GetMapping("/api/customers/retention-due")
     public ApiResponse<RetentionDueResponse> list(@CurrentStaff LoginStaff staff,
+                                                  @RequestParam(required = false)
+                                                  @Size(max = 50, message = "50자 이하로 입력해 주세요.") String q,
                                                   @RequestParam(required = false) Integer page,
-                                                  @RequestParam(required = false) Integer size) {
-        return ApiResponse.ok(retentionService.list(staff.shopId(), PageLimit.of(page, size)));
+                                                  @RequestParam(required = false) Integer size,
+                                                  @RequestParam(required = false) String sort) {
+        return ApiResponse.ok(retentionService.list(staff.shopId(), q, PageLimit.of(page, size),
+            SortSpec.parse(sort, RetentionService.SORTS, RetentionService.DEFAULT_SORT)));
     }
 
     @PostMapping("/api/customers/{customerId}/anonymize")

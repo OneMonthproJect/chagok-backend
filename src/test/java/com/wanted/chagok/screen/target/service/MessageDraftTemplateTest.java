@@ -71,4 +71,61 @@ class MessageDraftTemplateTest {
 
         assertThat(text).doesNotContain("할인", "이벤트", "쿠폰", "광고", "(광고)");
     }
+
+    @Test
+    @DisplayName("회귀: 저장된 템플릿이 없을 때(기본 본문)의 출력이 P1 고정 문장과 글자 단위로 같다 (P2-A2)")
+    void defaultOutputIsByteIdenticalToTheFixedTemplate() {
+        String expected = "[차곡카센터] 김민수님, 안녕하세요.\n"
+            + "차량 정비 시기를 안내드립니다.\n"
+            + "\n12가0001\n"
+            + "- 엔진오일: 정비 시기가 되었습니다 (마지막 기록일 2026-05-14)\n"
+            + "\n34나0002\n"
+            + "- 배터리: 정비 시기가 다가오고 있습니다 (마지막 기록일 2023-12-14)\n"
+            + "\n문의: 02-1234-5678\n"
+            + "\n수신을 원하지 않으시면 02-1234-5678로 알려 주세요";
+        List<TargetListResponse.Item> vehicles = List.of(
+            vehicle(1, "12가0001", item(1, "엔진오일", ItemStatus.DUE, LocalDate.of(2026, 5, 14))),
+            vehicle(2, "34나0002", item(3, "배터리", ItemStatus.SOON, LocalDate.of(2023, 12, 14))));
+
+        assertThat(MessageDraftTemplate.build("차곡카센터", "02-1234-5678", "김민수", vehicles)).isEqualTo(expected);
+    }
+
+    @Test
+    @DisplayName("저장된 본문: 변수 4개를 채우고 수신거부 줄은 서버가 맨 끝에 붙인다")
+    void storedBodyGetsVariablesAndOptOut() {
+        String text = MessageDraftTemplate.build("{정비소명}에서 {고객명}님께\n{차량목록}\n전화 {정비소연락처}", "차곡카센터", "02-1234-5678", "김민수",
+            List.of(vehicle(1, "12가0001", item(1, "엔진오일", ItemStatus.DUE, LocalDate.of(2026, 5, 14)))));
+
+        assertThat(text).startsWith("차곡카센터에서 김민수님께\n\n12가0001\n- 엔진오일")
+            .endsWith("전화 02-1234-5678\n\n수신을 원하지 않으시면 02-1234-5678로 알려 주세요");
+    }
+
+    @Test
+    @DisplayName("본문이 수신거부 줄을 중간에 쓰고 뒤에 글이 이어지면 맨 끝에 한 번 더 붙는다(맨 끝 보장, 계약 ⑦)")
+    void optOutAlwaysEndsTheMessage() {
+        String text = MessageDraftTemplate.build("수신을 원하지 않으시면 {정비소연락처}로 알려 주세요\n{차량목록}\n감사합니다", "차곡카센터", "02-1234-5678", "김민수",
+            List.of(vehicle(1, "12가0001", item(1, "엔진오일", ItemStatus.DUE, LocalDate.of(2026, 5, 14)))));
+
+        assertThat(text).endsWith("\n\n수신을 원하지 않으시면 02-1234-5678로 알려 주세요");
+        assertThat(text.split("수신을 원하지 않으시면")).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("본문이 그 줄로 끝나면(뒤 공백·줄바꿈은 무시) 중복해서 붙이지 않는다")
+    void doesNotDuplicateTheOptOutLine() {
+        String text = MessageDraftTemplate.build("{차량목록}\n수신을 원하지 않으시면 {정비소연락처}로 알려 주세요", "차곡카센터", "02-1234-5678", "김민수",
+            List.of(vehicle(1, "12가0001", item(1, "엔진오일", ItemStatus.DUE, LocalDate.of(2026, 5, 14)))));
+
+        assertThat(text.split("수신을 원하지 않으시면")).hasSize(2);
+        assertThat(text).endsWith("수신을 원하지 않으시면 02-1234-5678로 알려 주세요");
+    }
+
+    @Test
+    @DisplayName("고객명에 변수 모양이 들어 있어도 다시 치환하지 않는다")
+    void doesNotSubstituteTwice() {
+        String text = MessageDraftTemplate.build("{고객명}님 {정비소연락처}\n{차량목록}", "차곡카센터", "02-1234-5678", "{정비소명}",
+            List.of(vehicle(1, "12가0001", item(1, "엔진오일", ItemStatus.DUE, LocalDate.of(2026, 5, 14)))));
+
+        assertThat(text).startsWith("{정비소명}님 02-1234-5678");
+    }
 }

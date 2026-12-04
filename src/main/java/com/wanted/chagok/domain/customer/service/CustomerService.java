@@ -8,6 +8,7 @@ import com.wanted.chagok.domain.customer.api.CustomerRef;
 import com.wanted.chagok.domain.customer.api.CustomerStatus;
 import com.wanted.chagok.domain.customer.api.CustomerWriter;
 import com.wanted.chagok.domain.customer.api.RetentionCandidate;
+import com.wanted.chagok.domain.customer.api.VehicleListRow;
 import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.customer.dto.CustomerCreateRequest;
@@ -29,11 +30,13 @@ import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.global.web.MileageRange;
 import com.wanted.chagok.global.web.PageLimit;
+import com.wanted.chagok.global.web.PageSlice;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +44,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -70,35 +74,83 @@ public class CustomerService implements CustomerReader, CustomerWriter {
     }
 
     /**
-     * API 05. 비어 있는 {@code q}는 전체(최근 등록순). 검색어의 공백·하이픈은 무시한다. 검색은 저장된 전체 번호로 하고,
+     * API 05. 비어 있는 {@code q}는 전체. 검색어의 공백·하이픈은 무시한다. 검색은 저장된 전체 번호로 하고,
      * 응답의 {@code phone}만 마스킹한다(08 0.5, F-CUS-07).
+     * 쪽 나누기는 DB가 한다(등록순 = id). 요청 쪽이 마지막 쪽보다 크면 마지막 쪽을 다시 읽어 돌려준다(P2-E5 규약, 응답 {@code page}가 실제 쪽).
      */
     @Override
-    public CustomerPage search(long shopId, String q, PageLimit limit, boolean includeInactive) {
-        PageRequest pageable = PageRequest.of(limit.page(), limit.size(), Sort.by(Sort.Direction.DESC, "id"));
+    public CustomerPage search(long shopId, String q, PageLimit limit, boolean includeInactive, boolean newestFirst) {
+        Sort sort = Sort.by(newestFirst ? Sort.Direction.DESC : Sort.Direction.ASC, "id");
+        Page<Customer> result = findCustomers(shopId, q, includeInactive, PageRequest.of(limit.page(), limit.size(), sort));
+        int page = limit.page();
+        int last = PageSlice.lastPage(result.getTotalPages());
+        if (page > last) {
+            page = last;
+            result = findCustomers(shopId, q, includeInactive, PageRequest.of(page, limit.size(), sort));
+        }
+        return new CustomerPage(toItems(shopId, result.getContent()), page, limit.size(), result.getTotalElements(),
+            result.getTotalPages());
+    }
+
+    // LIMIT: 정렬 키가 다른 도메인 값(방문·점검 예정)이라 조건에 맞는 그 정비소 고객을 전부 읽는다(정비소당 수백 명 가정, 48과 같다)
+    @Override
+    public List<CustomerPage.Item> searchAll(long shopId, String q, boolean includeInactive) {
+        return toItems(shopId,
+            findCustomers(shopId, q, includeInactive, Pageable.unpaged(Sort.by(Sort.Direction.DESC, "id"))).getContent());
+    }
+
+    @Override
+    public long countCustomers(long shopId, boolean includeInactive) {
+        return customers.findByShopIdAndStatusIn(shopId, statuses(includeInactive), PageRequest.of(0, 1)).getTotalElements();
+    }
+
+    /** 비어 있는 {@code q}는 전체. 검색어의 공백·하이픈은 무시한다. 익명화 고객은 includeInactive와 관계없이 나오지 않는다 (08 05, K13). */
+    private Page<Customer> findCustomers(long shopId, String q, boolean includeInactive, Pageable pageable) {
         String keyword = q == null ? "" : q.replaceAll("[\\s-]+", "");
-        // 익명화 고객은 includeInactive와 관계없이 나오지 않는다 (08 05, K13)
-        List<CustomerStatus> statuses = includeInactive
-            ? List.of(CustomerStatus.ACTIVE, CustomerStatus.INACTIVE)
-            : List.of(CustomerStatus.ACTIVE);
-        Page<Customer> result = keyword.isEmpty()
+        List<CustomerStatus> statuses = statuses(includeInactive);
+        return keyword.isEmpty()
             ? customers.findByShopIdAndStatusIn(shopId, statuses, pageable)
             : customers.search(shopId, likePattern(keyword), statuses, pageable);
+    }
 
-        List<Long> customerIds = result.getContent().stream().map(Customer::getId).toList();
+    // LIMIT: CustomerReader.findVehicleRows 참고(정비소당 차량 수백~수천 대 가정, 전부 읽음)
+    @Override
+    public List<VehicleListRow> findVehicleRows(long shopId, boolean includeInactive) {
+        Map<Long, Customer> byId = customers.findByShopIdAndStatusInOrderByIdAsc(shopId, statuses(includeInactive)).stream()
+            .collect(Collectors.toMap(Customer::getId, Function.identity()));
+        if (byId.isEmpty()) {
+            return List.of();
+        }
+        return vehicles.findByShopIdAndCustomerIdInOrderByIdAsc(shopId, byId.keySet()).stream()
+            .filter(v -> includeInactive || v.isActive())
+            .sorted(Comparator.comparing(Vehicle::getId).reversed())
+            .map(v -> {
+                Customer c = byId.get(v.getCustomerId());
+                return new VehicleListRow(v.getId(), v.getPlateNumber(), v.getModel(), v.getModelYear(),
+                    v.getLatestMileage(), v.isActive(), c.getId(), c.getName(), c.getStatus(), maskPhone(c.getPhone()));
+            })
+            .toList();
+    }
+
+    private static List<CustomerStatus> statuses(boolean includeInactive) {
+        return includeInactive
+            ? List.of(CustomerStatus.ACTIVE, CustomerStatus.INACTIVE)
+            : List.of(CustomerStatus.ACTIVE);
+    }
+
+    /** 차량은 고객마다 묶어 한 번에 읽고, 응답의 {@code phone}만 마스킹한다(검색은 저장된 전체 번호, 08 0.5, F-CUS-07). */
+    private List<CustomerPage.Item> toItems(long shopId, List<Customer> found) {
+        List<Long> customerIds = found.stream().map(Customer::getId).toList();
         Map<Long, List<CustomerPage.VehicleItem>> vehiclesByCustomer = customerIds.isEmpty()
             ? Map.of()
             : vehicles.findByShopIdAndCustomerIdInOrderByIdAsc(shopId, customerIds).stream()
                 .collect(Collectors.groupingBy(Vehicle::getCustomerId,
                     Collectors.mapping(v -> new CustomerPage.VehicleItem(v.getId(), v.getPlateNumber()),
                         Collectors.toList())));
-
-        List<CustomerPage.Item> items = result.getContent().stream()
+        return found.stream()
             .map(c -> new CustomerPage.Item(c.getId(), c.getName(), maskPhone(c.getPhone()), c.isConsent(),
                 vehiclesByCustomer.getOrDefault(c.getId(), List.of()), c.getStatus()))
             .toList();
-        return new CustomerPage(items, limit.page(), limit.size(), result.getTotalElements(),
-            result.getTotalPages());
     }
 
     // LIMIT: CustomerReader.findRetentionCandidates 참고(정비소당 고객 수백 명 단위 가정, 전부 읽음)
@@ -114,7 +166,7 @@ public class CustomerService implements CustomerReader, CustomerWriter {
             .collect(Collectors.groupingBy(Vehicle::getCustomerId,
                 Collectors.mapping(CustomerService::toVehicleRef, Collectors.toList())));
         return found.stream()
-            .map(c -> new RetentionCandidate(c.getId(), c.getName(), c.getCreatedAt().toLocalDate(),
+            .map(c -> new RetentionCandidate(c.getId(), c.getName(), c.getPhone(), c.getCreatedAt().toLocalDate(),
                 byCustomer.getOrDefault(c.getId(), List.of())))
             .toList();
     }

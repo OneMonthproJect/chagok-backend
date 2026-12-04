@@ -87,8 +87,27 @@ class SecurityHeadersProdTest {
                 .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "Authorization, Content-Type"))
             .andExpect(status().isOk())
             .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED))
-            .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS, "GET,POST,PATCH,DELETE"))
+            .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS, "GET,POST,PUT,PATCH,DELETE"))
             .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS));
+    }
+
+    @Test
+    @DisplayName("PUT 사전 요청도 허용 출처에는 통과한다 — API 63 문자 템플릿 저장이 앱 최초의 PUT (P2-A2, 08 0.1)")
+    void putPreflightAllowedForAllowedOrigin() throws Exception {
+        mvc.perform(options("/api/message-templates/CYCLE").header(HttpHeaders.ORIGIN, ALLOWED)
+                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "PUT")
+                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "Authorization, Content-Type"))
+            .andExpect(status().isOk())
+            .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED));
+    }
+
+    @Test
+    @DisplayName("PUT 사전 요청도 허용하지 않은 출처에는 403")
+    void putPreflightRejectedForOtherOrigin() throws Exception {
+        mvc.perform(options("/api/message-templates/CYCLE").header(HttpHeaders.ORIGIN, "https://evil.example")
+                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "PUT"))
+            .andExpect(status().isForbidden())
+            .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
     }
 
     @Test
@@ -113,10 +132,12 @@ class SecurityHeadersProdTest {
     }
 
     @Test
-    @DisplayName("허용하지 않은 메서드(PUT)의 사전 요청은 403")
+    @DisplayName("허용하지 않은 메서드(TRACE·HEAD)의 사전 요청은 403")
     void disallowedMethodRejected() throws Exception {
-        mvc.perform(options("/api/customers").header(HttpHeaders.ORIGIN, ALLOWED)
-                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "PUT"))
-            .andExpect(status().isForbidden());
+        for (String method : new String[] {"TRACE", "HEAD"}) {
+            mvc.perform(options("/api/customers").header(HttpHeaders.ORIGIN, ALLOWED)
+                    .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, method))
+                .andExpect(status().isForbidden());
+        }
     }
 }

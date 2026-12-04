@@ -1,6 +1,8 @@
 package com.wanted.chagok.domain.part.service;
 
 import com.wanted.chagok.domain.account.api.StaffReader;
+import com.wanted.chagok.domain.customer.api.CustomerReader;
+import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.part.dto.MovementCreateRequest;
 import com.wanted.chagok.domain.part.dto.MovementCreatedResponse;
 import com.wanted.chagok.domain.part.dto.MovementResponse;
@@ -62,14 +64,16 @@ public class PartService {
     private final PartRepository partRepository;
     private final StockMovementRepository movementRepository;
     private final StaffReader staffReader;
+    private final CustomerReader customerReader;
     private final Clock clock;
     private final EntityManager entityManager;
 
     public PartService(PartRepository partRepository, StockMovementRepository movementRepository, StaffReader staffReader,
-                       Clock clock, EntityManager entityManager) {
+                       CustomerReader customerReader, Clock clock, EntityManager entityManager) {
         this.partRepository = partRepository;
         this.movementRepository = movementRepository;
         this.staffReader = staffReader;
+        this.customerReader = customerReader;
         this.clock = clock;
         this.entityManager = entityManager;
     }
@@ -249,8 +253,14 @@ public class PartService {
             PageRequest.of(limit.page(), limit.size()));
         Map<Long, String> names = staffReader.findNames(shopId,
             result.getContent().stream().map(StockMovement::getStaffId).distinct().toList());
+        // 정비 사용 이동(12 parts·84)에는 차량 번호를 붙인다 — customer.api로 한꺼번에 조회(N+1 방지, 연락처는 쓰지 않는다)
+        List<Long> vehicleIds = result.getContent().stream().map(StockMovement::getVehicleId).filter(java.util.Objects::nonNull)
+            .distinct().toList();
+        Map<Long, VehicleSummary> vehicles = vehicleIds.isEmpty() ? Map.of() : customerReader.findVehicleSummaries(shopId, vehicleIds);
         List<MovementResponse> items = result.getContent().stream()
-            .map(m -> MovementResponse.from(m, names.get(m.getStaffId())))
+            .map(m -> MovementResponse.from(m, names.get(m.getStaffId()),
+                m.getVehicleId() == null || !vehicles.containsKey(m.getVehicleId()) ? null
+                    : vehicles.get(m.getVehicleId()).plateNumber()))
             .toList();
         return new PartPageResponse<>(items, limit.page(), limit.size(), result.getTotalElements(), result.getTotalPages());
     }

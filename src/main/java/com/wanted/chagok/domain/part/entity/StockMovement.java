@@ -87,6 +87,21 @@ public class StockMovement {
         return m;
     }
 
+    /**
+     * 정비 사용(12 {@code parts}·84)이 남기는 이동. 12는 {@code MAINTENANCE_OUT}, 84는 {@code MAINTENANCE_CORRECTION}이고
+     * 차량·방문을 함께 남긴다(표의 vehicle_id·visit_key는 정비 사용일 때만 채운다). 증감은 후 − 전이다.
+     */
+    public static StockMovement maintenance(long shopId, long partId, MovementType type, BigDecimal before, BigDecimal after,
+                                            long staffId, long vehicleId, String visitKey) {
+        if (type != MovementType.MAINTENANCE_OUT && type != MovementType.MAINTENANCE_CORRECTION) {
+            throw new IllegalArgumentException("정비 사용 이동 유형만 쓴다: " + type);
+        }
+        StockMovement m = manual(shopId, partId, type, before, after, staffId, null);
+        m.vehicleId = vehicleId;
+        m.visitKey = visitKey;
+        return m;
+    }
+
     public Long getId() {
         return id;
     }

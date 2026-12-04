@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.springframework.data.annotation.CreatedDate;
@@ -29,6 +30,12 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
  * (78 정보 수정·79·80 사용 안 함/다시 쓰기·81 입출고)은 {@code @Version}을 올린다(확정값 4). 재고 상태는 저장하지 않고
  * {@link #stockStatus()}로 계산한다. 삭제는 없다 — 사용 안 함(79)만.
  */
+/**
+ * {@code @DynamicUpdate}: UPDATE에 바뀐 칼럼만 쓴다. 정비 차감·보정(12·84)은 {@code version}을 올리지 않고 벌크 갱신으로 현재고를 바꾸므로,
+ * 사장이 읽어 둔 뒤 저장하는 78·79·80이 전체 칼럼을 쓰면 그 사이 커밋된 정비 차감을 옛 값으로 덮어쓴다(version이 그대로라 WHERE를 통과).
+ * 78·79·80은 현재고·마지막 사용 시각을 바꾸지 않으므로 이 어노테이션이 있으면 그 칼럼은 쓰지 않는다(Staff와 같은 유형, #229).
+ */
+@DynamicUpdate
 @Entity
 @Table(name = "part")
 @EntityListeners(AuditingEntityListener.class)
@@ -173,6 +180,25 @@ public class Part {
             this.lastInAt = now;
         }
         return before;
+    }
+
+    /**
+     * 정비 사용(12·84)으로 현재고가 {@code stockDelta}만큼 바뀐 뒤의 수량을 돌려준다(음수 = 씀, 양수 = 되돌림). 이 엔티티는 바꾸지
+     * 않는다 — 정비 차감·보정은 {@code version}을 올리지 않는 벌크 갱신({@code PartRepository#applyUsage})으로 반영하고
+     * 행 잠금으로만 순서를 지킨다(확정값 4). 0 아래 → 409 {@code INSUFFICIENT_STOCK}({@code details}), 99,999.99 초과 → 400.
+     */
+    public BigDecimal quantityAfterUsage(BigDecimal stockDelta) {
+        BigDecimal after = currentQuantity.add(stockDelta);
+        if (after.signum() < 0) {
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("partId", id);
+            details.put("available", Quantity.plain(currentQuantity));
+            throw new BusinessException(ErrorCode.INSUFFICIENT_STOCK, details);
+        }
+        if (after.compareTo(Quantity.MAX) > 0) {
+            throw BusinessException.invalidField("parts", "현재고와 합쳐 99,999.99를 넘을 수 없습니다.");
+        }
+        return after;
     }
 
     public StockStatus stockStatus() {

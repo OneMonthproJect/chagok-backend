@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import com.wanted.chagok.domain.customer.dto.CustomerCreateRequest;
 import com.wanted.chagok.domain.customer.entity.Customer;
 import com.wanted.chagok.domain.customer.entity.Vehicle;
+import com.wanted.chagok.domain.customer.repository.CustomerConsentHistoryRepository;
 import com.wanted.chagok.domain.customer.repository.CustomerRepository;
 import com.wanted.chagok.domain.customer.repository.VehicleRepository;
 import com.wanted.chagok.domain.customer.service.CustomerService;
@@ -37,6 +38,7 @@ class CustomerServiceModelYearTest {
 
     private static final long SHOP = 3L;
     private static final long CUSTOMER = 11L;
+    private static final long STAFF = 7L;
 
     // 2026-11-24 15:00 (Asia/Seoul) → 연식 상한 2027
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-24T06:00:00Z"), ClockConfig.SEOUL);
@@ -47,8 +49,11 @@ class CustomerServiceModelYearTest {
     @Mock
     private VehicleRepository vehicles;
 
+    @Mock
+    private CustomerConsentHistoryRepository consentHistories;
+
     private CustomerService service() {
-        return new CustomerService(customers, vehicles, clock);
+        return new CustomerService(customers, vehicles, consentHistories, clock);
     }
 
     private static CustomerCreateRequest.VehicleInput vehicle(Integer modelYear) {
@@ -83,9 +88,9 @@ class CustomerServiceModelYearTest {
     @DisplayName("06 등록: 상한(현재 연도+1)은 통과, 그보다 크면 400이고 필드 이름은 vehicle.modelYear, 고객·차량 모두 저장하지 않는다")
     void registerUpperBound() {
         stubSaves();
-        assertThatCode(() -> service().register(SHOP, registerRequest(2027))).doesNotThrowAnyException();
+        assertThatCode(() -> service().register(SHOP, STAFF, registerRequest(2027))).doesNotThrowAnyException();
 
-        assertModelYearError(() -> service().register(SHOP, registerRequest(2028)), "vehicle.modelYear");
+        assertModelYearError(() -> service().register(SHOP, STAFF, registerRequest(2028)), "vehicle.modelYear");
 
         // 통과한 한 번만 저장되었고, 상한을 넘긴 요청은 고객도 저장하지 않았다
         verify(customers).save(any(Customer.class));
@@ -97,7 +102,7 @@ class CustomerServiceModelYearTest {
     void registerWithoutModelYear() {
         stubSaves();
 
-        assertThatCode(() -> service().register(SHOP, registerRequest(null))).doesNotThrowAnyException();
+        assertThatCode(() -> service().register(SHOP, STAFF, registerRequest(null))).doesNotThrowAnyException();
     }
 
     @Test

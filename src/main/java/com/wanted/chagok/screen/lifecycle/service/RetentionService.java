@@ -127,7 +127,7 @@ public class RetentionService {
      * 낙관적 락이 충돌하면 409 {@code CONCURRENT_MODIFICATION}이다.
      */
     @Transactional
-    public AnonymizeResponse anonymize(long shopId, long customerId) {
+    public AnonymizeResponse anonymize(long shopId, long staffId, long customerId) {
         RetentionCandidate customer = customerWriter.lockCustomerForAnonymize(shopId, customerId);
         List<Long> vehicleIds = customer.vehicles().stream().map(VehicleRef::vehicleId).toList();
         LocalDate base = baseDate(customer, maintenanceReader.findVisitDates(shopId, vehicleIds)).baseDate();
@@ -135,7 +135,7 @@ public class RetentionService {
             throw new BusinessException(ErrorCode.RETENTION_NOT_REACHED);
         }
         requireNoActiveReservation(shopId, vehicleIds);
-        LocalDateTime anonymizedAt = customerWriter.anonymizeCustomer(shopId, customerId);
+        LocalDateTime anonymizedAt = customerWriter.anonymizeCustomer(shopId, staffId, customerId);
         // 연락 기록 memo는 비운다(PM 답 2026-12-01). 정비·예약 메모는 보존한다. 같은 트랜잭션이라 함께 취소된다
         contactWriter.clearMemosForAnonymization(shopId, customerId);
         AuditLog.ok(Event.CUSTOMER_ANONYMIZED, AuditLog.customer(customerId));

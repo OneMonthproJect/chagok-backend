@@ -74,7 +74,7 @@ class ReservationStartServiceTest {
     private ItemReader itemReader;
 
     private ReservationService service() {
-        return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, clock);
+        return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, null, clock);
     }
 
     private static Reservation reservation(long id, long shopId, long vehicleId, LocalDateTime at,

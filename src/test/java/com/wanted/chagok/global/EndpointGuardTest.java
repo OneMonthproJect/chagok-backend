@@ -248,6 +248,34 @@ class EndpointGuardTest {
     }
 
     @Test
+    @DisplayName("77~81 부품 등록·수정·사용 안 함·다시 쓰기·입출고는 사장만: 정비사·서비스 관리자 403, 토큰 없음 401, 사장은 보안을 통과 (chagok-docs#335 E4)")
+    void parts77to81_ownerOnly() throws Exception {
+        String[] ownerOnlyPosts = {"/api/parts", "/api/parts/999999/deactivate", "/api/parts/999999/activate",
+            "/api/parts/999999/movements"};
+        for (String path : ownerOnlyPosts) {
+            expectError(postJson(path, "{}", null), 401, "AUTH_REQUIRED");
+            expectError(postJson(path, "{}", mechanicToken()), 403, "FORBIDDEN");
+            expectError(postJson(path, "{}", adminToken()), 403, "FORBIDDEN");
+        }
+        // 사장은 보안을 통과한다: 77 빈 본문 400, 79 version 없음 400
+        expectValidationError(postJson("/api/parts", "{}", ownerToken()));
+        expectValidationError(postJson("/api/parts/999999/deactivate", "{}", ownerToken()));
+        String body = "{\"name\":\"x\",\"version\":0}";
+        expectError(mvc.perform(patch("/api/parts/999999").header("Authorization", mechanicToken())
+            .contentType(MediaType.APPLICATION_JSON).content(body)), 403, "FORBIDDEN");
+        expectError(mvc.perform(patch("/api/parts/999999").header("Authorization", adminToken())
+            .contentType(MediaType.APPLICATION_JSON).content(body)), 403, "FORBIDDEN");
+        expectError(mvc.perform(patch("/api/parts/999999").header("Authorization", ownerToken())
+            .contentType(MediaType.APPLICATION_JSON).content(body)), 404, "NOT_FOUND");
+        // 75·76·82 조회는 정비사도 쓴다(확정값 2 — 정비사는 S-08·S-11 부품 선택 칸에서 현재고를 본다). 서비스 관리자는 403(X16)
+        mvc.perform(get("/api/parts").header("Authorization", mechanicToken())).andExpect(status().isOk());
+        expectError(mvc.perform(get("/api/parts/999999").header("Authorization", mechanicToken())), 404, "NOT_FOUND");
+        expectError(mvc.perform(get("/api/parts/999999/movements").header("Authorization", mechanicToken())),
+            404, "NOT_FOUND");
+        expectError(mvc.perform(get("/api/parts").header("Authorization", adminToken())), 403, "FORBIDDEN");
+    }
+
+    @Test
     @DisplayName("61 GET /api/vehicle-models는 사장·정비사 200(차량 없는 정비소는 빈 목록·0), 서비스 관리자 403, 토큰 없음 401 (chagok-docs#317)")
     void vehicleModels61_roles() throws Exception {
         for (String token : new String[] {ownerToken(), mechanicToken()}) {

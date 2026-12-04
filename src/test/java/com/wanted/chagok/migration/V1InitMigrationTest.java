@@ -53,7 +53,7 @@ import org.springframework.transaction.annotation.Transactional;
  * {@code ck_reservation_canceled_at_status}). 값 규칙은 V5 테스트가 따로 본다.
  * V6(#207)에서 옮긴 것: V1-1(테이블 14개: {@code message_template}, 버전 목록에 6)·V1-2(단일 FK 19개, UNIQUE)·V1-12(칼럼 목록,
  * CHECK 이름 {@code ck_message_template_type})·V1-13(타임스탬프 칼럼 19개). 값 규칙은 V6 테스트가 따로 본다.
- * V7(P2-B5, #210)에서 옮긴 것: V1-1(테이블 15개, 버전 목록에 7)·V1-2(복합 FK 13개·단일 FK 20개, 인덱스)·V1-12(이력 표 칼럼,
+ * V7(P2-B5, #210)에서 옮긴 것: V1-1(테이블 15개, 버전 목록에 7)·V1-2(복합 FK 12개·단일 FK 21개, 인덱스)·V1-12(이력 표 칼럼,
  * CHECK 이름 {@code ck_customer_consent_history_source}). 이력 표는 {@code created_at}·{@code updated_at}이 없어 V1-13 개수는 그대로다.
  * 값 규칙은 V7 테스트가 따로 본다.
  * 명세가 바뀐 만큼만 옮기는 것이고 검증을 약하게 하는 것이 아니다(CONVENTIONS 12장).
@@ -182,7 +182,7 @@ class V1InitMigrationTest {
         }
 
         Map<String, String> expectedComposite = new TreeMap<>(Map.ofEntries(
-            // 복합 FK 13개 (07 5.1): 기존 6개 + 담당 정비사 2개 (D-51·D-57) + 이력 표 2개 (V2) + 연락 기록 1개 (V3) + 동의 이력 2개 (V7)
+            // 복합 FK 12개 (07 5.1): 기존 6개 + 담당 정비사 2개 (D-51·D-57) + 이력 표 2개 (V2) + 연락 기록 1개 (V3) + 동의 이력 고객 1개 (V7)
             Map.entry("fk_vehicle_customer", "vehicle(shop_id,customer_id)->customer(shop_id,id)"),
             Map.entry("fk_maintenance_record_vehicle", "maintenance_record(shop_id,vehicle_id)->vehicle(shop_id,id)"),
             Map.entry("fk_maintenance_record_service_item",
@@ -199,11 +199,9 @@ class V1InitMigrationTest {
             Map.entry("fk_reservation_revision_reservation",
                 "reservation_revision(shop_id,reservation_id)->reservation(shop_id,id)"),
             Map.entry("fk_contact_log_customer", "contact_log(shop_id,customer_id)->customer(shop_id,id)"),
-            // V7 (P2-B5): 동의 이력의 고객·직원
+            // V7 (P2-B5): 동의 이력의 고객 (요청 값이라 복합)
             Map.entry("fk_customer_consent_history_customer",
-                "customer_consent_history(shop_id,customer_id)->customer(shop_id,id)"),
-            Map.entry("fk_customer_consent_history_staff",
-                "customer_consent_history(shop_id,changed_by_staff_id)->staff(shop_id,id)")));
+                "customer_consent_history(shop_id,customer_id)->customer(shop_id,id)")));
 
         Map<String, String> expectedSingle = new TreeMap<>(Map.ofEntries(
             // 단일 FK: shop_id 13개 (이력 표 2개 + V3 표 2개 + V6 message_template + V7 동의 이력 포함)
@@ -220,7 +218,7 @@ class V1InitMigrationTest {
             Map.entry("fk_terms_agreement_shop", "terms_agreement(shop_id)->shop(id)"),
             Map.entry("fk_message_template_shop", "message_template(shop_id)->shop(id)"),
             Map.entry("fk_customer_consent_history_shop", "customer_consent_history(shop_id)->shop(id)"),
-            // 단일 FK: 계정(토큰 값) 6개 — 예약 등록자, 이력 수정자 2개, 연락 기록자, 약관 동의자, 문구 수정자(V6). platform_admin 1개
+            // 단일 FK: 계정(토큰 값) 7개 — 예약 등록자, 이력 수정자 2개, 연락 기록자, 약관 동의자, 문구 수정자(V6), 동의 이력 변경자(V7). platform_admin 1개
             Map.entry("fk_reservation_staff", "reservation(created_by_staff_id)->staff(id)"),
             Map.entry("fk_maintenance_record_revision_staff",
                 "maintenance_record_revision(changed_by_staff_id)->staff(id)"),
@@ -228,10 +226,11 @@ class V1InitMigrationTest {
             Map.entry("fk_contact_log_staff", "contact_log(staff_id)->staff(id)"),
             Map.entry("fk_terms_agreement_staff", "terms_agreement(staff_id)->staff(id)"),
             Map.entry("fk_message_template_staff", "message_template(updated_by_staff_id)->staff(id)"),
+            Map.entry("fk_customer_consent_history_staff", "customer_consent_history(changed_by_staff_id)->staff(id)"),
             Map.entry("fk_shop_platform_admin", "shop(created_by_admin_id)->platform_admin(id)")));
 
-        assertThat(expectedComposite).hasSize(13);
-        assertThat(expectedSingle).hasSize(20);
+        assertThat(expectedComposite).hasSize(12);
+        assertThat(expectedSingle).hasSize(21);
         Map<String, String> expected = new TreeMap<>(expectedComposite);
         expected.putAll(expectedSingle);
         assertThat(actual).isEqualTo(expected);
@@ -302,11 +301,11 @@ class V1InitMigrationTest {
         assertThat(indexColumns("message_template", "idx_message_template_updated_by_staff_id"))
             .isEqualTo("updated_by_staff_id");
 
-        // V7 인덱스 (P2-B5, #210). 고객 복합 FK 인덱스이자 한 고객 이력 최신순 조회용, 직원 복합 FK 인덱스
+        // V7 인덱스 (P2-B5, #210). 고객 복합 FK 인덱스이자 한 고객 이력 최신순 조회용, 직원 단일 FK 인덱스
         assertThat(indexColumns("customer_consent_history", "idx_customer_consent_history_shop_id_customer_id_changed_at"))
             .isEqualTo("shop_id,customer_id,changed_at");
-        assertThat(indexColumns("customer_consent_history", "idx_customer_consent_history_shop_id_staff_id"))
-            .isEqualTo("shop_id,changed_by_staff_id");
+        assertThat(indexColumns("customer_consent_history", "idx_customer_consent_history_changed_by_staff_id"))
+            .isEqualTo("changed_by_staff_id");
     }
 
     @Test
@@ -887,11 +886,12 @@ class V1InitMigrationTest {
 
         assertRejectedBy(CHECK_VIOLATION, "ck_customer_consent_history_source", CONSENT_HISTORY_SQL,
             shopA, customerA, true, NOW, staffA, "IMPORT");
-        // 복합 FK: B 정비소 고객·직원을 A 정비소 이력에 넣을 수 없다
+        // 고객은 복합 FK: B 정비소 고객을 A 정비소 이력에 넣을 수 없다
         assertRejectedBy(FK_VIOLATION, "fk_customer_consent_history_customer", CONSENT_HISTORY_SQL,
             shopA, customerB, true, NOW, staffA, "UPDATE");
+        // 직원은 토큰 값이라 단일 FK(07 5.1): 정비소 일치는 DB가 아니라 토큰이 보장하고, 없는 직원 id만 막는다
         assertRejectedBy(FK_VIOLATION, "fk_customer_consent_history_staff", CONSENT_HISTORY_SQL,
-            shopA, customerA, true, NOW, staffB, "UPDATE");
+            shopA, customerA, true, NOW, 999_999_999L, "UPDATE");
         // 필수 칼럼
         assertRejected(COLUMN_CANNOT_BE_NULL, CONSENT_HISTORY_SQL, shopA, customerA, null, NOW, staffA, "UPDATE");
         assertRejected(COLUMN_CANNOT_BE_NULL, CONSENT_HISTORY_SQL, shopA, customerA, true, null, staffA, "UPDATE");

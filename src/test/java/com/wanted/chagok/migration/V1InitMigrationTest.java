@@ -227,10 +227,12 @@ class V1InitMigrationTest {
             Map.entry("fk_terms_agreement_staff", "terms_agreement(staff_id)->staff(id)"),
             Map.entry("fk_message_template_staff", "message_template(updated_by_staff_id)->staff(id)"),
             Map.entry("fk_customer_consent_history_staff", "customer_consent_history(changed_by_staff_id)->staff(id)"),
-            Map.entry("fk_shop_platform_admin", "shop(created_by_admin_id)->platform_admin(id)")));
+            Map.entry("fk_shop_platform_admin", "shop(created_by_admin_id)->platform_admin(id)"),
+            // V10 (P2-E2 3단계, #233): 「예약함」 연락에서 등록한 예약 → 그 연락. 정비소 격리는 서버 조회 조건, FK는 존재만 보장
+            Map.entry("fk_reservation_contact_log", "reservation(contact_log_id)->contact_log(id)")));
 
         assertThat(expectedComposite).hasSize(12);
-        assertThat(expectedSingle).hasSize(21);
+        assertThat(expectedSingle).hasSize(22);
         Map<String, String> expected = new TreeMap<>(expectedComposite);
         expected.putAll(expectedSingle);
         assertThat(actual).isEqualTo(expected);
@@ -265,7 +267,9 @@ class V1InitMigrationTest {
             Map.entry("uk_terms_agreement_shop_id_terms_version", "terms_agreement(shop_id,terms_version)"),
             Map.entry("uk_message_template_shop_id_type", "message_template(shop_id,type)"),
             Map.entry("uk_reservation_item_reservation_id_service_item_id",
-                "reservation_item(reservation_id,service_item_id)"))));
+                "reservation_item(reservation_id,service_item_id)"),
+            // V10 (#233): 연락 하나에 예약 하나 (NULL은 여러 개 가능)
+            Map.entry("uk_reservation_contact_log_id", "reservation(contact_log_id)"))));
         assertThat(actualUniques.values().stream().filter(v -> v.endsWith("(shop_id,id)")))
             .containsExactlyInAnyOrder("staff(shop_id,id)", "customer(shop_id,id)", "service_item(shop_id,id)",
                 "vehicle(shop_id,id)", "maintenance_record(shop_id,id)", "reservation(shop_id,id)");
@@ -466,10 +470,10 @@ class V1InitMigrationTest {
             Map.entry("maintenance_record", List.of("id", "shop_id", "vehicle_id", "service_item_id", "visit_key",
                 "record_date", "mileage", "record_type", "source", "staff_id", "memo", "created_at",
                 "inspect_result", "version", "updated_at")),
-            // V5 (#224): canceled_at
+            // V5 (#224): canceled_at · V10 (#233): cancel_reason · contact_log_id
             Map.entry("reservation", List.of("id", "shop_id", "vehicle_id", "reserved_at", "status", "purpose_other",
                 "purpose_memo", "assignee_staff_id", "created_by_staff_id", "version", "created_at", "updated_at",
-                "canceled_at")),
+                "canceled_at", "cancel_reason", "contact_log_id")),
             Map.entry("reservation_item", List.of("id", "shop_id", "reservation_id", "service_item_id", "created_at")),
             // V2 이력 표 (07 4.1·4.2)
             Map.entry("maintenance_record_revision", List.of("id", "shop_id", "record_id", "revision_no",
@@ -529,6 +533,10 @@ class V1InitMigrationTest {
 
         // 10) V7 CHECK (#210): 동의 이력 출처 3개 값
         assertThat(checkClause("ck_customer_consent_history_source")).contains("REGISTER", "UPDATE", "ANONYMIZE");
+
+        // 11) V10 CHECK (#233): 취소 사유는 CANCELED 예약에만, 5개 값
+        assertThat(checkClause("ck_reservation_cancel_reason")).contains("cancel_reason", "CANCELED",
+            "CUSTOMER_SCHEDULE", "DONE_ELSEWHERE", "NOT_NEEDED", "SHOP_SCHEDULE", "OTHER");
     }
 
     @Test

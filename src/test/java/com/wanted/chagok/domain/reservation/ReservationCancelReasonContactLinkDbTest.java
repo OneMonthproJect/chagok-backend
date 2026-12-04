@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -126,8 +126,10 @@ class ReservationCancelReasonContactLinkDbTest {
         long reserved = insert("INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, assignee_staff_id, created_by_staff_id, created_at, "
             + "updated_at) VALUES (" + shopA + ", " + vehicleA2 + ", '" + TODAY.plusDays(5).atTime(9, 0) + "', 'RESERVED', " + staffA + ", " + staffA
             + ", NOW(), NOW())");
+        // MySQL CHECK 위반(3819)은 Spring이 DataIntegrityViolationException으로 바꾸지 않는다 — 제약 이름으로 좁힌다
         assertThatThrownBy(() -> jdbc.update("UPDATE reservation SET cancel_reason = 'OTHER' WHERE id = ?", reserved))
-            .isInstanceOf(DataIntegrityViolationException.class);
+            .isInstanceOf(DataAccessException.class)
+            .hasMessageContaining("ck_reservation_cancel_reason");
     }
 
     @Test

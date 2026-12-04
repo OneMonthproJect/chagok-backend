@@ -106,10 +106,11 @@ class AccountFlowDbTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"termsVersion\":\"" + TestTermsAgreement.CURRENT_VERSION + "\"}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.shopId").value(shopA));
-        // 두 번 눌러도 기록 하나
+        // 동의하면 곧바로 5번 단계라 다시 누르면 52도 막힌다(P2-E1 계약 3장 허용 표에 52 없음). 기록은 하나 그대로
         mvc.perform(post("/api/me/terms-agreement").header("Authorization", token)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"termsVersion\":\"" + TestTermsAgreement.CURRENT_VERSION + "\"}"))
-            .andExpect(status().isOk());
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("SHOP_PROFILE_REQUIRED"));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM terms_agreement WHERE shop_id = ?", Long.class, shopA)).isEqualTo(1L);
 
         // 같은 토큰: 이제 사업장 필수정보 단계(P2-E1, 08 0.6 새 5번). 03·67은 열려 있고 업무 API는 막힌다

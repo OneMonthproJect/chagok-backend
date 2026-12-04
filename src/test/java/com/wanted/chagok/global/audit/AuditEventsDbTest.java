@@ -13,6 +13,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.jayway.jsonpath.JsonPath;
 import com.wanted.chagok.global.auth.TestJwts;
+import com.wanted.chagok.global.auth.TestShopProfile;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -93,6 +94,7 @@ class AuditEventsDbTest {
         mechA = insertStaff(shopA, "am_" + suffix, "김정비", "MECHANIC");
         mechB = insertStaff(shopA, "an_" + suffix, "이정비", "MECHANIC");
         TestTermsAgreement.agreeShop(jdbc, shopA);
+        TestShopProfile.complete(jdbc, shopA);
         jdbc.update("INSERT INTO platform_admin (login_id, password_hash, name, created_at) VALUES (?, ?, ?, ?)",
             "aa_" + suffix, passwordEncoder.encode(PASSWORD), "운영관리자", LocalDateTime.now());
         adminId = lastInsertId();

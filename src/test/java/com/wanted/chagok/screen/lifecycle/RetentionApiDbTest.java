@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.jayway.jsonpath.JsonPath;
 import com.wanted.chagok.global.auth.TestJwts;
+import com.wanted.chagok.global.auth.TestShopProfile;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import com.wanted.chagok.global.config.ClockConfig;
 import java.nio.charset.StandardCharsets;
@@ -90,7 +91,9 @@ class RetentionApiDbTest {
         mechanic = insertStaff(shopA, "rm_" + suffix, "MECHANIC");
         ownerB = insertStaff(shopB, "rb_" + suffix, "OWNER");
         TestTermsAgreement.agreeShop(jdbc, shopA);
+        TestShopProfile.complete(jdbc, shopA);
         TestTermsAgreement.agreeShop(jdbc, shopB);
+        TestShopProfile.complete(jdbc, shopB);
         itemA = insertAndGetId("INSERT INTO service_item (shop_id, code, name, cycle_months, cycle_km, active, sort_order, created_at) "
             + "VALUES (?, 'OIL', '엔진오일', 6, 10000, TRUE, 1, NOW())", shopA);
     }

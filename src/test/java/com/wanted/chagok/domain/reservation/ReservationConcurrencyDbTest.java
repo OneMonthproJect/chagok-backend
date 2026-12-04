@@ -96,6 +96,7 @@ class ReservationConcurrencyDbTest {
         itemX = insertItem("ITEM_X", 2);
         itemY = insertItem("ITEM_Y", 3);
         com.wanted.chagok.global.auth.TestTermsAgreement.agreeShop(jdbc, shopId);
+        com.wanted.chagok.global.auth.TestShopProfile.complete(jdbc, shopId);
     }
 
     @AfterEach

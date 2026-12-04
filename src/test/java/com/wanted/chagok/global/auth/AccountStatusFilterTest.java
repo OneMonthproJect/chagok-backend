@@ -135,6 +135,19 @@ class AccountStatusFilterTest {
     }
 
     @Test
+    void 사업장정보_미완료_상태는_열어_둔_경로의_변형도_막는다() throws Exception {
+        status(AccountStatus.SHOP_PROFILE_REQUIRED);
+        // 정확히 같은 메서드·경로만 연다(접두·끝 슬래시·다른 메서드는 막음) — 정규화·접두 매칭이 들어오면 여기서 잡는다
+        for (String[] api : new String[][] {{"GET", "/api/shop/profile/"}, {"POST", "/api/shop/profile"},
+            {"DELETE", "/api/shop/business-hours"}, {"POST", "/api/shop/address-search"}, {"GET", "/api/shop/profile/extra"}}) {
+            Result blocked = run(api[0], api[1]);
+            assertThat(blocked.passed()).as("%s %s", api[0], api[1]).isFalse();
+            assertThat(blocked.body()).contains("SHOP_PROFILE_REQUIRED");
+        }
+        assertThat(run("GET", "/api/shop/address-search").passed()).isTrue();
+    }
+
+    @Test
     void 메서드가_다르면_열어_둔_경로여도_막는다() throws Exception {
         status(AccountStatus.PASSWORD_CHANGE_REQUIRED);
         assertThat(run("POST", "/api/me").passed()).isFalse();

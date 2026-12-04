@@ -6,6 +6,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * P2-E1 08 0.6 새 5번: 사업장 필수정보를 채우지 않은 정비소의 사장은 업무 API에서 403 {@code SHOP_PROFILE_REQUIRED}다. 시험이 넣은 정비소·시연 시드
  * 정비소에는 완료 시각이 없으므로, 사장으로 업무 API를 부르는 DB 테스트는 약관 동의({@link TestTermsAgreement})와 함께 이 도우미로 완료 상태를
  * 만든다(테스트 트랜잭션 안, 끝나면 롤백). 입력 흐름 자체는 {@code ShopProfileDbTest}가 본다.
+ * <p>가드 통과용이다: 완료 시각만 채우고 대표자·주소·운영시간 같은 필수정보는 채우지 않으므로 67 {@code missingFields}는 그대로 남는다.
  */
 public final class TestShopProfile {
 

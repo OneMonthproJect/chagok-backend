@@ -82,6 +82,8 @@ public class BusinessHoursScreenService {
         }
         record Hit(ReservationStat reservation, HoursConflictReason reason) {
         }
+        // LIMIT: 지금부터 끝(9999-12-31)까지 그 정비소 예약을 모두 읽은 뒤 RESERVED·걸린 것만 거르고 50건으로 자른다.
+        // 미래 예약이 아주 많은 정비소에서만 부담 — 그때 reservation.api에 상태·범위 조건 조회를 더한다(PR 본문 「단순화 기록」)
         List<Hit> hits = reservationReader.findStatsInPeriod(shopId, from, toExclusive).stream()
             .filter(r -> RESERVED.equals(r.status()))
             .map(r -> calendar.get().conflictAt(r.reservedAt()).map(reason -> new Hit(r, reason)))

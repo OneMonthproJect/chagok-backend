@@ -110,8 +110,7 @@ public class BriefingService {
         matched.forEach(item -> customers.add(item.customerId()));
         List<TaskItem> items = matched.stream().limit(LIST_LIMIT)
             .map(item -> new TaskItem(null, item.customerId(), item.customerName(), item.vehicleId(), item.plateNumber(),
-                item.targetItems().stream().map(TargetListResponse.TargetItem::nextDueDate).filter(Objects::nonNull)
-                    .min(Comparator.naturalOrder()).orElse(null)))
+                earliestDueDate(item)))
             .toList();
         int distinct = (int) matched.stream().map(TargetListResponse.Item::customerId).distinct().count();
         return kind == ItemStatus.DUE
@@ -119,6 +118,17 @@ public class BriefingService {
                 "재점검 기한이 지났는데(도래) 예약이 없고 최근 30일 연락 기록이 없는 차량", items)
             : new Task("SOON_NOT_CONTACTED", matched.size(), distinct, "CUSTOMER",
                 "재점검이 다가오는데(임박) 예약이 없고 최근 30일 연락 기록이 없는 차량", items);
+    }
+
+    /**
+     * 08 8.9 {@code tasks[].items[].date}(null 없음) — 그 차량 대상 항목의 가장 이른 다음 정비일. 14 대상 항목은 도래·임박뿐이고(TargetService),
+     * cycle은 미확인일 때만 다음 정비일을 비우므로 값이 늘 있다. 없으면 그 전제가 깨진 것이라 null을 내보내지 않고 실패시킨다.
+     */
+    private static LocalDate earliestDueDate(TargetListResponse.Item item) {
+        return item.targetItems().stream().map(TargetListResponse.TargetItem::nextDueDate).filter(Objects::nonNull)
+            .min(Comparator.naturalOrder())
+            .orElseThrow(() -> new IllegalStateException(
+                "도래·임박 대상 항목에 다음 정비일이 없습니다(cycle 결과 전제 위반): vehicleId=" + item.vehicleId()));
     }
 
     /** 미연락 대상이면 그 차량의 가장 급한 상태(도래 우선), 아니면 null */

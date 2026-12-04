@@ -90,6 +90,17 @@ public interface ReservationReader {
                                                       Map<Long, List<LocalDate>> visitDates);
 
     /**
+     * 「노쇼 후 미예약」의 예약·방문 판정 (P2-E2, 57 {@code NO_SHOW_NOT_FOLLOWED}, 계약 chagok-docs#335 issuecomment-7406155741 2장).
+     * {@link #findCanceledNotRebooked}와 같은 판정 한 곳을 기준 예약만 노쇼로 바꿔 쓴다: {@code noShows} 중 노쇼 예약만 보고, 그 차량에서 가장 나중에
+     * 등록한 노쇼 예약을 등록한 시각 이후 등록된 취소·노쇼 아닌 예약도, 그 노쇼 예약 날짜 이후 방문도 없으면 남긴다. 연락 기록으로 빼는 것은
+     * 호출하는 쪽이 한다(이 도메인은 연락을 판정하지 않는다).
+     *
+     * @return 남은 차량 → 기준 노쇼 예약, 기준 예약 시각이 늦은 순
+     */
+    Map<Long, ReservationStat> findNoShowNotRebooked(long shopId, Collection<ReservationStat> noShows,
+                                                    Map<Long, List<LocalDate>> visitDates);
+
+    /**
      * 취소 시각(㉑ {@code canceled_at}) 기준 취소 집계 (58 {@code cancellations}, 계약 chagok-docs#317 issuecomment-7371208653).
      * {@code canceled} 중 취소 예약만 본다. 취소 시각이 없으면 {@code withoutTime}으로만 세고, 14일 안 재예약은 같은 차량에 등록 시각 ≥ 취소 시각인
      * 취소·노쇼 아닌 예약으로 가른다. 「취소 후 미재예약」({@link #findCanceledNotRebooked})과 다른 지표다. 차량 예약은 이 메서드가 한 번에 읽는다.

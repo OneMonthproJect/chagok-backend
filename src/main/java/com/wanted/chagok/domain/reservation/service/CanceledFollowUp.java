@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /**
  * 「취소 후 미재예약」 판정 한 곳 (P1-보완 04, 57 {@code CANCELED_NOT_REBOOKED}·58 {@code canceledNotRebooked}, chagok-docs#317).
@@ -32,11 +33,25 @@ final class CanceledFollowUp {
     static Map<Long, ReservationStat> notRebooked(Collection<ReservationStat> canceled,
                                                          Collection<ReservationStat> vehicleReservations,
                                                          Map<Long, List<LocalDate>> visitDates) {
+        return notRebooked(ReservationStat::canceled, canceled, vehicleReservations, visitDates);
+    }
+
+    /**
+     * 같은 판정을 기준 예약의 종류만 바꿔 쓴다(P2-E2 57 {@code NO_SHOW_NOT_FOLLOWED}는 노쇼 예약이 기준, chagok-docs#335 issuecomment-7406155741 2장).
+     * 재예약·방문 판정은 위와 같다 — 기준 예약을 등록한 시각 이후(같은 시각 포함) 등록된 취소·노쇼 아닌 예약, 기준 예약 날짜 이후 방문.
+     *
+     * @param isBase     기준 예약인지(취소 = {@link ReservationStat#canceled}, 노쇼 = {@link ReservationStat#noShow})
+     * @param candidates 기간 안 예약 시각의 예약들(기준이 아닌 것은 건너뛴다)
+     */
+    static Map<Long, ReservationStat> notRebooked(Predicate<ReservationStat> isBase,
+                                                  Collection<ReservationStat> candidates,
+                                                  Collection<ReservationStat> vehicleReservations,
+                                                  Map<Long, List<LocalDate>> visitDates) {
         Comparator<ReservationStat> registered = Comparator.comparing(ReservationStat::createdAt)
             .thenComparing(ReservationStat::reservedAt).thenComparing(ReservationStat::reservationId);
         Map<Long, ReservationStat> latestCanceled = new LinkedHashMap<>();
-        for (ReservationStat r : canceled) {
-            if (!r.canceled()) {
+        for (ReservationStat r : candidates) {
+            if (!isBase.test(r)) {
                 continue;
             }
             latestCanceled.merge(r.vehicleId(), r, (a, b) -> registered.compare(a, b) >= 0 ? a : b);

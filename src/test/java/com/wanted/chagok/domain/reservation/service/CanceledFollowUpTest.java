@@ -97,4 +97,25 @@ class CanceledFollowUpTest {
         ReservationStat live = r(1, 10, "2026-11-10T10:00", "RESERVED");
         assertThat(CanceledFollowUp.notRebooked(List.of(live), List.of(live), Map.of())).isEmpty();
     }
+
+    @Test
+    @DisplayName("P2-E2 노쇼 후 미예약: 같은 판정을 노쇼 기준으로 — 가장 나중에 등록한 노쇼가 기준, 그 뒤 등록된 취소·노쇼 아닌 예약·노쇼 날짜 이후 방문이면 빠지고 "
+        + "취소된 재예약은 예약으로 치지 않으며, 취소 예약은 기준이 아니다")
+    void noShowBaseUsesSameRule() {
+        ReservationStat ns1 = r(1, 10, "2026-11-20T10:00", "NO_SHOW", "2026-11-15T09:00");
+        ReservationStat ns1Later = r(2, 10, "2026-11-22T10:00", "NO_SHOW", "2026-11-16T09:00");     // 같은 차량 두 번 → 하나, 나중 것이 기준
+        ReservationStat ns2 = r(3, 20, "2026-11-18T10:00", "NO_SHOW", "2026-11-12T09:00");
+        ReservationStat rebooked = r(4, 20, "2026-11-25T10:00", "RESERVED", "2026-11-18T12:00");    // 노쇼 뒤 예약 → 빠짐
+        ReservationStat ns3 = r(5, 30, "2026-11-19T10:00", "NO_SHOW", "2026-11-12T09:00");
+        ReservationStat canceledRebook = r(6, 30, "2026-11-26T10:00", "CANCELED", "2026-11-20T09:00"); // 취소된 재예약 → 예약 아님
+        ReservationStat ns4 = r(7, 40, "2026-11-17T10:00", "NO_SHOW", "2026-11-12T09:00");
+        ReservationStat canceledOnly = r(8, 50, "2026-11-21T10:00", "CANCELED", "2026-11-12T09:00");  // 취소는 노쇼 기준이 아님
+        List<ReservationStat> all = List.of(ns1, ns1Later, ns2, rebooked, ns3, canceledRebook, ns4, canceledOnly);
+        Map<Long, List<LocalDate>> visits = Map.of(40L, List.of(LocalDate.parse("2026-11-17")));     // 노쇼 날 방문 → 확인됨
+
+        Map<Long, ReservationStat> result = CanceledFollowUp.notRebooked(ReservationStat::noShow, all, all, visits);
+
+        assertThat(result.keySet()).containsExactly(10L, 30L); // 기준 노쇼 예약 시각이 늦은 순
+        assertThat(result.get(10L).reservationId()).isEqualTo(2);
+    }
 }

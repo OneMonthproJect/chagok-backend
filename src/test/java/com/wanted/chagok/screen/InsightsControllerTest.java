@@ -65,16 +65,33 @@ class InsightsControllerTest {
     }
 
     @Test
-    @DisplayName("57: 사장은 토큰 shopId로 조회하고 tasks·distinctCustomerCount·slots 모양, 연락처 키 없음")
+    @DisplayName("57: 사장은 토큰 shopId로 조회하고 date·today·tasks·topTask·distinctCustomerCount·inventory·slots 모양(P2-E2 확장 포함), 연락처 키 없음")
     void briefing_ownerShape() throws Exception {
-        when(briefingService.getBriefing(1L)).thenReturn(new BriefingResponse(TODAY,
+        java.util.Map<String, Integer> byStatus = new java.util.LinkedHashMap<>();
+        byStatus.put("RESERVED", 2);
+        byStatus.put("IN_PROGRESS", 1);
+        byStatus.put("COMPLETED", 0);
+        byStatus.put("CANCELED", 1);
+        byStatus.put("NO_SHOW", 0);
+        when(briefingService.getBriefing(1L)).thenReturn(new BriefingResponse(TODAY, new BriefingResponse.Today(byStatus, 3),
             List.of(new BriefingResponse.Task("DUE_NOT_CONTACTED", 2, 1, "CUSTOMER", "이유",
                 List.of(new BriefingResponse.TaskItem(null, 10, "최지은", 11L, "12가0011", TODAY.minusDays(3))))),
-            1, new BriefingResponse.Slots(List.of(new BriefingResponse.Day(TODAY.plusDays(1), 0)), List.of(TODAY.plusDays(1)), "안내")));
+            "DUE_NOT_CONTACTED", 1, new BriefingResponse.Inventory(12, 1, 2),
+            new BriefingResponse.Slots(List.of(new BriefingResponse.Day(TODAY.plusDays(1), 0, false),
+                new BriefingResponse.Day(TODAY.plusDays(2), 0, true)), List.of(TODAY.plusDays(1)), "안내")));
 
         mvc.perform(get("/api/insights/briefing").param("shopId", "2").header("Authorization", token("OWNER")))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.date").value("2026-11-30"))
+            .andExpect(jsonPath("$.data.today.byStatus.RESERVED").value(2))
+            .andExpect(jsonPath("$.data.today.byStatus.NO_SHOW").value(0))
+            .andExpect(jsonPath("$.data.today.contacts").value(3))
+            .andExpect(jsonPath("$.data.topTask").value("DUE_NOT_CONTACTED"))
+            .andExpect(jsonPath("$.data.inventory.total").value(12))
+            .andExpect(jsonPath("$.data.inventory.out").value(1))
+            .andExpect(jsonPath("$.data.inventory.low").value(2))
+            .andExpect(jsonPath("$.data.slots.days[0].closed").value(false))
+            .andExpect(jsonPath("$.data.slots.days[1].closed").value(true))
             .andExpect(jsonPath("$.data.tasks[0].key").value("DUE_NOT_CONTACTED"))
             .andExpect(jsonPath("$.data.tasks[0].count").value(2))
             .andExpect(jsonPath("$.data.tasks[0].targetCount").value(1))

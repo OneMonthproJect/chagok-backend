@@ -7,14 +7,17 @@ import java.util.List;
 /**
  * API 05 응답 (08 05). {@code phone}은 마스킹한 값이다(08 0.5, F-CUS-07). P1부터 항목에 고객 지표가 붙는다(F-CUS-09, 07과 같은 정의).
  *
- * @param items 최근 등록순. 결과가 없으면 빈 목록
+ * @param items    {@code sort} 순서(기본 최근 등록순, P2-E5). 결과가 없으면 빈 목록
+ * @param page     실제 쪽. 요청 쪽이 마지막 쪽보다 크면 마지막 쪽 (P2-E5)
+ * @param totalAll (P2-E5) 검색어 없이 그 목록({@code includeInactive} 같음)의 전체 고객 수 — 「데이터 없음」과 「검색 결과 없음」 구분
  */
 public record CustomerListResponse(
     List<Item> items,
     int page,
     int size,
     long totalElements,
-    int totalPages
+    int totalPages,
+    long totalAll
 ) {
 
     /**

@@ -14,4 +14,11 @@ public record ShopProfileSaveResponse(long shopId, String name, String phone, St
         return new ShopProfileSaveResponse(p.shopId(), p.name(), p.phone(), p.ownerName(), p.ownerPhone(), p.brn(), p.shopAddress(),
             p.profileCompleted(), p.missingFields(), p.version(), p.today(), brnCheck);
     }
+
+    /** 대표자 성명·연락처·사업자등록번호는 싣지 않는다 — 로그·예외 메시지로 새지 않게(LoginRequest와 같은 방식, dyk816 리뷰) */
+    @Override
+    public String toString() {
+        return "ShopProfileSaveResponse[shopId=" + shopId + ", profileCompleted=" + profileCompleted + ", version=" + version
+            + ", ownerName=***, ownerPhone=***, brn=***, brnCheck=" + brnCheck + "]";
+    }
 }

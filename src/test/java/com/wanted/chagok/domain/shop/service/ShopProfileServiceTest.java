@@ -27,6 +27,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -169,5 +170,18 @@ class ShopProfileServiceTest {
         ShopProfileSaveResponse saved = service.update(OWNER, request("123-45-67890", 1));
         assertThat(saved.profileCompleted()).isTrue();
         assertThat(saved.missingFields()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("68 요청·67·68 응답의 toString에 대표자 성명·연락처·사업자등록번호가 없다 (로그·예외 메시지로 새지 않게, dyk816 리뷰)")
+    void dtoToStringHidesOwnerContact() {
+        ShopProfileRequest request = new ShopProfileRequest("차곡카센터", "02-000-0000", "김대표", "010-9876-5432", "123-45-67890", "서울", 0);
+        ShopProfileResponse response = new ShopProfileResponse(1, "차곡카센터", "02-000-0000", "김대표", "010-9876-5432", "1234567890",
+            "서울", true, List.of(), 1, null);
+        ShopProfileSaveResponse saved = ShopProfileSaveResponse.of(response, new BrnCheck(BrnCheck.ACTIVE, null));
+        for (String text : List.of(request.toString(), response.toString(), saved.toString())) {
+            assertThat(text).doesNotContain("김대표", "010-9876-5432", "123-45-67890", "1234567890").contains("ownerPhone=***");
+        }
+        assertThat(request.toString()).contains("차곡카센터");
     }
 }

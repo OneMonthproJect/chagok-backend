@@ -152,6 +152,18 @@ class ShopHoursServiceTest {
     }
 
     @Test
+    @DisplayName("71: 날짜 상한은 QueryDateRange와 같다 — 9999-12-30 통과, 9999-12-31 「날짜를 확인해 주세요.」(그날 끝이 DATETIME 범위 밖, dyk816 리뷰)")
+    void closureUpperBound() {
+        assertThatThrownBy(() -> service.addClosure(1, 10, LocalDate.of(9999, 12, 31), null))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.fieldErrors())
+                .containsExactly(new FieldErrorDetail("date", "날짜를 확인해 주세요.")));
+        // 9999-12-30은 검증 통과 → 정비소 행 잠금(mock은 빈 값) → 404
+        assertThatThrownBy(() -> service.addClosure(1, 10, LocalDate.of(9999, 12, 30), null))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+        verify(closureRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("요일 이름은 DayOfWeek 이름(MONDAY~SUNDAY) 그대로다")
     void weekdayNames() {
         assertThat(Arrays.stream(DayOfWeek.values()).map(DayOfWeek::name))

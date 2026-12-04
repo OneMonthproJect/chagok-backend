@@ -20,6 +20,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -61,8 +62,11 @@ public class ShopProfileService {
     /**
      * API 68: 사장만(권한은 {@code SecurityConfig}).
      * LIMIT: 메서드 전체가 한 트랜잭션이라 외부 사업자 상태조회(60과 같은 시한) 동안 DB 커넥션을 잡고 있다. 행 잠금은 조회 뒤에 걸어 다른 저장은 막지 않는다.
+     * <p>READ COMMITTED인 이유(16·19와 같음): 외부 조회를 기다리는 동안 70이 운영시간을 커밋하면, 잠근 뒤의 완료 판정·응답 {@code today}·
+     * BRN 중복 재확인이 그 커밋을 봐야 한다. REPEATABLE READ면 첫 조회의 스냅샷이 남아 {@code profileCompleted = true}인데 {@code today = null}이 될 수 있다
+     * (dyk816 리뷰, {@code ShopProfileConcurrencyDbTest}).
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ShopProfileSaveResponse update(LoginStaff staff, ShopProfileRequest request) {
         long shopId = staff.shopId();
         Shop shop = getShop(shopId);
@@ -70,7 +74,7 @@ public class ShopProfileService {
         checkBeforeSave(shop, request.version(), brn);
 
         // 외부 상태조회는 행을 잠그기 전에 한다(조회가 느려도 다른 저장을 붙잡지 않는다). 잠근 뒤 version은 다시 비교한다.
-        // BRN 중복 재확인은 일반 조회(트랜잭션 첫 스냅샷)라 앱 검사 수준이다 — DB 보장은 chagok-docs#349(softy20)
+        // BRN 중복 재확인은 잠근 뒤 최신 커밋을 읽지만 다른 정비소 행은 잠그지 않아 앱 검사 수준이다(동시에 같은 번호면 둘 다 통과) — DB 보장은 chagok-docs#349(softy20)
         // 저장된 번호도 숫자만으로 비교한다(32·54는 숫자만 저장하지만, 옛 행에 하이픈이 있어도 「변경」으로 보지 않게)
         boolean brnChanged = !brn.equals(Shop.digitsOnly(shop.getBrn()));
         BrnCheck brnCheck = brnChanged ? checkBusinessStatus(brn) : null;

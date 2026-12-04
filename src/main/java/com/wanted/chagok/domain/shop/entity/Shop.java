@@ -129,9 +129,12 @@ public class Shop {
         this.profileVersion++;
     }
 
-    /** 관리자 정보 수정(54)도 같은 칸을 바꾸므로 사업장정보 version을 올린다 — 사장이 옛 값으로 덮어쓰지 않게(68 409). */
-    public void bumpProfileVersion() {
-        this.profileVersion++;
+    /**
+     * 운영시간이 설정되었는가: 70이 정비소 행을 잠근 채 7개 요일을 저장할 때만 적용 시작일을 채우고 지우지 않는다. 잠금 읽기로 다시 읽은 행만 보고
+     * 판단하므로 68이 일반 조회 스냅샷(REPEATABLE READ)에 갇혀 방금 커밋된 운영시간을 놓치지 않는다.
+     */
+    public boolean isHoursConfigured() {
+        return hoursEffectiveFrom != null;
     }
 
     /** 운영시간 저장 (API 70): version을 올리고, 처음 저장이면 그날을 적용 시작일로 남긴다(과거 소급 없음). */

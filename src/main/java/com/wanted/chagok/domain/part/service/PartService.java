@@ -24,7 +24,6 @@ import com.wanted.chagok.global.response.ApiResponse.FieldErrorDetail;
 import com.wanted.chagok.global.validation.QueryDateRange;
 import com.wanted.chagok.global.web.PageLimit;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -223,8 +222,9 @@ public class PartService {
         BigDecimal before = part.move(type, request.quantity(), LocalDateTime.now(clock));
         if (before.compareTo(part.getCurrentQuantity()) == 0) {
             // 현재고와 같은 실사 조정(증감 0)도 사람이 남긴 변경이라 version을 올린다(빈칸 확정 14 — 같은 요청을 두 번 보내면 409).
-            // 값이 그대로면 Hibernate가 UPDATE를 하지 않아 @Version이 오르지 않으므로, version 확인 뒤 여기서 직접 올린다
-            entityManager.lock(part, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
+            // 값이 그대로면 Hibernate가 UPDATE를 하지 않아 @Version이 오르지 않으므로, version 확인 뒤 여기서 직접 올리고 다시 읽는다
+            partRepository.bumpVersion(partId, shopId);
+            entityManager.refresh(part);
         }
         partRepository.flush();
         StockMovement movement = movementRepository.save(StockMovement.manual(shopId, partId, type, before,

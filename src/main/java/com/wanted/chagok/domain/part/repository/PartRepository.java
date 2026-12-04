@@ -10,6 +10,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -22,6 +23,14 @@ public interface PartRepository extends JpaRepository<Part, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Part p where p.id = :id and p.shopId = :shopId")
     Optional<Part> findForUpdate(@Param("id") Long id, @Param("shopId") Long shopId);
+
+    /**
+     * 값이 그대로인 사람의 변경(81 현재고와 같은 실사 조정)에서 version만 올린다(빈칸 확정 14). 값이 같으면 Hibernate가 UPDATE를 하지 않아
+     * {@code @Version}이 오르지 않기 때문이다. 호출한 쪽은 이미 행을 잠갔고, 끝나면 엔티티를 다시 읽어야 한다(벌크 UPDATE는 영속성 컨텍스트를 거치지 않음).
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("update Part p set p.version = p.version + 1 where p.id = :id and p.shopId = :shopId")
+    int bumpVersion(@Param("id") Long id, @Param("shopId") Long shopId);
 
     /**
      * 정비 사용 차감·보정(2차 12·84) — 여러 부품 행을 <b>id 오름차순으로</b> 잠가 읽는다. 두 방문이 같은 부품들을 다른 순서로 보내도

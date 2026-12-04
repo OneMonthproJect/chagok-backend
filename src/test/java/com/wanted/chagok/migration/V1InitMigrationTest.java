@@ -53,6 +53,8 @@ import org.springframework.transaction.annotation.Transactional;
  * {@code ck_reservation_canceled_at_status}). 값 규칙은 V5 테스트가 따로 본다.
  * V6(#207)에서 옮긴 것: V1-1(테이블 14개: {@code message_template}, 버전 목록에 6)·V1-2(단일 FK 19개, UNIQUE)·V1-12(칼럼 목록,
  * CHECK 이름 {@code ck_message_template_type})·V1-13(타임스탬프 칼럼 19개). 값 규칙은 V6 테스트가 따로 본다.
+ * V8(재고, #235 — 번호는 softy20 승인 뒤 확정)에서 옮긴 것: V1-1(표 17개, 버전 목록에 8)·V1-2(복합 FK 15·단일 23·UNIQUE)·V1-12(칼럼 목록,
+ * CHECK 이름 4개)·V1-13(타임스탬프 칼럼 24개). 값 규칙은 V8 테스트가 따로 본다.
  * 명세가 바뀐 만큼만 옮기는 것이고 검증을 약하게 하는 것이 아니다(CONVENTIONS 12장).
  */
 @Tag("db")
@@ -457,7 +459,7 @@ class V1InitMigrationTest {
     }
 
     @Test
-    @DisplayName("V1-12 V6까지의 표·칼럼·값이 있고(D-56 칼럼·취소 시각·문자 템플릿 포함), 있어야 할 칼럼(assignee_staff_id 등)은 있음")
+    @DisplayName("V1-12 V8까지의 표·칼럼·값이 있고(D-56 칼럼·취소 시각·문자 템플릿·재고 포함), 있어야 할 칼럼(assignee_staff_id 등)은 있음")
     void v1_12_noLaterStageColumnsOrValues() {
         Map<String, List<String>> expectedColumns = Map.ofEntries(
             Map.entry("platform_admin", List.of("id", "login_id", "password_hash", "name", "created_at")),
@@ -498,7 +500,15 @@ class V1InitMigrationTest {
                 "created_at")),
             // V6 (#207)
             Map.entry("message_template", List.of("id", "shop_id", "type", "body", "version", "updated_by_staff_id",
-                "created_at", "updated_at")));
+                "created_at", "updated_at")),
+            // V8 (#235) 재고 — 금액 칼럼 없음(#315 ②)
+            Map.entry("part", List.of("id", "shop_id", "part_no", "name", "category", "manufacturer", "spec", "unit",
+                "current_quantity", "safety_quantity", "location", "supplier_name", "last_in_at", "last_used_at", "active",
+                "version", "created_at", "updated_at")),
+            Map.entry("stock_movement", List.of("id", "shop_id", "part_id", "type", "delta", "before_quantity",
+                "after_quantity", "staff_id", "vehicle_id", "visit_key", "memo", "created_at")),
+            Map.entry("maintenance_part_usage", List.of("id", "shop_id", "vehicle_id", "visit_key", "part_id", "quantity",
+                "source", "created_at", "updated_at")));
 
         // 1) 칼럼 목록 전체가 07 3장·4장(V1 + V2)과 같다
         for (String table : TABLES) {
@@ -536,6 +546,13 @@ class V1InitMigrationTest {
 
         // 9) V6 CHECK (#207): 문자 템플릿 유형은 지금 CYCLE 하나
         assertThat(checkClause("ck_message_template_type")).contains("type", "CYCLE");
+
+        // 10) V8 CHECK (#235): 분류 8개·단위 2개·이동 유형 8개·사용 출처 3개 (값 거부는 v8_inventoryRules)
+        assertThat(checkClause("ck_part_category")).contains("OIL", "FILTER", "BRAKE", "ELECTRIC", "IGNITION", "TIRE",
+            "CONSUMABLE", "ETC");
+        assertThat(checkClause("ck_part_unit")).contains("EA", "L");
+        assertThat(checkClause("ck_stock_movement_type")).contains("INITIAL", "MAINTENANCE_OUT", "MAINTENANCE_CORRECTION");
+        assertThat(checkClause("ck_maintenance_part_usage_source")).contains("STOCK", "EXTERNAL", "CUSTOMER");
     }
 
     @Test
@@ -570,8 +587,9 @@ class V1InitMigrationTest {
                 }
             }
         }
-        // created_at 14개(표 14개) + updated_at 5개 (customer · vehicle · reservation · maintenance_record(V2) · message_template(V6))
-        assertThat(timestampColumns).isEqualTo(19);
+        // created_at 17개(표 17개) + updated_at 7개 (customer · vehicle · reservation · maintenance_record(V2) · message_template(V6)
+        // · part · maintenance_part_usage(V8)). stock_movement는 추가만 하는 이력이라 updated_at이 없다
+        assertThat(timestampColumns).isEqualTo(24);
     }
 
     // ---------- V2 새 제약의 거부 사례 (chagok-backend#31) ----------
@@ -933,8 +951,9 @@ class V1InitMigrationTest {
             shopA, partB, "DISPOSE", -1, 5, 4, staffA, NOW);
         assertRejectedBy(FK_VIOLATION, "fk_maintenance_part_usage_part", USAGE_SQL,
             shopA, vehicleA, VISIT_KEY, partB, 1, "STOCK", NOW, NOW);
+        // 위 양성 대조와 다른 방문 키 — 같은 키면 UNIQUE(1062)가 먼저 걸린다
         assertRejectedBy(FK_VIOLATION, "fk_maintenance_part_usage_vehicle", USAGE_SQL,
-            shopA, vehicleB, VISIT_KEY, partA, 1, "STOCK", NOW, NOW);
+            shopA, vehicleB, "00000000-0000-0000-0000-000000000008", partA, 1, "STOCK", NOW, NOW);
 
         // 수량 규칙: 현재고 음수, 후 = 전 + 증감, 이동 후 음수
         assertRejectedBy(CHECK_VIOLATION, "ck_part_current_quantity", PART_SQL,

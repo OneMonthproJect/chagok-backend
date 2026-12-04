@@ -74,7 +74,8 @@ class V1InitMigrationTest {
         "platform_admin", "shop", "staff", "customer", "service_item",
         "vehicle", "maintenance_record", "reservation", "reservation_item",
         "maintenance_record_revision", "reservation_revision",
-        "contact_log", "terms_agreement", "message_template");
+        "contact_log", "terms_agreement", "message_template",
+        "shop_business_hours", "shop_closure", "shop_change_log");
 
     private static final String VEHICLE_SQL =
         "INSERT INTO vehicle (shop_id, customer_id, plate_number, created_at, updated_at) VALUES (?, ?, ?, ?, ?)";
@@ -137,10 +138,11 @@ class V1InitMigrationTest {
     }
 
     @Test
-    @DisplayName("V1-1 빈 DB에 V1→V6 적용·앱 기동(validate) 성공, 테이블 14개")
+    @DisplayName("V1-1 빈 DB에 V1→V6·V9(후보) 적용·앱 기동(validate) 성공, 테이블 17개")
     void v1_1_appliedAndFourteenTables() {
         // 이 테스트가 실행된다는 것 자체가 Spring 컨텍스트(Flyway 적용 + ddl-auto: validate) 기동 성공이다
-        for (String version : List.of("1", "2", "3", "4", "5", "6")) {
+        // V9는 P2-E1 후보 번호(V7 #238·V8 #247 뒤에 머지). 나중에 머지되는 쪽이 이 목록을 맞춘다
+        for (String version : List.of("1", "2", "3", "4", "5", "6", "9")) {
             Map<String, Object> history = jdbc.queryForMap(
                 "SELECT version, success FROM flyway_schema_history WHERE version = ?", version);
             assertThat(history.get("success")).as("flyway V%s success", version).isIn(true, 1, (byte) 1);
@@ -154,7 +156,7 @@ class V1InitMigrationTest {
     }
 
     @Test
-    @DisplayName("V1-2 FK: 복합 11개 + 단일 19개(shop_id 12, 계정 6, admin 1)의 이름·칼럼 조합, 모두 RESTRICT")
+    @DisplayName("V1-2 FK: 복합 11개 + 단일 22개(shop_id 15, 계정 6, admin 1)의 이름·칼럼 조합, 모두 RESTRICT")
     void v1_2_foreignKeys() {
         List<Map<String, Object>> rows = jdbc.queryForList(
             "SELECT rc.constraint_name AS name, rc.table_name AS child, rc.referenced_table_name AS parent,"
@@ -211,6 +213,10 @@ class V1InitMigrationTest {
             Map.entry("fk_contact_log_shop", "contact_log(shop_id)->shop(id)"),
             Map.entry("fk_terms_agreement_shop", "terms_agreement(shop_id)->shop(id)"),
             Map.entry("fk_message_template_shop", "message_template(shop_id)->shop(id)"),
+            // V9 후보 (P2-E1): 운영시간·임시 휴무·변경 이력. 이력의 actor_id는 직원·관리자라 FK 없음
+            Map.entry("fk_shop_business_hours_shop", "shop_business_hours(shop_id)->shop(id)"),
+            Map.entry("fk_shop_closure_shop", "shop_closure(shop_id)->shop(id)"),
+            Map.entry("fk_shop_change_log_shop", "shop_change_log(shop_id)->shop(id)"),
             // 단일 FK: 계정(토큰 값) 5개 — 예약 등록자, 이력 수정자 2개, 연락 기록자, 약관 동의자. platform_admin 1개
             Map.entry("fk_reservation_staff", "reservation(created_by_staff_id)->staff(id)"),
             Map.entry("fk_maintenance_record_revision_staff",
@@ -222,7 +228,7 @@ class V1InitMigrationTest {
             Map.entry("fk_shop_platform_admin", "shop(created_by_admin_id)->platform_admin(id)")));
 
         assertThat(expectedComposite).hasSize(11);
-        assertThat(expectedSingle).hasSize(19);
+        assertThat(expectedSingle).hasSize(22);
         Map<String, String> expected = new TreeMap<>(expectedComposite);
         expected.putAll(expectedSingle);
         assertThat(actual).isEqualTo(expected);
@@ -256,6 +262,8 @@ class V1InitMigrationTest {
             Map.entry("uk_reservation_shop_id_id", "reservation(shop_id,id)"),
             Map.entry("uk_terms_agreement_shop_id_terms_version", "terms_agreement(shop_id,terms_version)"),
             Map.entry("uk_message_template_shop_id_type", "message_template(shop_id,type)"),
+            Map.entry("uk_shop_business_hours_shop_id_weekday", "shop_business_hours(shop_id,weekday)"),
+            Map.entry("uk_shop_closure_shop_id_closure_date", "shop_closure(shop_id,closure_date)"),
             Map.entry("uk_reservation_item_reservation_id_service_item_id",
                 "reservation_item(reservation_id,service_item_id)"))));
         assertThat(actualUniques.values().stream().filter(v -> v.endsWith("(shop_id,id)")))
@@ -292,6 +300,9 @@ class V1InitMigrationTest {
         assertThat(indexColumns("message_template", "uk_message_template_shop_id_type")).isEqualTo("shop_id,type");
         assertThat(indexColumns("message_template", "idx_message_template_updated_by_staff_id"))
             .isEqualTo("updated_by_staff_id");
+
+        // V9 후보 인덱스 (P2-E1). shop_id FK 인덱스는 UNIQUE 두 개와 이력 인덱스가 겸한다
+        assertThat(indexColumns("shop_change_log", "idx_shop_change_log_shop_id_created_at")).isEqualTo("shop_id,created_at");
     }
 
     @Test
@@ -435,8 +446,10 @@ class V1InitMigrationTest {
         Map<String, List<String>> expectedColumns = Map.ofEntries(
             Map.entry("platform_admin", List.of("id", "login_id", "password_hash", "name", "created_at")),
             // V2: shop에 사업자등록번호(brn)·정비소 주소
+            // V9 후보 (P2-E1): 대표자·version 두 개·운영시간 적용 시작일·필수정보 완료 시각
             Map.entry("shop", List.of("id", "name", "phone", "status", "created_by_admin_id", "created_at",
-                "brn", "shop_address")),
+                "brn", "shop_address", "owner_name", "owner_phone", "profile_version", "hours_version",
+                "hours_effective_from", "profile_completed_at")),
             Map.entry("staff", List.of("id", "shop_id", "login_id", "password_hash", "name", "role",
                 "password_change_required", "created_at", "active")),
             // V2: customer·vehicle에 version
@@ -471,7 +484,13 @@ class V1InitMigrationTest {
                 "created_at")),
             // V6 (#207)
             Map.entry("message_template", List.of("id", "shop_id", "type", "body", "version", "updated_by_staff_id",
-                "created_at", "updated_at")));
+                "created_at", "updated_at")),
+            // V9 후보 (P2-E1)
+            Map.entry("shop_business_hours", List.of("id", "shop_id", "weekday", "closed", "open_time", "close_time",
+                "break_start", "break_end", "created_at", "updated_at")),
+            Map.entry("shop_closure", List.of("id", "shop_id", "closure_date", "reason", "created_at")),
+            Map.entry("shop_change_log", List.of("id", "shop_id", "actor_type", "actor_id", "field", "before_value",
+                "after_value", "created_at")));
 
         // 1) 칼럼 목록 전체가 07 3장·4장(V1 + V2)과 같다
         for (String table : TABLES) {
@@ -509,6 +528,12 @@ class V1InitMigrationTest {
 
         // 9) V6 CHECK (#207): 문자 템플릿 유형은 지금 CYCLE 하나
         assertThat(checkClause("ck_message_template_type")).contains("type", "CYCLE");
+
+        // 10) V9 후보 CHECK (P2-E1): 요일 값, 휴무·시각 규칙, 30분 단위, 이력 actor 종류
+        assertThat(checkClause("ck_shop_business_hours_weekday")).contains("MONDAY", "SUNDAY");
+        assertThat(checkClause("ck_shop_business_hours_times")).contains("closed", "break_start");
+        assertThat(checkClause("ck_shop_business_hours_half_hour")).contains("open_time", "break_end");
+        assertThat(checkClause("ck_shop_change_log_actor_type")).contains("STAFF", "ADMIN");
     }
 
     @Test
@@ -543,8 +568,71 @@ class V1InitMigrationTest {
                 }
             }
         }
-        // created_at 14개(표 14개) + updated_at 5개 (customer · vehicle · reservation · maintenance_record(V2) · message_template(V6))
-        assertThat(timestampColumns).isEqualTo(19);
+        // created_at 17개(표 17개) + updated_at 6개 (customer · vehicle · reservation · maintenance_record(V2) · message_template(V6)
+        // · shop_business_hours(V9 후보))
+        assertThat(timestampColumns).isEqualTo(23);
+    }
+
+    // ---------- V9 후보 (P2-E1) 제약의 거부 사례 ----------
+    // 올바른 값이 먼저 성공하고, 값 하나만 틀리게 한다. 서버가 먼저 검증하므로 CHECK·UNIQUE는 마지막 방어선이다.
+
+    private static final String HOURS_SQL =
+        "INSERT INTO shop_business_hours (shop_id, weekday, closed, open_time, close_time, break_start, break_end,"
+            + " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '" + NOW + "', '" + NOW + "')";
+    private static final String CLOSURE_SQL =
+        "INSERT INTO shop_closure (shop_id, closure_date, reason, created_at) VALUES (?, ?, ?, '" + NOW + "')";
+
+    @Test
+    @DisplayName("V9 shop_business_hours: 요일 값·시각 순서·휴게 범위·30분 단위·휴무면 시각 없음은 3819, 같은 요일 두 행은 1062")
+    void v9_businessHoursRules() {
+        insert(HOURS_SQL, shopA, "MONDAY", false, "09:00:00", "18:00:00", "12:00:00", "13:00:00");
+        insert(HOURS_SQL, shopA, "SUNDAY", true, null, null, null, null);
+        // 같은 요일을 다른 정비소는 쓸 수 있다
+        insert(HOURS_SQL, shopB, "MONDAY", false, "10:00:00", "19:00:00", null, null);
+
+        assertRejectedBy(CHECK_VIOLATION, "ck_shop_business_hours_weekday",
+            HOURS_SQL, shopA, "HOLIDAY", true, null, null, null, null);
+        assertRejectedBy(CHECK_VIOLATION, "ck_shop_business_hours_times",
+            HOURS_SQL, shopA, "TUESDAY", false, "18:00:00", "09:00:00", null, null);
+        assertRejectedBy(CHECK_VIOLATION, "ck_shop_business_hours_times",
+            HOURS_SQL, shopA, "TUESDAY", false, "09:00:00", "18:00:00", "12:00:00", null);
+        assertRejectedBy(CHECK_VIOLATION, "ck_shop_business_hours_times",
+            HOURS_SQL, shopA, "TUESDAY", false, "09:00:00", "18:00:00", "08:00:00", "10:00:00");
+        assertRejectedBy(CHECK_VIOLATION, "ck_shop_business_hours_times",
+            HOURS_SQL, shopA, "TUESDAY", true, "09:00:00", "18:00:00", null, null);
+        assertRejectedBy(CHECK_VIOLATION, "ck_shop_business_hours_half_hour",
+            HOURS_SQL, shopA, "TUESDAY", false, "09:15:00", "18:00:00", null, null);
+        assertRejectedBy(DUPLICATE_KEY, "uk_shop_business_hours_shop_id_weekday",
+            HOURS_SQL, shopA, "MONDAY", true, null, null, null, null);
+    }
+
+    @Test
+    @DisplayName("V9 shop_closure 같은 정비소 같은 날짜 → 1062, shop_change_log actor_type 'X' → 3819, 없는 정비소 → 1452")
+    void v9_closureAndChangeLogRules() {
+        insert(CLOSURE_SQL, shopA, "2026-12-25", "정기 점검");
+        insert(CLOSURE_SQL, shopB, "2026-12-25", null);
+        assertRejectedBy(DUPLICATE_KEY, "uk_shop_closure_shop_id_closure_date", CLOSURE_SQL, shopA, "2026-12-25", null);
+        assertRejectedBy(FK_VIOLATION, "fk_shop_closure_shop", CLOSURE_SQL, 999_999_999L, "2026-12-26", null);
+
+        String logSql = "INSERT INTO shop_change_log (shop_id, actor_type, actor_id, field, before_value, after_value, created_at)"
+            + " VALUES (?, ?, ?, ?, ?, ?, '" + NOW + "')";
+        insert(logSql, shopA, "STAFF", staffA, "ownerName", null, "박사장");
+        insert(logSql, shopA, "ADMIN", 1L, "brn", "", "1234567890");
+        assertRejectedBy(CHECK_VIOLATION, "ck_shop_change_log_actor_type", logSql, shopA, "X", staffA, "name", "a", "b");
+    }
+
+    @Test
+    @DisplayName("V9 shop 새 칼럼: 기존 INSERT 모양 그대로 저장되고 대표자·완료 시각은 NULL, version 두 개는 0 (값을 지어내지 않음)")
+    void v9_shopNewColumnsDefault() {
+        Map<String, Object> row = jdbc.queryForMap(
+            "SELECT owner_name, owner_phone, profile_version, hours_version, hours_effective_from, profile_completed_at"
+                + " FROM shop WHERE id = ?", shopA);
+        assertThat(row.get("owner_name")).isNull();
+        assertThat(row.get("owner_phone")).isNull();
+        assertThat(((Number) row.get("profile_version")).intValue()).isZero();
+        assertThat(((Number) row.get("hours_version")).intValue()).isZero();
+        assertThat(row.get("hours_effective_from")).isNull();
+        assertThat(row.get("profile_completed_at")).isNull();
     }
 
     // ---------- V2 새 제약의 거부 사례 (chagok-backend#31) ----------

@@ -139,7 +139,7 @@ class AuthServiceDbTest {
     void ownerLogin() {
         LoginResponse response = authService.login(new LoginRequest(ownerLoginId, PASSWORD), "127.0.0.1");
 
-        assertThat(response.staff()).isEqualTo(new MeResponse(ownerId, "박사장", StaffRole.OWNER, shopId, "테스트카센터" + suffix, false, true, "2026-11-23"));
+        assertThat(response.staff()).isEqualTo(new MeResponse(ownerId, "박사장", StaffRole.OWNER, shopId, "테스트카센터" + suffix, false, true, "2026-11-23", true));
         assertThat(response.tokenType()).isEqualTo("Bearer");
         assertThat(response.expiresIn()).isEqualTo(43_200);
         Jwt jwt = jwtDecoder.decode(response.accessToken());
@@ -250,7 +250,7 @@ class AuthServiceDbTest {
     void me() {
         MeResponse me = authService.me(new LoginStaff(mechanicId, shopId, StaffRole.MECHANIC));
 
-        assertThat(me).isEqualTo(new MeResponse(mechanicId, "김정비", StaffRole.MECHANIC, shopId, "테스트카센터" + suffix, false, false, null));
+        assertThat(me).isEqualTo(new MeResponse(mechanicId, "김정비", StaffRole.MECHANIC, shopId, "테스트카센터" + suffix, false, false, null, false));
     }
 
     @Test

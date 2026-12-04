@@ -257,4 +257,35 @@ class EndpointGuardTest {
         expectError(mvc.perform(get("/api/vehicle-models").header("Authorization", adminToken())), 403, "FORBIDDEN");
         expectError(mvc.perform(get("/api/vehicle-models")), 401, "AUTH_REQUIRED");
     }
+
+    @Test
+    @DisplayName("P2-E1 68·70·71·72·73은 사장만(정비사·서비스 관리자 403, 토큰 없음 401), 67·69는 사장·정비사 200·서비스 관리자 403 (chagok-docs#335 E1 계약 2장)")
+    void shopProfileE1_roles() throws Exception {
+        String[][] ownerOnly = {
+            {"PUT", "/api/shop/profile"}, {"PUT", "/api/shop/business-hours"}, {"POST", "/api/shop/closures"},
+            {"DELETE", "/api/shop/closures/2099-01-01"}, {"GET", "/api/shop/address-search?keyword=%EC%84%B8%EC%A2%85"}};
+        for (String[] api : ownerOnly) {
+            expectError(e1(api[0], api[1], null), 401, "AUTH_REQUIRED");
+            expectError(e1(api[0], api[1], mechanicToken()), 403, "FORBIDDEN");
+            expectError(e1(api[0], api[1], adminToken()), 403, "FORBIDDEN");
+        }
+        // 사장은 보안을 통과한다: 빈 본문 68 → 400, 없는 휴무 72 → 404
+        expectValidationError(e1("PUT", "/api/shop/profile", ownerToken()));
+        expectError(e1("DELETE", "/api/shop/closures/2099-01-01", ownerToken()), 404, "NOT_FOUND");
+        for (String token : new String[] {ownerToken(), mechanicToken()}) {
+            mvc.perform(get("/api/shop/profile").header("Authorization", token)).andExpect(status().isOk());
+            mvc.perform(get("/api/shop/business-hours").header("Authorization", token)).andExpect(status().isOk());
+        }
+        expectError(mvc.perform(get("/api/shop/profile").header("Authorization", adminToken())), 403, "FORBIDDEN");
+    }
+
+    private ResultActions e1(String method, String path, String token) throws Exception {
+        var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+            .request(org.springframework.http.HttpMethod.valueOf(method), java.net.URI.create(path))
+            .contentType(MediaType.APPLICATION_JSON).content("{}");
+        if (token != null) {
+            request.header("Authorization", token);
+        }
+        return mvc.perform(request);
+    }
 }

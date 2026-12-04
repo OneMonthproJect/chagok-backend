@@ -163,6 +163,12 @@ public class SecurityConfig {
                 // 48 보관 기간 경과 고객 목록·49 익명화도 사장만(정비사 403 FORBIDDEN, 08 8.4·K8). /api/** 규칙보다 먼저 둔다
                 .requestMatchers(HttpMethod.GET, "/api/customers/retention-due").hasRole("OWNER")
                 .requestMatchers(HttpMethod.POST, "/api/customers/*/anonymize").hasRole("OWNER")
+                // P2-E1 68 사업장정보 저장·70 운영시간 저장·71·72 임시 휴무·73 주소 검색은 사장만(정비사 403, chagok-docs#335 E1 계약 2장).
+                // 67·69 조회는 아래 /api/** 규칙(사장·정비사). /api/** 규칙보다 먼저 둔다
+                .requestMatchers(HttpMethod.PUT, "/api/shop/profile", "/api/shop/business-hours").hasRole("OWNER")
+                .requestMatchers(HttpMethod.POST, "/api/shop/closures").hasRole("OWNER")
+                .requestMatchers(HttpMethod.DELETE, "/api/shop/closures/*").hasRole("OWNER")
+                .requestMatchers(HttpMethod.GET, "/api/shop/address-search").hasRole("OWNER")
                 .requestMatchers("/api/**").hasAnyRole("OWNER", "MECHANIC")
                 .anyRequest().denyAll())
             .oauth2ResourceServer(oauth -> oauth

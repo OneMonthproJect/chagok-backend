@@ -1,11 +1,30 @@
 package com.wanted.chagok.domain.shop.repository;
 
 import com.wanted.chagok.domain.shop.entity.Shop;
+import jakarta.persistence.LockModeType;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface ShopRepository extends JpaRepository<Shop, Long> {
 
     /** API 31: 모든 정비소(정지 포함), {@code shopId} 오름차순. 서비스 관리자 전용이라 정비소 조건이 없다(08 8.1 31). */
     List<Shop> findAllByOrderByIdAsc();
+
+    /**
+     * 정비소 행을 잠가 읽는다(P2-E1). 사업장정보·운영시간 version 비교·증가와 임시 휴무 추가·삭제가 같은 정비소에서 겹쳐도 차례로 처리된다
+     * (관리자 54도 같은 칸을 바꾸므로 이 잠금을 쓴다). 사장 API는 토큰의 {@code shopId}만 넘긴다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from Shop s where s.id = :id")
+    Optional<Shop> findForUpdate(@Param("id") Long id);
+
+    /**
+     * 사업자등록번호 중복(chagok-docs#349, 사용자 결정 2026-12-04): 자기 정비소를 뺀 다른 정비소에 같은 번호가 있는가. 비교 값은 저장 형식과 같은
+     * 숫자 10자리다. 빈 값({@code ''}, V2 이전 정비소)은 호출하는 쪽이 넘기지 않는다.
+     */
+    boolean existsByBrnAndIdNot(String brn, Long id);
 }

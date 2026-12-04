@@ -4,10 +4,12 @@ import com.wanted.chagok.domain.account.api.StaffReader;
 import com.wanted.chagok.domain.contact.api.ContactReader;
 import com.wanted.chagok.domain.contact.api.ContactRef;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
+import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
+import com.wanted.chagok.domain.maintenance.api.MaintenanceRecordRef;
 import com.wanted.chagok.domain.maintenance.api.RecordCount;
 import com.wanted.chagok.domain.reservation.api.CancellationSummary;
 import com.wanted.chagok.domain.reservation.api.ReservationReader;
@@ -88,7 +90,8 @@ public class ReportService {
      */
     // LIMIT: 기간(최대 366일)과 직전 같은 길이 기간의 예약·연락, 정비소 차량의 방문, (P2-E2 2단계) 12개월 전부터 상한 없는 예약·
     // 12개월 전(또는 기간 시작)부터 오늘까지 연락·노쇼·취소 차량의 예약 전부를 읽어 메모리에서 센다(정비소당 기록 수천 건 이하 가정).
-    // 느려지면 반복 횟수를 reservation api 집계로 옮긴다(B2a countRecentNoShows와 같은 기간 규칙)
+    // 느려지면 반복 횟수를 reservation api 집계로 옮긴다(B2a countRecentNoShows와 같은 기간 규칙).
+    // (P2-E3) 정비소 전체 차량의 정비 기록 전체 이력과 그 차량들의 모델·활성 여부도 매번 읽는다 — 느려지면 기간·차량 범위 조회로 좁힌다
     public ReportResponse report(long shopId, LocalDate from, LocalDate to) {
         LocalDate today = LocalDate.now(clock);
         LocalDate end = to != null ? to : today;
@@ -200,12 +203,34 @@ public class ReportService {
             .ifPresent(suggestions::add);
         suggestions = ReportOutcomes.ordered(suggestions);
 
+        // ---- P2-E3: 정비·담당·차량 (계약 chagok-docs#335 issuecomment-7381693062) — 재점검 판정은 cycle 한 곳이라 여기서 하지 않는다 ----
+        List<MaintenanceRecordRef> allRecords = vehicleCustomer.isEmpty() ? List.of()
+            : maintenanceReader.findRecordsByVehicle(shopId, vehicleCustomer.keySet()).values().stream().flatMap(List::stream).toList();
+        Set<Long> recordVehicles = ReportMaintenance.vehicleIds(allRecords);
+        Map<Long, VehicleRef> vehicleRefs = customerReader.findVehicleRefs(shopId, recordVehicles);
+        Map<Long, VehicleSummary> workableRecordVehicles = customerReader.findWorkableVehicleSummaries(shopId, recordVehicles);
+        Map<Long, String> itemNames = new java.util.HashMap<>();
+        itemReader.findItems(shopId, allRecords.stream().map(MaintenanceRecordRef::itemId).collect(Collectors.toSet()))
+            .forEach((id, item) -> itemNames.put(id, item.name()));
+        List<ReportMaintenance.Repeat> repeats = ReportMaintenance.repeats(allRecords, start, end);
+        ReportResponse.Maintenance maintenance = new ReportResponse.Maintenance(
+            ReportMaintenance.byType(maintenanceReader.countRecordsByItemAndType(shopId, start, end)),
+            ReportMaintenance.byType(maintenanceReader.countRecordsByItemAndType(shopId, prevStart, prevEnd)),
+            new ReportResponse.RepeatReplacements(repeats.size(), ReportMaintenance.distinctVehicles(repeats),
+                ReportMaintenance.repeatItems(repeats, workableRecordVehicles, itemNames, LIST_LIMIT)),
+            ReportMaintenance.declineFollowUp(allRecords, start, end, today));
+        // byAssignee(배정·완료, 1단계 응답 하위 호환)와 같은 집합을 상태별·날짜별로 더 나눈 것 — 둘 다 둔다
+        List<ReportResponse.AssigneeLoad> assigneeLoads = ReportMaintenance.assigneeLoads(reservations,
+            staffReader.findNames(shopId, reservations.stream().map(ReservationStat::assigneeId).collect(Collectors.toSet())));
+        ReportResponse.Vehicles vehicleStats = ReportMaintenance.vehicles(allRecords, start, end, vehicleRefs, itemNames,
+            ReportMaintenance.top(allRecords, workableRecordVehicles, vehicleRefs));
+
         ReportResponse base = new ReportResponse(new ReportResponse.Period(start, end, days), new ReportResponse.Period(prevStart, prevEnd, days),
             reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts, canceled, cancellations, byAssignee, byItem, suggestions,
-            end.equals(today), comparison, List.of(), outcomeCells, noShows);
+            end.equals(today), comparison, List.of(), outcomeCells, noShows, maintenance, assigneeLoads, vehicleStats);
         return new ReportResponse(base.period(), base.previousPeriod(), reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts,
             canceled, cancellations, byAssignee, byItem, suggestions, base.includesToday(), comparison, ReportNarrator.summarize(base),
-            outcomeCells, noShows);
+            outcomeCells, noShows, maintenance, assigneeLoads, vehicleStats);
     }
 
     /**

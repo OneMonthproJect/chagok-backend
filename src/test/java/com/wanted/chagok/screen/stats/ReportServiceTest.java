@@ -333,7 +333,7 @@ class ReportServiceTest {
         assertThat(c.get("CONTACTS").direction()).isEqualTo("SAME");
         assertThat(report.summaries()).extracting(ReportResponse.ChartSummary::chart).containsExactly(
             "TREND", "STATUS", "WEEKDAY_HOUR", "VISITS", "CONTACTS", "CANCELED_NOT_REBOOKED", "CANCELLATIONS", "ITEMS", "ASSIGNEES",
-            "NO_SHOWS"); // 2단계 노쇼 요약은 뒤에 붙는다
+            "NO_SHOWS", "MAINTENANCE", "VEHICLE_MODELS", "VEHICLE_BANDS"); // 2단계 노쇼·E3 요약은 뒤에 붙는다
         assertThat(report.summaries().get(0).sentences()).containsExactly(
             "이 기간 예약은 8건이고, 취소를 뺀 예약이 가장 많았던 날은 11월 24일(1건)입니다.", "직전 7일보다 예약이 3건 늘었습니다.");
     }

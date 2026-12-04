@@ -347,6 +347,15 @@ public class CustomerService implements CustomerReader, CustomerWriter {
     }
 
     @Override
+    public Map<Long, VehicleRef> findVehicleRefs(long shopId, Collection<Long> vehicleIds) {
+        if (vehicleIds == null || vehicleIds.isEmpty()) {
+            return Map.of();
+        }
+        return new HashMap<>(vehicles.findByShopIdAndIdIn(shopId, vehicleIds).stream()
+            .collect(Collectors.toMap(Vehicle::getId, CustomerService::toVehicleRef)));
+    }
+
+    @Override
     public String maskPhone(String phone) {
         return PhoneMasker.mask(phone);
     }

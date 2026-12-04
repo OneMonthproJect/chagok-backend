@@ -117,7 +117,8 @@ class InsightsControllerTest {
             List.of(new ReportResponse.ChartSummary("TREND", List.of("이 기간 예약 기록이 없습니다."), List.of())),
             List.of(new ReportResponse.OutcomeCell("MONDAY", 10, 5, 1, 1)),
             new ReportResponse.NoShows(0, 0, 0, new ReportResponse.Recovery(0, 0, null, 0), new ReportResponse.Recovery(0, 0, null, 0),
-                new ReportResponse.Recovery(0, 0, null, 0), 0, new ReportResponse.NoShowNotRecovered(0, List.of())));
+                new ReportResponse.Recovery(0, 0, null, 0), 0, new ReportResponse.NoShowNotRecovered(0, List.of())),
+            null, List.of(), new ReportResponse.Vehicles(List.of(), 0, List.of(), 0, 0, List.of(), 0, 0, List.of(), "NOT_AVAILABLE"));
         when(reportService.report(eq(1L), any(), any())).thenReturn(report);
 
         mvc.perform(get("/api/insights/report").param("from", "2026-11-24").param("to", "2026-11-30").header("Authorization", token("OWNER")))
@@ -128,6 +129,7 @@ class InsightsControllerTest {
             .andExpect(jsonPath("$.data.byWeekdayHour").isArray())
             .andExpect(jsonPath("$.data.cancellations.withTime").value(0))                  // ㉑ 새 블록
             .andExpect(jsonPath("$.data.includesToday").value(true))                        // P2-E2 1단계
+            .andExpect(jsonPath("$.data.vehicles.makerFuel").value("NOT_AVAILABLE"))         // P2-E3 제조사·연료 데이터 없음 표시
             .andExpect(jsonPath("$.data.comparison[0].key").value("CANCEL_RATE"))
             .andExpect(jsonPath("$.data.comparison[0].current").hasJsonPath())               // 분모 0 → null이어도 키는 있다
             .andExpect(jsonPath("$.data.comparison[0].direction").hasJsonPath())

@@ -75,7 +75,82 @@ final class ReportNarrator {
         result.add(items(r));
         result.add(assignees(r));
         result.add(noShows(r, suggestionIds.contains("R6"))); // 2단계 — 1단계 9개 순서는 그대로 두고 뒤에 붙인다
+        result.add(maintenance(r, days));                      // P2-E3
+        result.add(vehicleModels(r));
+        result.add(vehicleBands(r));
         return result;
+    }
+
+    /** 정비(P2-E3): 1문장 = 기록 수·교체·거절, 2문장 = 반복 교체 → 거절 후 교체(관찰 5 이상) → 직전 기간 기록 수 비교 순 */
+    private static ChartSummary maintenance(ReportResponse r, int days) {
+        ReportResponse.Maintenance m = r.maintenance();
+        long total = m == null ? 0 : m.byType().values().stream().mapToLong(Long::longValue).sum();
+        if (total == 0) {
+            return one("MAINTENANCE", "이 기간 정비 기록이 없습니다.");
+        }
+        String first = "정비 기록 " + total + "건 중 교체가 " + m.byType().getOrDefault("REPLACE", 0L) + "건, 거절이 "
+            + m.byType().getOrDefault("DECLINE", 0L) + "건입니다.";
+        String second;
+        ReportResponse.Recovery d = m.declineFollowUp();
+        if (m.repeatReplacements().count() > 0) {
+            second = "180일 안에 같은 항목을 다시 교체한 기록이 " + m.repeatReplacements().count() + "건 있어 차량별 정비 이력을 확인해 보세요.";
+        } else if (d.observed() >= MIN_BASE) {
+            second = "거절 뒤 90일 안 교체로 이어진 경우는 " + d.count() + "건(" + pct(d.rate()) + ")입니다.";
+        } else {
+            long prev = m.previousByType().values().stream().mapToLong(Long::longValue).sum();
+            Comparison c = compareCount("RECORDS", total, prev);
+            second = switch (c.direction()) {
+                case "UP" -> "직전 " + days + "일보다 정비 기록이 " + Math.abs(c.change().longValue()) + "건 늘었습니다.";
+                case "DOWN" -> r.includesToday()
+                    ? "직전 " + days + "일보다 정비 기록이 " + Math.abs(c.change().longValue()) + "건 적지만, 오늘이 포함된 기간이라 더 늘 수 있습니다."
+                    : "직전 " + days + "일보다 정비 기록이 " + Math.abs(c.change().longValue()) + "건 줄었습니다.";
+                default -> "직전 " + days + "일과 정비 기록 수가 비슷합니다.";
+            };
+        }
+        return two("MAINTENANCE", first, second, List.of());
+    }
+
+    /** 차종(P2-E3): 모델명 그대로, 제조사·연료 없음을 밝힌다 */
+    private static ChartSummary vehicleModels(ReportResponse r) {
+        ReportResponse.Vehicles v = r.vehicles();
+        if (v == null || v.byModel().isEmpty() || v.byModel().get(0).visits() == 0) {
+            return one("VEHICLE_MODELS", "이 기간 방문 기록이 없습니다."); // 외부 기록만 있는 기간도 방문 0
+        }
+        ReportResponse.ModelCount top = v.byModel().get(0); // 방문 많은 순
+        String model = top.model() == null ? "모델명 미입력" : top.model();
+        return two("VEHICLE_MODELS", "방문이 가장 많은 차종은 " + model + "(" + top.visits() + "회)입니다.",
+            "제조사·연료 정보가 차량 기록에 없어 차종은 입력한 모델명 그대로 묶었습니다.", List.of());
+    }
+
+    /** 연식·주행거리 구간(P2-E3): 5건 미만 구간은 숨김, 사례일 뿐 공식 주기·고장률 아님 */
+    private static ChartSummary vehicleBands(ReportResponse r) {
+        ReportResponse.Vehicles v = r.vehicles();
+        if (v == null) {
+            return one("VEHICLE_BANDS", "이 기간 교체 기록이 없습니다.");
+        }
+        if (v.yearBands().isEmpty() && v.mileageBands().isEmpty()) {
+            boolean none = v.hiddenYearBands() == 0 && v.unknownYear() == 0 && v.hiddenMileageBands() == 0 && v.unknownMileage() == 0;
+            return one("VEHICLE_BANDS", none ? "이 기간 교체 기록이 없습니다." : "구간마다 교체 기록이 5건 미만이라 연식·주행거리별 사례는 보이지 않습니다.");
+        }
+        String first;
+        if (!v.yearBands().isEmpty()) {
+            ReportResponse.Band b = largest(v.yearBands());
+            first = "교체 기록이 가장 많은 연식 구간은 " + b.from() + "~" + b.to() + "년식(" + b.sample() + "건)입니다.";
+        } else {
+            ReportResponse.Band b = largest(v.mileageBands());
+            first = "교체 기록이 가장 많은 주행거리 구간은 " + (b.from() / 10_000) + "~" + ((b.to() + 1) / 10_000) + "만 km(" + b.sample() + "건)입니다.";
+        }
+        return two("VEHICLE_BANDS", first, "정비소에 쌓인 사례일 뿐 제조사 권장 주기나 고장률이 아닙니다.", List.of());
+    }
+
+    private static ReportResponse.Band largest(List<ReportResponse.Band> bands) {
+        ReportResponse.Band best = bands.get(0);
+        for (ReportResponse.Band b : bands) {
+            if (b.sample() > best.sample()) {
+                best = b;
+            }
+        }
+        return best;
     }
 
     /** 노쇼(2단계): 1문장 = 건수·첫 방문 예정, 2문장 = 30일 방문 회복(관찰 끝난 것만, 5 미만이면 참고) */

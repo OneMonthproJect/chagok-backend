@@ -64,7 +64,7 @@ class ReportNarratorTest {
     void emptyReportOneSentenceEach() {
         List<ChartSummary> s = ReportNarrator.summarize(report(empty(), 0, List.of(), List.of(), List.of(), List.of(), false, 0, 0));
 
-        assertThat(s).hasSize(10).allSatisfy(x -> {
+        assertThat(s).hasSize(13).allSatisfy(x -> {
             assertThat(x.sentences()).hasSize(1);
             assertThat(x.suggestionIds()).isEmpty();
         });
@@ -168,7 +168,7 @@ class ReportNarratorTest {
         ReportResponse crossing = new ReportResponse(new ReportResponse.Period(LocalDate.of(2025, 12, 4), LocalDate.of(2026, 12, 3), 365),
             r.previousPeriod(), r.reservations(), r.byDay(), r.byWeekday(), r.byHour(), r.byWeekdayHour(), r.visits(), r.contacts(),
             r.canceledNotRebooked(), r.cancellations(), r.byAssignee(), r.byItem(), r.suggestions(), r.includesToday(), r.comparison(), List.of(),
-            List.of(), null);
+            List.of(), null, null, List.of(), null);
         assertThat(ReportNarrator.summarize(crossing).get(0).sentences().get(0)).contains("2025년 12월 31일(3건)");
         assertThat(ReportNarrator.summarize(r).get(0).sentences().get(0)).contains("가장 많았던 날은 12월 31일(3건)");
     }
@@ -240,6 +240,6 @@ class ReportNarratorTest {
         return new ReportResponse(new ReportResponse.Period(D, D.plusDays(6), 7), new ReportResponse.Period(D.minusDays(7), D.minusDays(1), 7),
             res, days, wd, List.of(), cells, new ReportResponse.Visits(0, 0, 0, 0, null), contacts,
             new ReportResponse.CanceledNotRebooked(0, List.of()), cancellations, assignees, items, suggestions, today, comparison, List.of(),
-            List.of(), null);
+            List.of(), null, null, List.of(), null);
     }
 }

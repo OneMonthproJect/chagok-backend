@@ -41,8 +41,8 @@ public enum ErrorCode {
     TERMS_AGREEMENT_REQUIRED(HttpStatus.FORBIDDEN, "서비스 이용약관에 먼저 동의해 주세요."),
     /** 유효 예약이 있어 비활성화·익명화·정비사 비활성화 불가 (D-56·D-57). */
     HAS_ACTIVE_RESERVATION(HttpStatus.CONFLICT, "유효한 예약이 있어 처리할 수 없습니다. 예약을 먼저 정리해 주세요."),
-    /** 이력(정비 기록·예약)이 있어 고객 삭제 불가 — 비활성화를 쓴다 (D-56). */
-    HAS_HISTORY(HttpStatus.CONFLICT, "정비 기록이나 예약이 있어 삭제할 수 없습니다. 비활성화를 사용해 주세요."),
+    /** 이력(정비 기록·예약(취소·노쇼 포함)·연락 기록)이 있어 고객 삭제 불가 — 비활성화를 쓴다 (D-56, 08 0.3, chagok-docs#282). */
+    HAS_HISTORY(HttpStatus.CONFLICT, "정비 기록·예약·연락 기록이 있어 삭제할 수 없습니다. 비활성화를 사용해 주세요."),
     /** 보관 5년이 지나지 않아 익명화 불가 (D-56). */
     RETENTION_NOT_REACHED(HttpStatus.CONFLICT, "보관 기간 5년이 지나지 않아 익명화할 수 없습니다."),
     /** 비활성 정비사 계정 로그인(D-57), 비활성화 전에 받은 토큰으로 정비소 API 호출(D-62). 문구는 09 S-01. */

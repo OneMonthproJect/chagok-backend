@@ -1,5 +1,6 @@
 package com.wanted.chagok.global.auth;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -54,7 +55,9 @@ class AccountStatusEncodedPathTest {
     /** 인코딩 표기 — 모두 디코딩하면 {@code /api/items}(13) */
     private static final List<String> ENCODED = List.of("/%61pi/items", "/%61%70%69/items", "/a%70i/items", "/api/%69tems");
 
+    /** 막힌 상태 → 코드 (1번 행 없음은 401, 나머지 403). P2-E1 5번(SHOP_PROFILE_REQUIRED)은 #250이 이 표에 더한다 */
     private static final Map<AccountStatus, String> BLOCKED = Map.of(
+        AccountStatus.NOT_FOUND, "AUTH_REQUIRED",
         AccountStatus.INACTIVE, "ACCOUNT_INACTIVE",
         AccountStatus.SHOP_SUSPENDED, "SHOP_SUSPENDED",
         AccountStatus.PASSWORD_CHANGE_REQUIRED, "PASSWORD_CHANGE_REQUIRED",
@@ -76,19 +79,43 @@ class AccountStatusEncodedPathTest {
     }
 
     @Test
-    @DisplayName("막힌 상태(비활성·정지·임시 비밀번호·약관 전)는 경로를 인코딩해도 같은 403 상태 코드 — 컨트롤러까지 가지 않음")
+    @DisplayName("막힌 상태(행 없음·비활성·정지·임시 비밀번호·약관 전)는 경로를 인코딩해도 같은 상태 코드 — 컨트롤러까지 가지 않음")
     void encodedPathIsStillChecked() throws Exception {
         when(itemService.listItems(1L)).thenReturn(List.of());
         for (Map.Entry<AccountStatus, String> blocked : BLOCKED.entrySet()) {
             CURRENT.set(blocked.getKey());
+            int expected = blocked.getKey() == AccountStatus.NOT_FOUND ? 401 : 403;
             mvc.perform(get("/api/items").header("Authorization", ownerToken()))
-                .andExpect(status().isForbidden())
+                .andExpect(status().is(expected))
                 .andExpect(jsonPath("$.error.code").value(blocked.getValue()));
             for (String path : ENCODED) {
                 mvc.perform(get(URI.create(path)).header("Authorization", ownerToken()))
-                    .andExpect(status().isForbidden())
+                    .andExpect(status().is(expected))
+                    .andExpect(jsonPath("$.error.code").value(blocked.getValue()));
+                // 요청 charset이 UTF-8이 아니어도 Security와 같은 매처로 판단한다(자가 리뷰 major — charset 따르는 디코딩 금지)
+                mvc.perform(get(URI.create(path)).header("Authorization", ownerToken()).contentType("text/plain;charset=IBM037"))
+                    .andExpect(status().is(expected))
                     .andExpect(jsonPath("$.error.code").value(blocked.getValue()));
             }
+        }
+    }
+
+    @Test
+    @DisplayName("디코딩하면 관리자 경로인 요청은 필터를 건너뛰고 Security 규칙이 403 FORBIDDEN(X18) — 막히는 것은 같음")
+    void encodedAdminPathIsForbidden() throws Exception {
+        CURRENT.set(AccountStatus.INACTIVE);
+        mvc.perform(get(URI.create("/api/%61dmin/shops")).header("Authorization", ownerToken()))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    @DisplayName("이중 인코딩·인코딩한 점·역슬래시는 방화벽이 거절 — 컨트롤러까지 가지 않음")
+    void firewallRejectsOtherForms() throws Exception {
+        CURRENT.set(AccountStatus.INACTIVE);
+        for (String path : List.of("/%2561pi/items", "/%2e/api/items", "/api/%2e%2e/api/items", "/api%5Citems", "/api//items")) {
+            mvc.perform(get(URI.create(path)).header("Authorization", ownerToken()))
+                .andExpect(result -> assertThat(result.getResponse().getStatus()).as(path).isIn(400, 403, 404));
         }
     }
 

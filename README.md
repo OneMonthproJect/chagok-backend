@@ -19,7 +19,7 @@ P0-핵심·P0-나머지가 모두 들어갔고 P1 구현이 거의 끝난 상태
 | 패키지 | `com.wanted.chagok` — `global` / `domain` / `screen` (CONVENTIONS 2장). `global`은 공통 기반 구현(아래 「공통 기반 사용법」), `domain`은 account·shop·customer·item·maintenance·reservation·cycle·contact, `screen`은 target·visit·booking·admin·lifecycle·stats |
 | 인증·인가 | 로그인 01(`POST /api/auth/login`, 사장·정비사)·02(`POST /api/admin/auth/login`, 서비스 관리자) → `domain/account`의 `AuthService`가 확인하고 `global/auth/JwtIssuer`가 JWT를 발급(HS256, 12시간, 서버에 저장하지 않음). 검증은 Spring Security OAuth2 Resource Server + Nimbus. `GET /actuator/health`·로그인 POST만 공개, `/api/admin/**` ADMIN, `/api/**` OWNER·MECHANIC(사장만 여는 API는 `SecurityConfig`에 따로), 그 밖 모두 거부. 보호된 정비소 API는 요청마다 `global/auth/AccountStatusFilter`가 계정 상태를 확인해 임시 비밀번호(`PASSWORD_CHANGE_REQUIRED`)·약관 동의 전 사장(`TERMS_AGREEMENT_REQUIRED`)·비활성 계정(`ACCOUNT_INACTIVE`)이면 403 상태 코드를 돌려준다(08 0.6). 정지된 정비소는 로그인에서 막고, 이미 발급된 토큰의 즉시 차단은 P2다(05 POL-15). 401·403도 공통 응답 — 아래 「공통 기반 사용법」 |
 | DB | MySQL 8, `ddl-auto: validate`, `open-in-view: false`, `jdbc.time_zone: Asia/Seoul`, `spring.sql.init.mode: never`(schema.sql·data.sql 자동 실행 안 함), 테이블은 Flyway만 만듦 |
-| 마이그레이션 | `src/main/resources/db/migration/V1__init.sql` — 9개 테이블, 복합 FK 8개(`shop_id` 격리)·단일 FK 9개, UNIQUE·CHECK·인덱스 (07 3장·6.1). `V2__p0_remaining.sql` — P0-나머지 칼럼·CHECK와 이력 표 2개(07 4장·6장·6.4, chagok-backend#31). `V3__p1_schema.sql` — `staff.active`·`contact_log`·`terms_agreement`(07 3.3·4.3·4.4, chagok-backend#134). `V4__p1_d56_schema.sql` — `customer.status`·`customer.anonymized_at`·`vehicle.active`(D-56, chagok-backend#153). 모두 `develop`에 머지됐으므로 고치지 않는다. 다음은 `V5` |
+| 마이그레이션 | `src/main/resources/db/migration/V1__init.sql` — 9개 테이블, 복합 FK 8개(`shop_id` 격리)·단일 FK 9개, UNIQUE·CHECK·인덱스 (07 3장·6.1). `V2__p0_remaining.sql` — P0-나머지 칼럼·CHECK와 이력 표 2개(07 4장·6장·6.4, chagok-backend#31). `V3__p1_schema.sql` — `staff.active`·`contact_log`·`terms_agreement`(07 3.3·4.3·4.4, chagok-backend#134). `V4__p1_d56_schema.sql` — `customer.status`·`customer.anonymized_at`·`vehicle.active`(D-56, chagok-backend#153). `V5`(예약 취소 시각)·`V6`(문자 템플릿)·`V7`(동의 이력)은 각 이슈의 PR을 따른다. 머지된 파일은 고치지 않는다. |
 | 시연 데이터 | `db/seed/demo_seed.sql` (07 7장, classpath 밖, 서버가 자동으로 넣지 않음) — [`db/seed/README.md`](db/seed/README.md) |
 | 구조 검사 | `src/test/java/…/architecture/ArchitectureTest.java` (ArchUnit). 검사 대상이 없는 규칙은 SKIPPED로 남는다(통과로 세지 않는다. 실행·건너뜀 개수는 CI 요약에서 확인 — `chagok-docs` TEST 2장) |
 | 확인용 | `GET /actuator/health` → `{"status":"UP"}`면 DB 연결까지 성공 |
@@ -41,7 +41,7 @@ chagok-backend/
     ├── ChagokApplicationTests.java              @Tag("db") 앱 기동·Flyway·validate
     ├── architecture/ArchitectureTest.java
     ├── domain/ · screen/ · global/              기능·격리(X)·인증(EndpointGuardTest) 테스트, 이름에 04·08의 T·R·H·X ID
-    ├── migration/V1InitMigrationTest.java       @Tag("db") 빈 DB에 V1→V6, 07 6.3 V1-1~V1-10·V1-12·V1-13 + V2~V6 기대값 검사
+    ├── migration/V1InitMigrationTest.java       @Tag("db") 빈 DB에 V1→V7, 07 6.3 V1-1~V1-10·V1-12·V1-13 + V2~V7 기대값 검사
     └── seed/DemoSeedFileTest.java · DemoSeedTest.java   시드 파일 검사(DB 없음) · @Tag("db") V1-11
 ```
 

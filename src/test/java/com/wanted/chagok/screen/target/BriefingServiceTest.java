@@ -1,6 +1,7 @@
 package com.wanted.chagok.screen.target;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -172,5 +173,23 @@ class BriefingServiceTest {
         assertThat(briefing.slots().days().get(0).count()).isEqualTo(1);
         assertThat(briefing.slots().days().get(1).count()).isZero(); // 취소는 세지 않는다
         assertThat(briefing.slots().lowest()).doesNotContain(TODAY.plusDays(1));
+    }
+
+    @Test
+    @DisplayName("57 미연락 업무의 date는 그 차량 대상 항목 중 가장 이른 다음 정비일이고 null이 아니다(08 8.9) — 다음 정비일이 없는 대상은 전제 위반으로 실패")
+    void notContactedDateIsEarliestAndNeverNull() {
+        TargetListResponse.Item twoItems = new TargetListResponse.Item(7L, "고객7", "010-****-0000", 70L, "12가0070",
+            List.of(new TargetListResponse.TargetItem(1L, "엔진오일", ItemStatus.SOON, TODAY.plusDays(20), TODAY.minusMonths(5), null, null),
+                new TargetListResponse.TargetItem(2L, "타이어", ItemStatus.DUE, TODAY.minusDays(4), TODAY.minusMonths(12), null, null)),
+            null, null);
+        when(targets.getTargets(SHOP)).thenReturn(new TargetListResponse(TODAY, List.of(twoItems)));
+        assertThat(byKey(service.getBriefing(SHOP)).get("DUE_NOT_CONTACTED").items())
+            .extracting(BriefingResponse.TaskItem::date).containsExactly(TODAY.minusDays(4));
+
+        TargetListResponse.Item noDate = new TargetListResponse.Item(8L, "고객8", "010-****-0000", 80L, "12가0080",
+            List.of(new TargetListResponse.TargetItem(1L, "엔진오일", ItemStatus.DUE, null, null, null, null)), null, null);
+        when(targets.getTargets(SHOP)).thenReturn(new TargetListResponse(TODAY, List.of(noDate)));
+        assertThatThrownBy(() -> service.getBriefing(SHOP))
+            .isInstanceOf(IllegalStateException.class).hasMessageContaining("vehicleId=80");
     }
 }

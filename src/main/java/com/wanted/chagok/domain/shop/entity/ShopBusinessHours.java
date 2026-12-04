@@ -19,7 +19,7 @@ import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 /**
- * shop_business_hours 표 (V9 후보, P2-E1 API 69·70). 정비소마다 요일 7행이고, 행이 없으면 운영시간 미설정이다.
+ * shop_business_hours 표 (V8 #254, P2-E1 API 69·70). 정비소마다 요일 7행이고, 행이 없으면 운영시간 미설정이다.
  * 시각 규칙(30분 단위·시작 &lt; 종료·휴게는 영업시간 안)은 저장 전에 {@code ShopHoursService}가 검증한다. 휴무 요일은 시각이 모두 없다.
  */
 @Entity

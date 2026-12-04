@@ -253,6 +253,21 @@ class RetentionServiceTest {
     }
 
     @Test
+    @DisplayName("48 q: 대소문자 무시 — 05·74와 같은 정규화(#248), 소문자·대문자 검색어 모두 영문 이름을 찾는다")
+    void searchIgnoresCase() {
+        when(customerReader.findRetentionCandidates(1L)).thenReturn(List.of(
+            new RetentionCandidate(1, "Kim Minsu", "010-1111-2222", TODAY.minusYears(8), List.of()),
+            new RetentionCandidate(2, "이영희", "010-3333-4444", TODAY.minusYears(7), List.of())));
+        when(maintenanceReader.findVisitDates(anyLong(), anyCollection())).thenReturn(Map.of());
+        PageLimit limit = PageLimit.of(null, null);
+
+        assertThat(service.list(1L, "kim", limit, sort(null)).items())
+            .extracting(RetentionDueResponse.Item::customerId).containsExactly(1L);
+        assertThat(service.list(1L, "KIMMIN", limit, sort(null)).items())
+            .extracting(RetentionDueResponse.Item::customerId).containsExactly(1L);
+    }
+
+    @Test
     @DisplayName("48 sort: 기본 기준일 오름차순, 최근 방문순(방문 없음 맨 뒤·같으면 id 오름차순), 등록일·이름")
     void sorts() {
         fourCandidates();

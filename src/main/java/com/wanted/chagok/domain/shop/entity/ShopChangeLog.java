@@ -12,7 +12,7 @@ import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 /**
- * shop_change_log 표 (V9 후보, P2-E1 계약 4장): 68·70·71·72와 관리자 54가 바꾼 칸마다 한 행. 추가만 하고 고치거나 지우지 않는다.
+ * shop_change_log 표 (V8 #254, P2-E1 계약 4장): 68·70·71·72와 관리자 54가 바꾼 칸마다 한 행. 추가만 하고 고치거나 지우지 않는다.
  * 대표자 연락처가 들어가므로 조회 API는 이번 범위 밖이다(열람 범위를 정할 때 따로). 로그에는 값을 남기지 않는다.
  */
 @Entity

@@ -1,5 +1,7 @@
 package com.wanted.chagok.domain.contact.service;
 
+import java.util.Optional;
+import com.wanted.chagok.domain.contact.api.ContactLink;
 import com.wanted.chagok.domain.contact.api.ContactReader;
 import com.wanted.chagok.domain.contact.api.ContactRef;
 import com.wanted.chagok.domain.contact.api.ContactWriter;
@@ -90,6 +92,20 @@ public class ContactService implements ContactReader, ContactWriter {
             latest.put(row.getCustomerId(), row.getContactedAt().toLocalDate());
         }
         return latest;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ContactLink> findOwnedContact(long shopId, long contactLogId) {
+        return contactLogRepository.findByIdAndShopId(contactLogId, shopId)
+            .map(c -> new ContactLink(c.getId(), c.getCustomerId(), c.getResult().name()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Long> findReservedContactIds(long shopId, LocalDateTime from, LocalDateTime toExclusive) {
+        return contactLogRepository.findInPeriod(shopId, from, toExclusive).stream()
+            .filter(c -> c.getResult() == ContactResult.RESERVED).map(ContactLog::getId).toList();
     }
 
     @Override

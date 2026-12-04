@@ -68,7 +68,7 @@ class ReservationReassignServiceTest {
     private final ReservationRevisionRepository revisions = mock(ReservationRevisionRepository.class);
     private final StaffReader staffReader = mock(StaffReader.class);
     private final ReservationService service = new ReservationService(repository, mock(ReservationItemRepository.class),
-        revisions, mock(CustomerReader.class), mock(CustomerWriter.class), mock(ItemReader.class), staffReader, mock(BusinessHoursForBooking.class), clock);
+        revisions, mock(CustomerReader.class), mock(CustomerWriter.class), mock(ItemReader.class), staffReader, mock(BusinessHoursForBooking.class), null, clock);
 
     private Reservation existing(LocalDateTime at, ReservationStatus status) {
         Reservation r = Reservation.register(SHOP, VEHICLE, at, false, "기존 메모", OWNER_ID, OWNER_ID);

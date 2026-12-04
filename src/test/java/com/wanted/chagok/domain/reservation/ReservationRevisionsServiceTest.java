@@ -50,7 +50,7 @@ class ReservationRevisionsServiceTest {
     private final ReservationRevisionRepository revisions = mock(ReservationRevisionRepository.class);
     private final StaffReader staffReader = mock(StaffReader.class);
     private final ReservationService service = new ReservationService(repository, mock(ReservationItemRepository.class),
-        revisions, mock(CustomerReader.class), mock(CustomerWriter.class), mock(ItemReader.class), staffReader, mock(BusinessHoursForBooking.class), clock);
+        revisions, mock(CustomerReader.class), mock(CustomerWriter.class), mock(ItemReader.class), staffReader, mock(BusinessHoursForBooking.class), null, clock);
 
     private void owned() {
         Reservation r = Reservation.register(SHOP, 4L, LocalDateTime.of(2026, 11, 20, 10, 0), false, null, 8L, 7L);

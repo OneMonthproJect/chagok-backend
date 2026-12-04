@@ -76,7 +76,7 @@ class ReservationStartServiceTest {
     private ItemReader itemReader;
 
     private ReservationService service() {
-        return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, mock(BusinessHoursForBooking.class), clock);
+        return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, mock(BusinessHoursForBooking.class), null, clock);
     }
 
     private static Reservation reservation(long id, long shopId, long vehicleId, LocalDateTime at,

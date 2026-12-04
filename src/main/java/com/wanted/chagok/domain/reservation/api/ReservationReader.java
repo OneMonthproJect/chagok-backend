@@ -117,4 +117,6 @@ public interface ReservationReader {
      * 한 고객 차량으로 모아 넘긴다(고객 단위 합산, 비활성 차량 포함).
      */
     int countRecentNoShows(long shopId, Collection<Long> vehicleIds);
+    /** 연락 기록과 연결된 예약 (P2-E2 3단계, API 58 {@code contactReservations}). 그 정비소 것만, 입력이 비면 빈 목록. */
+    List<ReservationStat> findStatsByContactLogIds(long shopId, Collection<Long> contactLogIds);
 }

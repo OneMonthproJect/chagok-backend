@@ -45,7 +45,7 @@ class ArchitectureTest {
         "customer", new String[] {},
         "item", new String[] {},
         "maintenance", new String[] {"customer", "item", "account"},
-        "reservation", new String[] {"customer", "item", "account"}, // account.api: 담당 정비사 검증 (CONVENTIONS 3장, D-51, #35)
+        "reservation", new String[] {"customer", "item", "account", "contact"}, // account.api: 담당 정비사 검증 (CONVENTIONS 3장, D-51, #35) · contact.api: 「예약함」 연락 → 예약 연결(P2-E2 3단계, FK reservation.contact_log_id 방향과 같음)
         "contact", new String[] {"customer"}, // customer.api: 고객 소속 확인 (chagok-docs#263 결정 (a), #138)
         "cycle", new String[] {}
     );

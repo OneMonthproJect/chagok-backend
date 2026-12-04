@@ -55,7 +55,7 @@ class ReservationNoShowCountServiceTest {
     private ReservationService service(String instant) {
         Clock clock = Clock.fixed(Instant.parse(instant), ClockConfig.SEOUL);
         return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter,
-            itemReader, staffReader, mock(BusinessHoursForBooking.class), clock);
+            itemReader, staffReader, mock(BusinessHoursForBooking.class), null, clock);
     }
 
     @Test

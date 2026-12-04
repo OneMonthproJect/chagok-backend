@@ -82,7 +82,7 @@ class ReservationBusinessHoursServiceTest {
         lenient().when(staffReader.findAssigneesIncludingInactive(SHOP))
             .thenReturn(List.of(new AssigneeRef(STAFF, "박사장", StaffRole.OWNER, 0)));
         return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader,
-            staffReader, hours, clock);
+            staffReader, hours, null, clock);
     }
 
     private static ReservationCreateRequest create(LocalDateTime at) {

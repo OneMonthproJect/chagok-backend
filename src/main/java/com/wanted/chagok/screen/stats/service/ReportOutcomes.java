@@ -41,8 +41,8 @@ final class ReportOutcomes {
     static final double ASSIGNEE_SHARE = 0.60;
     static final int LIST_LIMIT = 20;
     private static final double EPS = 1e-9;
-    private static final List<String> ORDER = List.of("R2", "R3", "R6", "R7", "R8", "R9", "R13");
-    private static final Map<String, Integer> PRIORITY = Map.of("R2", 1, "R3", 1, "R6", 1, "R7", 2, "R8", 3, "R9", 3, "R13", 3);
+    private static final List<String> ORDER = List.of("R2", "R3", "R6", "R7", "R8", "R9", "R13", "R10");
+    private static final Map<String, Integer> PRIORITY = Map.of("R2", 1, "R3", 1, "R6", 1, "R7", 2, "R8", 3, "R9", 3, "R13", 3, "R10", 4);
     private static final String[] WEEKDAY = {"월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일"};
 
     private ReportOutcomes() {
@@ -276,7 +276,69 @@ final class ReportOutcomes {
             Map.of("staffId", top.getKey(), "share", share), "WORK_TAB", "배정 다시 보기", "그대로 유지"));
     }
 
-    /** 우선순위(1 → 3) → 같은 순위는 R2·R3·R6·R7·R8·R9·R13 순 */
+    // ---- P2-E2 3단계: 취소 사유 (지표 #28, 규칙 R10) ----
+
+    /** 취소 사유 이름 → 화면 글자(문장용). 값은 reservation {@code CancelReason}과 같다 */
+    static final Map<String, String> CANCEL_REASON_LABEL = new java.util.LinkedHashMap<>(Map.of());
+    static {
+        CANCEL_REASON_LABEL.put("CUSTOMER_SCHEDULE", "고객 일정 변경");
+        CANCEL_REASON_LABEL.put("DONE_ELSEWHERE", "다른 곳에서 정비");
+        CANCEL_REASON_LABEL.put("NOT_NEEDED", "정비가 필요 없어짐");
+        CANCEL_REASON_LABEL.put("SHOP_SCHEDULE", "정비소 사정");
+        CANCEL_REASON_LABEL.put("OTHER", "기타");
+    }
+
+    /** R10 문턱: 사유가 있는 취소 중 한 사유 비중 */
+    static final double REASON_SHARE = 0.4;
+
+    /** 기간 안 취소의 사유 구성. 사유 5개 키는 늘 있다(0 포함) */
+    static ReportResponse.CancelReasons cancelReasons(List<ReservationStat> reservations) {
+        Map<String, Long> byReason = new java.util.LinkedHashMap<>();
+        CANCEL_REASON_LABEL.keySet().forEach(k -> byReason.put(k, 0L));
+        long canceled = 0;
+        long recorded = 0;
+        for (ReservationStat r : reservations) {
+            if (!r.canceled()) {
+                continue;
+            }
+            canceled++;
+            if (r.cancelReason() != null && byReason.containsKey(r.cancelReason())) {
+                recorded++;
+                byReason.merge(r.cancelReason(), 1L, Long::sum);
+            }
+        }
+        return new ReportResponse.CancelReasons(canceled, recorded, canceled - recorded, byReason);
+    }
+
+    /** R10: 사유가 있는 취소 5건 이상에서 한 사유 비중 40% 이상(가장 많은 사유 하나, 같으면 표 순서) — 원인 판정이 아니라 직원이 고른 분류 */
+    static Optional<ReportResponse.Suggestion> r10(ReportResponse.CancelReasons reasons) {
+        if (reasons.recorded() < ReportNarrator.MIN_BASE) {
+            return Optional.empty();
+        }
+        long max = reasons.byReason().values().stream().mapToLong(Long::longValue).max().orElse(0);
+        List<String> tops = reasons.byReason().entrySet().stream().filter(e -> e.getValue() == max).map(Map.Entry::getKey).toList();
+        String top = tops.get(0); // 같으면 사유 순서
+        Double share = ReportService.rate(max, reasons.recorded());
+        if (share + EPS < REASON_SHARE) {
+            return Optional.empty();
+        }
+        // 조사가 필요 없는 꼴(「X」 사유가)로 쓰고, 같은 건수의 사유가 둘 이상이면 「가장 많은 사유 중 하나」로 쓴다 — 단정하지 않음
+        String which = tops.size() > 1 ? "가장 많은 사유 중 하나입니다" : "가장 많습니다";
+        return Optional.of(suggestion("R10", "사유를 고른 취소 " + reasons.recorded() + "건 중 「" + CANCEL_REASON_LABEL.get(top) + "」 사유가 "
+                + ReportNarrator.pct(share) + "로 " + which + ". 사유는 직원이 고른 분류라 원인을 단정하지는 않습니다.",
+            Map.of("reason", top, "share", share, "recorded", reasons.recorded()), "RESERVATIONS_TAB",
+            "사유에 맞는 대응(예약 전 안내·일정 운영) 정하기", "그대로 두고 다음 기간에 다시 보기"));
+    }
+
+    /** 연락 → 예약 연결 (지표 #37·#38). linked = 연결된 예약이 하나라도 있는 연락(연락 하나에 예약 하나) */
+    static ReportResponse.ContactReservations contactReservations(int reservedContacts, List<ReservationStat> linkedReservations) {
+        long linked = linkedReservations.stream().map(ReservationStat::contactLogId).filter(java.util.Objects::nonNull).distinct().count();
+        long visited = linkedReservations.stream().filter(r -> "COMPLETED".equals(r.status())).count();
+        long pending = linkedReservations.stream().filter(ReportOutcomes::open).count();
+        return new ReportResponse.ContactReservations(reservedContacts, linked, ReportService.rate(linked, reservedContacts), visited, pending);
+    }
+
+    /** 우선순위(1 → 4) → 같은 순위는 R2·R3·R6·R7·R8·R9·R13·R10 순 */
     static List<ReportResponse.Suggestion> ordered(List<ReportResponse.Suggestion> suggestions) {
         List<ReportResponse.Suggestion> result = new ArrayList<>(suggestions);
         result.sort(Comparator.comparingInt((ReportResponse.Suggestion s) -> PRIORITY.getOrDefault(s.id(), 9))

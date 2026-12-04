@@ -19,6 +19,12 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     /** 차량들의 예약이 상태와 무관하게 하나라도 있는지 (ReservationReader.existsAnyReservation). */
     boolean existsByShopIdAndVehicleIdIn(Long shopId, Collection<Long> vehicleIds);
 
+    /** 그 연락 기록과 연결된 예약이 있는가 (P2-E2 3단계, 연락 하나에 예약 하나) */
+    boolean existsByShopIdAndContactLogId(Long shopId, Long contactLogId);
+
+    /** 연락 기록들과 연결된 예약 (P2-E2 3단계, API 58 {@code contactReservations}) */
+    java.util.List<Reservation> findByShopIdAndContactLogIdIn(Long shopId, Collection<Long> contactLogIds);
+
     /** 차량들의 {@code status} 예약 중 예약 일시가 {@code from} 이상인 수 (노쇼 횟수, 정비소 조건 필수). */
     long countByShopIdAndVehicleIdInAndStatusAndReservedAtGreaterThanEqual(
         Long shopId, Collection<Long> vehicleIds, ReservationStatus status, LocalDateTime from);

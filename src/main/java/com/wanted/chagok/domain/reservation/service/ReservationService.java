@@ -2,6 +2,8 @@ package com.wanted.chagok.domain.reservation.service;
 
 import com.wanted.chagok.domain.account.api.AssigneeRef;
 import com.wanted.chagok.domain.account.api.StaffReader;
+import com.wanted.chagok.domain.contact.api.ContactLink;
+import com.wanted.chagok.domain.contact.api.ContactReader;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.customer.api.CustomerWriter;
 import com.wanted.chagok.domain.customer.api.VehicleRef;
@@ -25,6 +27,7 @@ import com.wanted.chagok.domain.reservation.dto.ReservationResponse;
 import com.wanted.chagok.domain.reservation.dto.ReservationRevisionListResponse;
 import com.wanted.chagok.domain.reservation.dto.ReservationStartRequest;
 import com.wanted.chagok.domain.reservation.dto.ReservationUpdateRequest;
+import com.wanted.chagok.domain.reservation.entity.CancelReason;
 import com.wanted.chagok.domain.reservation.entity.Reservation;
 import com.wanted.chagok.domain.reservation.entity.ReservationItem;
 import com.wanted.chagok.domain.reservation.entity.ReservationRevision;
@@ -82,6 +85,7 @@ public class ReservationService implements ReservationReader {
     private final ItemReader itemReader;
     private final StaffReader staffReader;
     private final BusinessHoursForBooking businessHours;
+    private final ContactReader contactReader;
     private final Clock clock;
 
     public ReservationService(ReservationRepository reservationRepository,
@@ -92,7 +96,9 @@ public class ReservationService implements ReservationReader {
                               ItemReader itemReader,
                               StaffReader staffReader,
                               BusinessHoursForBooking businessHours,
+                              ContactReader contactReader,
                               Clock clock) {
+        this.contactReader = contactReader;
         this.reservationRepository = reservationRepository;
         this.reservationItemRepository = reservationItemRepository;
         this.reservationRevisionRepository = reservationRevisionRepository;
@@ -126,6 +132,15 @@ public class ReservationService implements ReservationReader {
     @Transactional(readOnly = true)
     public List<ReservationStat> findStatsInPeriod(long shopId, LocalDateTime from, LocalDateTime toExclusive) {
         return reservationRepository.findInPeriod(shopId, from, toExclusive).stream().map(ReservationService::toStat).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ReservationStat> findStatsByContactLogIds(long shopId, Collection<Long> contactLogIds) {
+        if (contactLogIds == null || contactLogIds.isEmpty()) {
+            return List.of();
+        }
+        return reservationRepository.findByShopIdAndContactLogIdIn(shopId, contactLogIds).stream().map(ReservationService::toStat).toList();
     }
 
     @Override
@@ -191,7 +206,7 @@ public class ReservationService implements ReservationReader {
 
     private static ReservationStat toStat(Reservation r) {
         return new ReservationStat(r.getId(), r.getVehicleId(), r.getReservedAt(), r.getStatus().name(), r.getAssigneeStaffId(),
-            r.getCreatedAt(), r.getCanceledAt());
+            r.getCreatedAt(), r.getCanceledAt(), r.getCancelReason() == null ? null : r.getCancelReason().name(), r.getContactLogId());
     }
 
     /** 담당 정비사의 유효 예약 중 가장 이른 것(API 50 K10). 유효 예약의 정의는 {@link #activeCandidates}와 같다. */
@@ -343,7 +358,10 @@ public class ReservationService implements ReservationReader {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationCreateResponse create(long shopId, long staffId, ReservationCreateRequest request) {
         long vehicleId = request.vehicleId();
-        customerWriter.getOwnedVehicleForVisit(shopId, vehicleId);
+        VehicleRef vehicle = customerWriter.getOwnedVehicleForVisit(shopId, vehicleId);
+        if (request.contactLogId() != null) {
+            requireLinkableContact(shopId, vehicle.customerId(), request.contactLogId());
+        }
 
         LocalDateTime reservedAt = request.reservedAt();
         requireHalfHour(reservedAt);
@@ -363,13 +381,36 @@ public class ReservationService implements ReservationReader {
         ReservationCreateRequest.Purpose purpose = request.purpose();
         boolean other = purpose != null && Boolean.TRUE.equals(purpose.other());
         String memo = purpose == null ? null : purpose.memo();
-        Reservation saved = reservationRepository.save(
-            Reservation.register(shopId, vehicleId, reservedAt, other, memo, assigneeId, staffId));
+        Reservation created = Reservation.register(shopId, vehicleId, reservedAt, other, memo, assigneeId, staffId);
+        if (request.contactLogId() != null) {
+            created.linkContact(request.contactLogId());
+        }
+        Reservation saved = reservationRepository.save(created);
         if (!itemIds.isEmpty()) {
             reservationItemRepository.saveAll(
                 itemIds.stream().map(itemId -> ReservationItem.of(shopId, saved.getId(), itemId)).toList());
         }
         return ReservationCreateResponse.of(saved, assignee);
+    }
+
+    /**
+     * 연락 → 예약 연결 확인 (P2-E2 3단계, API 16 {@code contactLogId}). 그 정비소의 기록(아니면 없는 것으로 봄, 격리) → 이 차량 고객의 기록 →
+     * 결과가 「예약함」 → 아직 다른 예약과 연결되지 않음. 어긋나면 400 {@code field contactLogId}.
+     */
+    private void requireLinkableContact(long shopId, long customerId, long contactLogId) {
+        // 근거: 같은 연락 = 같은 고객이라 getOwnedVehicleForVisit의 고객 행 잠금(PESSIMISTIC_WRITE)으로 같은 연락의 동시 연결이 줄을 선다
+        //       → 뒤 요청은 앞 요청의 커밋을 보고 아래 「이미 연결됨」 400이 된다(UNIQUE uk_reservation_contact_log_id는 마지막 방어선)
+        ContactLink contact = contactReader.findOwnedContact(shopId, contactLogId)
+            .orElseThrow(() -> BusinessException.invalidField("contactLogId", "연락 기록을 찾을 수 없습니다."));
+        if (contact.customerId() != customerId) {
+            throw BusinessException.invalidField("contactLogId", "이 차량 고객의 연락 기록이 아닙니다.");
+        }
+        if (!"RESERVED".equals(contact.result())) {
+            throw BusinessException.invalidField("contactLogId", "「예약함」 연락 기록만 연결할 수 있습니다.");
+        }
+        if (reservationRepository.existsByShopIdAndContactLogId(shopId, contactLogId)) {
+            throw BusinessException.invalidField("contactLogId", "이미 다른 예약과 연결된 연락 기록입니다.");
+        }
     }
 
     /**
@@ -413,8 +454,23 @@ public class ReservationService implements ReservationReader {
      */
     @Transactional
     public ReservationResponse cancel(long shopId, long reservationId, int expectedVersion) {
+        return cancel(shopId, reservationId, expectedVersion, null);
+    }
+
+    /**
+     * API 20 취소 + 선택 취소 사유(P2-E2 3단계). 사유 형식(400 {@code cancelReason})은 소유 확인보다 먼저다(바꿀 값 형식 → 소유 → 상태 → version).
+     */
+    @Transactional
+    public ReservationResponse cancel(long shopId, long reservationId, int expectedVersion, String cancelReason) {
+        CancelReason reason = null;
+        if (cancelReason != null && !cancelReason.isEmpty()) {
+            reason = CancelReason.parse(cancelReason);
+            if (reason == null) {
+                throw BusinessException.invalidField("cancelReason", "허용하지 않는 값입니다.");
+            }
+        }
         Reservation reservation = getOwned(shopId, reservationId);
-        reservation.cancel(expectedVersion, LocalDateTime.now(clock));
+        reservation.cancel(expectedVersion, LocalDateTime.now(clock), reason);
         reservationRepository.saveAndFlush(reservation);
         return ReservationResponse.statusChanged(reservation);
     }

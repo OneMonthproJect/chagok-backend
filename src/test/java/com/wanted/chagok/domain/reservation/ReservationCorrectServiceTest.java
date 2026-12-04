@@ -62,7 +62,7 @@ class ReservationCorrectServiceTest {
     private final ReservationRevisionRepository revisions = mock(ReservationRevisionRepository.class);
     private final ReservationService service = new ReservationService(repository, mock(ReservationItemRepository.class),
         revisions, mock(CustomerReader.class), mock(CustomerWriter.class), mock(ItemReader.class),
-        mock(StaffReader.class), clock);
+        mock(StaffReader.class), null, clock);
 
     private Reservation existing(ReservationStatus status, LocalDateTime at, String memo) {
         Reservation r = Reservation.register(SHOP, 4L, at, false, memo, ASSIGNEE_ID, OWNER_ID);

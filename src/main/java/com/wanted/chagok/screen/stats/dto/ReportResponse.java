@@ -32,7 +32,48 @@ public record ReportResponse(
     NoShows noShows,
     Maintenance maintenance,
     List<AssigneeLoad> assigneeLoads,
-    Vehicles vehicles) {
+    Vehicles vehicles,
+    CancelReasons cancelReasons,
+    ContactReservations contactReservations) {
+
+    /** P2-E2 3단계 전 모양(시험·기존 호출) — 새 두 필드는 빈 값 */
+    public ReportResponse(Period period, Period previousPeriod, Reservations reservations, List<DayCount> byDay, List<WeekdayCount> byWeekday,
+                          List<HourCount> byHour, List<WeekdayHourCount> byWeekdayHour, Visits visits, Contacts contacts,
+                          CanceledNotRebooked canceledNotRebooked, Cancellations cancellations, List<AssigneeCount> byAssignee,
+                          List<ItemCount> byItem, List<Suggestion> suggestions, boolean includesToday, List<Comparison> comparison,
+                          List<ChartSummary> summaries, List<OutcomeCell> byWeekdayHourOutcome, NoShows noShows, Maintenance maintenance,
+                          List<AssigneeLoad> assigneeLoads, Vehicles vehicles) {
+        this(period, previousPeriod, reservations, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts, canceledNotRebooked, cancellations,
+            byAssignee, byItem, suggestions, includesToday, comparison, summaries, byWeekdayHourOutcome, noShows, maintenance, assigneeLoads,
+            vehicles, CancelReasons.EMPTY, ContactReservations.EMPTY);
+    }
+
+    /**
+     * 취소 사유 구성 (P2-E2 3단계, 지표 #28). 대상은 기간 안 예약 시각인 취소({@code reservations.byStatus.CANCELED}와 같은 집합).
+     * 사유는 선택값이라 고르지 않았거나 기능 전 취소는 {@code notRecorded}.
+     *
+     * @param canceled    취소 건수
+     * @param recorded    사유가 있는 취소
+     * @param notRecorded 사유가 없는 취소(「미입력」)
+     * @param byReason    사유 5개 → 건수(0 포함): CUSTOMER_SCHEDULE·DONE_ELSEWHERE·NOT_NEEDED·SHOP_SCHEDULE·OTHER
+     */
+    public record CancelReasons(long canceled, long recorded, long notRecorded, Map<String, Long> byReason) {
+        public static final CancelReasons EMPTY = new CancelReasons(0, 0, 0, Map.of());
+    }
+
+    /**
+     * 연락 → 예약 연결 (P2-E2 3단계, 지표 #37·#38). 기간 안 결과 「예약함」 연락 중 그 연락에서 바로 등록한 예약(API 16 {@code contactLogId})이
+     * 있는 것. 연결 기능 전 기록·연결하지 않고 따로 등록한 예약은 세지 않는다 — 전환율이 아니라 「연결된 기록」 수다.
+     *
+     * @param reservedContacts 기간 안 「예약함」 연락 기록 수(분모)
+     * @param linked           그중 예약이 연결된 것
+     * @param linkedRate       linked / reservedContacts (분모 0이면 null)
+     * @param visited          연결 예약이 방문 완료(COMPLETED)
+     * @param pending          연결 예약이 아직 예약·진행중(결과 대기)
+     */
+    public record ContactReservations(long reservedContacts, long linked, Double linkedRate, long visited, long pending) {
+        public static final ContactReservations EMPTY = new ContactReservations(0, 0, null, 0, 0);
+    }
 
     public record Period(LocalDate from, LocalDate to, int days) {
     }

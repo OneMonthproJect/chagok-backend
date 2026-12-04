@@ -201,6 +201,12 @@ public class ReportService {
         }
         ReportOutcomes.r13(upcoming, staffReader.findNames(shopId, upcoming.stream().map(ReservationStat::assigneeId).collect(Collectors.toSet())))
             .ifPresent(suggestions::add);
+        // ---- P2-E2 3단계: 취소 사유(#28·R10)·연락 → 예약 연결(#37·#38) ----
+        ReportResponse.CancelReasons cancelReasons = ReportOutcomes.cancelReasons(reservations);
+        ReportOutcomes.r10(cancelReasons).ifPresent(suggestions::add);
+        List<Long> reservedContactIds = contactReader.findReservedContactIds(shopId, start.atStartOfDay(), end.plusDays(1).atStartOfDay());
+        ReportResponse.ContactReservations contactReservations = ReportOutcomes.contactReservations(reservedContactIds.size(),
+            reservationReader.findStatsByContactLogIds(shopId, reservedContactIds));
         suggestions = ReportOutcomes.ordered(suggestions);
 
         // ---- P2-E3: 정비·담당·차량 (계약 chagok-docs#335 issuecomment-7381693062) — 재점검 판정은 cycle 한 곳이라 여기서 하지 않는다 ----
@@ -227,10 +233,11 @@ public class ReportService {
 
         ReportResponse base = new ReportResponse(new ReportResponse.Period(start, end, days), new ReportResponse.Period(prevStart, prevEnd, days),
             reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts, canceled, cancellations, byAssignee, byItem, suggestions,
-            end.equals(today), comparison, List.of(), outcomeCells, noShows, maintenance, assigneeLoads, vehicleStats);
+            end.equals(today), comparison, List.of(), outcomeCells, noShows, maintenance, assigneeLoads, vehicleStats, cancelReasons,
+            contactReservations);
         return new ReportResponse(base.period(), base.previousPeriod(), reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts,
             canceled, cancellations, byAssignee, byItem, suggestions, base.includesToday(), comparison, ReportNarrator.summarize(base),
-            outcomeCells, noShows, maintenance, assigneeLoads, vehicleStats);
+            outcomeCells, noShows, maintenance, assigneeLoads, vehicleStats, cancelReasons, contactReservations);
     }
 
     /**

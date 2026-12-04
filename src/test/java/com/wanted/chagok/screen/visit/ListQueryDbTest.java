@@ -163,7 +163,55 @@ class ListQueryDbTest {
         assertThat(ids(body("/api/customers/retention-due", token(ownerB, shopB, "OWNER")))).hasSize(1).doesNotContain(old, visited);
     }
 
+    @Test
+    @DisplayName("차량 목록(API 74, P2-E5): 최근 방문순 2쪽도 전체 기준, 고객 이름 검색, 비활성 차량·비활성 고객은 includeInactive일 때만(비활성 고객 차량은 customerStatus INACTIVE), 익명화 고객 차량은 없음, 마스킹, B 차량 섞임 없음")
+    void vehicleList() throws Exception {
+        long kim = customer(shopA, "김" + suffix, "010-4000-0001", today.minusYears(1));
+        long v1 = newVehicle(shopA, kim);
+        long v2 = newVehicle(shopA, kim);
+        long lee = customer(shopA, "이" + suffix, "010-4000-0002", today.minusYears(1));
+        long v3 = newVehicle(shopA, lee);
+        record(v1, today.minusDays(30));
+        record(v3, today.minusDays(3));
+        long off = newVehicle(shopA, lee);
+        jdbc.update("UPDATE vehicle SET active = FALSE WHERE id = ?", off);
+        long gone = customer(shopA, "박" + suffix, "010-4000-0003", today.minusYears(1));
+        long v5 = newVehicle(shopA, gone);
+        jdbc.update("UPDATE customer SET status = 'INACTIVE' WHERE id = ?", gone);
+        long other = newVehicle(shopB, customer(shopB, "김" + suffix, "010-4000-0001", today.minusYears(1)));
+        long anonymized = customer(shopA, "익명" + suffix, "010-4000-0004", today.minusYears(1));
+        long hidden = newVehicle(shopA, anonymized);
+        jdbc.update("UPDATE customer SET status = 'ANONYMIZED', anonymized_at = NOW() WHERE id = ?", anonymized);
+
+        String first = body("/api/vehicles?sort=lastVisitDate&size=2", token(mechanic, shopA, "MECHANIC"));
+        String second = body("/api/vehicles?sort=lastVisitDate&size=2&page=1", token(mechanic, shopA, "MECHANIC"));
+        assertThat(vehicleIds(first)).containsExactly(v3, v1);
+        assertThat(vehicleIds(second)).containsExactly(v2);
+        assertThat(JsonPath.<Integer>read(first, "$.data.totalAll")).isEqualTo(3);
+        assertThat(JsonPath.<String>read(first, "$.data.items[0].phone")).isEqualTo("010-****-0002");
+        assertThat(JsonPath.<Integer>read(first, "$.data.items[1].visitCount")).isEqualTo(1);
+        assertThat(first + second).doesNotContain("010-4000");
+
+        String byName = body("/api/vehicles?q=" + "김" + suffix, token(owner, shopA, "OWNER"));
+        assertThat(vehicleIds(byName)).containsExactly(v2, v1);
+        assertThat(JsonPath.<Integer>read(byName, "$.data.totalAll")).isEqualTo(3);
+
+        String withInactive = body("/api/vehicles?includeInactive=true", token(owner, shopA, "OWNER"));
+        // 익명화 고객의 차량은 includeInactive여도 나오지 않는다
+        assertThat(vehicleIds(withInactive)).containsExactly(v5, off, v3, v2, v1).doesNotContain(other, hidden);
+        // 비활성 고객의 차량: 차량 자신은 활성(active true)이고 고객 상태로 비활성을 알린다(04 F-CUS-10)
+        assertThat(JsonPath.<Boolean>read(withInactive, "$.data.items[0].active")).isTrue();
+        assertThat(JsonPath.<String>read(withInactive, "$.data.items[0].customerStatus")).isEqualTo("INACTIVE");
+        assertThat(JsonPath.<String>read(withInactive, "$.data.items[1].customerStatus")).isEqualTo("ACTIVE");
+        assertThat(JsonPath.<Boolean>read(withInactive, "$.data.items[1].active")).isFalse();
+        assertThat(vehicleIds(body("/api/vehicles", token(ownerB, shopB, "OWNER")))).containsExactly(other);
+    }
+
     // ------------------------------------------------------------------ helpers
+
+    private static List<Long> vehicleIds(String body) {
+        return JsonPath.<List<Number>>read(body, "$.data.items[*].vehicleId").stream().map(Number::longValue).toList();
+    }
 
     private String body(String url, String token) throws Exception {
         var response = mvc.perform(get(url).header("Authorization", token)).andReturn().getResponse();

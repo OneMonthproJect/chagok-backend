@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
-/** shop_closure 표 (V9 후보, P2-E1 API 71·72): 임시 휴무일. 정비소 안에서 날짜 하나에 한 행(UNIQUE). */
+/** shop_closure 표 (V8 #254, P2-E1 API 71·72): 임시 휴무일. 정비소 안에서 날짜 하나에 한 행(UNIQUE). */
 @Entity
 @Table(name = "shop_closure")
 @EntityListeners(AuditingEntityListener.class)

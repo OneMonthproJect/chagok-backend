@@ -60,9 +60,9 @@ public class Shop {
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
-    // ---- P2-E1 (V9 후보, chagok-docs#335 issuecomment-7382745373): 사장이 채우는 사업장정보·운영시간 상태 ----
+    // ---- P2-E1 (V8 #254, chagok-docs#335 issuecomment-7382745373): 사장이 채우는 사업장정보·운영시간 상태 ----
 
-    // 대표자 성명·전화번호. V9 이전 정비소는 NULL이고 「누락」으로 보인다(값을 지어내지 않음)
+    // 대표자 성명·전화번호. V8 이전 정비소는 NULL이고 「누락」으로 보인다(값을 지어내지 않음)
     @Column(name = "owner_name", length = 30)
     private String ownerName;
 

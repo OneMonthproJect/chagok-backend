@@ -17,6 +17,7 @@ import com.wanted.chagok.domain.shop.repository.ShopRepository;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.global.response.ApiResponse.FieldErrorDetail;
+import com.wanted.chagok.global.validation.QueryDateRange;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -49,6 +50,8 @@ public class ShopHoursService implements ShopHoursEditor {
     static final String BREAK_ORDER = "휴게 종료는 휴게 시작보다 늦어야 합니다.";
     static final String BREAK_RANGE = "휴게시간은 영업시간 안에 있어야 합니다.";
     static final String CLOSURE_PAST = "오늘 이후 날짜를 골라 주세요.";
+    /** {@link QueryDateRange}와 같은 문구 — 71은 그날 끝({@code date + 1일})으로 걸린 예약을 찾으므로 9999-12-31이면 DATETIME 범위를 넘는다 */
+    static final String CLOSURE_RANGE = "날짜를 확인해 주세요.";
     static final String CLOSURE_REASON_MAX = "50자 이하로 입력해 주세요.";
     static final int CLOSURE_REASON_LIMIT = 50;
 
@@ -160,6 +163,8 @@ public class ShopHoursService implements ShopHoursEditor {
             errors.add(new FieldErrorDetail("date", REQUIRED));
         } else if (date.isBefore(today())) {
             errors.add(new FieldErrorDetail("date", CLOSURE_PAST));
+        } else if (date.isAfter(QueryDateRange.MAX)) {
+            errors.add(new FieldErrorDetail("date", CLOSURE_RANGE));
         }
         if (trimmed != null && trimmed.length() > CLOSURE_REASON_LIMIT) {
             errors.add(new FieldErrorDetail("reason", CLOSURE_REASON_MAX));

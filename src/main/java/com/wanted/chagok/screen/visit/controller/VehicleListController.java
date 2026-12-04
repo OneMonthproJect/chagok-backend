@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 차량 목록 {@code GET /api/vehicles} (P2-E5 S-05 「차량」 보기, chagok-docs#335 규약 3장 — API 번호 ❓). 05와 같이 사장·정비사 모두 쓴다.
+ * 차량 목록 {@code GET /api/vehicles} (P2-E5 S-05 「차량」 보기, API 74, chagok-docs#335 규약 3장). 05와 같이 사장·정비사 모두 쓴다.
  * 정비소는 토큰의 {@code shopId}로만 정한다(X8). 차량 한 대의 조회·수정({@code /api/vehicles/{id}})은 {@code domain/customer}의 컨트롤러다.
  */
 @RestController

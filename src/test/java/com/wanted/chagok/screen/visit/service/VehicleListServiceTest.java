@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.wanted.chagok.domain.customer.api.CustomerReader;
+import com.wanted.chagok.domain.customer.api.CustomerStatus;
 import com.wanted.chagok.domain.customer.api.VehicleListRow;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
 import com.wanted.chagok.global.error.BusinessException;
@@ -38,10 +39,10 @@ class VehicleListServiceTest {
 
     // customer.api가 주는 순서(차량 id 내림차순)
     private static final List<VehicleListRow> ROWS = List.of(
-        new VehicleListRow(40, "40차1010", "Avante", 2021, 52000, true, 4, "노은찬", "010-****-0004"),
-        new VehicleListRow(30, "12가-0001", "쏘나타", null, 81000, true, 3, "김민수", "010-****-0003"),
-        new VehicleListRow(20, "34나0002", "그랜저", 2018, null, true, 2, "이영희", "010-****-0002"),
-        new VehicleListRow(10, "56다0003", "쏘나타", 2018, 120000, true, 1, "정우성", "010-****-0001"));
+        new VehicleListRow(40, "40차1010", "Avante", 2021, 52000, true, 4, "노은찬", CustomerStatus.ACTIVE, "010-****-0004"),
+        new VehicleListRow(30, "12가-0001", "쏘나타", null, 81000, true, 3, "김민수", CustomerStatus.ACTIVE, "010-****-0003"),
+        new VehicleListRow(20, "34나0002", "그랜저", 2018, null, true, 2, "이영희", CustomerStatus.ACTIVE, "010-****-0002"),
+        new VehicleListRow(10, "56다0003", "쏘나타", 2018, 120000, true, 1, "정우성", CustomerStatus.ACTIVE, "010-****-0001"));
 
     private static final Map<Long, List<LocalDate>> VISITS = Map.of(
         40L, List.of(LocalDate.of(2026, 5, 1)),
@@ -81,7 +82,7 @@ class VehicleListServiceTest {
         assertThat(first.customerName()).isEqualTo("노은찬");
         assertThat(first.phone()).isEqualTo("010-****-0004"); // 마스킹된 값 그대로(D-40)
         assertThat(first.lastVisitDate()).isEqualTo(LocalDate.of(2026, 5, 1));
-        assertThat(first.maintenanceCount()).isEqualTo(1);
+        assertThat(first.visitCount()).isEqualTo(1);
         assertThat(first.nextDueDate()).isEqualTo(LocalDate.of(2027, 1, 1));
         assertThat(r.items().get(1).lastVisitDate()).isNull();
         assertThat(r.totalElements()).isEqualTo(4);
@@ -113,7 +114,7 @@ class VehicleListServiceTest {
     @Test
     @DisplayName("정비 횟수·연식·주행거리·다음 정비일 정렬 (값 없음 맨 뒤)")
     void otherSorts() {
-        assertThat(ids(list(null, "maintenanceCount", 0, 10))).containsExactly(20L, 10L, 40L, 30L);
+        assertThat(ids(list(null, "visitCount", 0, 10))).containsExactly(20L, 10L, 40L, 30L);
         assertThat(ids(list(null, "modelYear,desc", 0, 10))).containsExactly(40L, 20L, 10L, 30L);
         assertThat(ids(list(null, "latestMileage,asc", 0, 10))).containsExactly(40L, 30L, 10L, 20L);
         assertThat(ids(list(null, "nextDueDate", 0, 10))).containsExactly(20L, 10L, 40L, 30L);

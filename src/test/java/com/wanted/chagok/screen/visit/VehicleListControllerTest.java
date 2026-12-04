@@ -34,7 +34,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * 차량 목록 {@code GET /api/vehicles} (P2-E5 S-05 「차량」 보기, chagok-docs#335 규약 3장 — API 번호 ❓). 실제 보안 규칙·검증·전역 처리기를 거친
+ * 차량 목록 {@code GET /api/vehicles} (P2-E5 S-05 「차량」 보기, API 74, chagok-docs#335 규약 3장). 실제 보안 규칙·검증·전역 처리기를 거친
  * 요청/응답 모양이고 Service는 목이다. 검색·정렬 규칙은 {@code VehicleListServiceTest}.
  */
 @WebMvcTest(VehicleListController.class)
@@ -59,13 +59,15 @@ class VehicleListControllerTest {
     }
 
     @Test
-    @DisplayName("정비사 토큰: 토큰의 shopId로 조회하고 규약 모양(마스킹 phone·lastVisitDate·maintenanceCount·nextDueDate·totalAll)으로 응답")
+    @DisplayName("정비사 토큰: 토큰의 shopId로 조회하고 규약 모양(마스킹 phone·customerStatus·lastVisitDate·visitCount·nextDueDate·totalAll)으로 응답")
     void list_shape() throws Exception {
         when(service.list(eq(1L), eq("쏘나타"), any(PageLimit.class), eq(false), any(SortSpec.class))).thenReturn(
             new VehicleListResponse(List.of(
-                new VehicleListResponse.Item(11, "12가0001", "쏘나타", 2018, 81000, true, 1, "김민수", "010-****-0001",
+                new VehicleListResponse.Item(11, "12가0001", "쏘나타", 2018, 81000, true, 1, "김민수",
+                    com.wanted.chagok.domain.customer.api.CustomerStatus.ACTIVE, "010-****-0001",
                     LocalDate.of(2026, 5, 20), 2, LocalDate.of(2026, 12, 20)),
-                new VehicleListResponse.Item(12, "34나0002", "쏘나타", null, null, false, 2, "이영희", "010-****-0002",
+                new VehicleListResponse.Item(12, "34나0002", "쏘나타", null, null, false, 2, "이영희",
+                    com.wanted.chagok.domain.customer.api.CustomerStatus.ACTIVE, "010-****-0002",
                     null, 0, null)),
                 0, 20, 2, 1, 9));
 
@@ -82,7 +84,8 @@ class VehicleListControllerTest {
             .andExpect(jsonPath("$.data.items[0].customerName").value("김민수"))
             .andExpect(jsonPath("$.data.items[0].phone").value("010-****-0001"))
             .andExpect(jsonPath("$.data.items[0].lastVisitDate").value("2026-05-20"))
-            .andExpect(jsonPath("$.data.items[0].maintenanceCount").value(2))
+            .andExpect(jsonPath("$.data.items[0].customerStatus").value("ACTIVE"))
+            .andExpect(jsonPath("$.data.items[0].visitCount").value(2))
             .andExpect(jsonPath("$.data.items[0].nextDueDate").value("2026-12-20"))
             .andExpect(jsonPath("$.data.items[1].modelYear").isEmpty())
             .andExpect(jsonPath("$.data.items[1].lastVisitDate").isEmpty())

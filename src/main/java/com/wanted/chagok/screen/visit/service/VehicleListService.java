@@ -20,7 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 차량 목록 (P2-E5 S-05 「차량」 보기, chagok-docs#335 규약 3장 — API 번호 ❓). 고객을 고르지 않고 정비소 차량을 한 목록으로 본다.
+ * 차량 목록 (P2-E5 S-05 「차량」 보기, API 74, chagok-docs#335 규약 3장). 고객을 고르지 않고 정비소 차량을 한 목록으로 본다.
  * 차량·고객은 {@code customer.api}, 방문일은 {@code maintenance.api}, 다음 정비일은 {@link ItemStatusService#countStatuses}(API 10과 같은 계산)가 준다.
  *
  * <p>검색({@code q}: 차량번호·차종·고객 이름, 공백·하이픈·대소문자 무시)·정렬은 대상 전체에 한 뒤 쪽을 자른다({@link PageSlice}). 값 없음은
@@ -34,7 +34,7 @@ public class VehicleListService {
     /** 정렬 필드 → 기본 방향 (규약 3장). {@code createdAt}은 차량 id 순서와 같다(05와 같은 방식). */
     public static final Map<String, Direction> SORTS = sorts();
     public static final String DEFAULT_SORT = "createdAt";
-    private static final Set<String> BY_VISIT = Set.of("lastVisitDate", "maintenanceCount");
+    private static final Set<String> BY_VISIT = Set.of("lastVisitDate", "visitCount");
 
     private final CustomerReader customerReader;
     private final MaintenanceReader maintenanceReader;
@@ -84,7 +84,7 @@ public class VehicleListService {
             case "modelYear" -> v.modelYear();
             case "latestMileage" -> v.latestMileage();
             case "lastVisitDate" -> lastVisit(visitDates.getOrDefault(v.vehicleId(), List.of()));
-            case "maintenanceCount" -> visitDates.getOrDefault(v.vehicleId(), List.of()).size();
+            case "visitCount" -> visitDates.getOrDefault(v.vehicleId(), List.of()).size();
             case "nextDueDate" -> {
                 StatusCount c = counts.get(v.vehicleId());
                 yield c == null ? null : c.nextDueDate();
@@ -95,7 +95,7 @@ public class VehicleListService {
 
     private static VehicleListResponse.Item toItem(VehicleListRow v, List<LocalDate> visits, StatusCount count) {
         return new VehicleListResponse.Item(v.vehicleId(), v.plateNumber(), v.model(), v.modelYear(), v.latestMileage(),
-            v.active(), v.customerId(), v.customerName(), v.phone(), lastVisit(visits), visits.size(),
+            v.active(), v.customerId(), v.customerName(), v.customerStatus(), v.phone(), lastVisit(visits), visits.size(),
             count == null ? null : count.nextDueDate());
     }
 
@@ -123,7 +123,7 @@ public class VehicleListService {
         m.put("lastVisitDate", Direction.DESC);
         m.put("modelYear", Direction.DESC);
         m.put("latestMileage", Direction.DESC);
-        m.put("maintenanceCount", Direction.DESC);
+        m.put("visitCount", Direction.DESC);
         m.put("nextDueDate", Direction.ASC);
         m.put("plateNumber", Direction.ASC);
         return Map.copyOf(m);

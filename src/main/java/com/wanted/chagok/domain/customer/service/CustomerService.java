@@ -120,7 +120,7 @@ public class CustomerService implements CustomerReader, CustomerWriter {
             .map(v -> {
                 Customer c = byId.get(v.getCustomerId());
                 return new VehicleListRow(v.getId(), v.getPlateNumber(), v.getModel(), v.getModelYear(),
-                    v.getLatestMileage(), v.isActive(), c.getId(), c.getName(), maskPhone(c.getPhone()));
+                    v.getLatestMileage(), v.isActive(), c.getId(), c.getName(), c.getStatus(), maskPhone(c.getPhone()));
             })
             .toList();
     }

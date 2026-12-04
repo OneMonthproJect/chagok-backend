@@ -164,7 +164,7 @@ class ListQueryDbTest {
     }
 
     @Test
-    @DisplayName("차량 목록(P2-E5, API 번호 ❓): 최근 방문순 2쪽도 전체 기준, 고객 이름 검색, 비활성 차량·비활성 고객은 includeInactive일 때만, 익명화 고객 차량은 없음, 마스킹, B 차량 섞임 없음")
+    @DisplayName("차량 목록(API 74, P2-E5): 최근 방문순 2쪽도 전체 기준, 고객 이름 검색, 비활성 차량·비활성 고객은 includeInactive일 때만(비활성 고객 차량은 customerStatus INACTIVE), 익명화 고객 차량은 없음, 마스킹, B 차량 섞임 없음")
     void vehicleList() throws Exception {
         long kim = customer(shopA, "김" + suffix, "010-4000-0001", today.minusYears(1));
         long v1 = newVehicle(shopA, kim);
@@ -189,7 +189,7 @@ class ListQueryDbTest {
         assertThat(vehicleIds(second)).containsExactly(v2);
         assertThat(JsonPath.<Integer>read(first, "$.data.totalAll")).isEqualTo(3);
         assertThat(JsonPath.<String>read(first, "$.data.items[0].phone")).isEqualTo("010-****-0002");
-        assertThat(JsonPath.<Integer>read(first, "$.data.items[1].maintenanceCount")).isEqualTo(1);
+        assertThat(JsonPath.<Integer>read(first, "$.data.items[1].visitCount")).isEqualTo(1);
         assertThat(first + second).doesNotContain("010-4000");
 
         String byName = body("/api/vehicles?q=" + "김" + suffix, token(owner, shopA, "OWNER"));
@@ -199,6 +199,11 @@ class ListQueryDbTest {
         String withInactive = body("/api/vehicles?includeInactive=true", token(owner, shopA, "OWNER"));
         // 익명화 고객의 차량은 includeInactive여도 나오지 않는다
         assertThat(vehicleIds(withInactive)).containsExactly(v5, off, v3, v2, v1).doesNotContain(other, hidden);
+        // 비활성 고객의 차량: 차량 자신은 활성(active true)이고 고객 상태로 비활성을 알린다(04 F-CUS-10)
+        assertThat(JsonPath.<Boolean>read(withInactive, "$.data.items[0].active")).isTrue();
+        assertThat(JsonPath.<String>read(withInactive, "$.data.items[0].customerStatus")).isEqualTo("INACTIVE");
+        assertThat(JsonPath.<String>read(withInactive, "$.data.items[1].customerStatus")).isEqualTo("ACTIVE");
+        assertThat(JsonPath.<Boolean>read(withInactive, "$.data.items[1].active")).isFalse();
         assertThat(vehicleIds(body("/api/vehicles", token(ownerB, shopB, "OWNER")))).containsExactly(other);
     }
 

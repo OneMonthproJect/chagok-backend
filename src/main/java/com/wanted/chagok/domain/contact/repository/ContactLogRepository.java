@@ -1,5 +1,6 @@
 package com.wanted.chagok.domain.contact.repository;
 
+import java.util.Optional;
 import com.wanted.chagok.domain.contact.entity.ContactLog;
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -40,6 +41,9 @@ public interface ContactLogRepository extends JpaRepository<ContactLog, Long> {
     List<LatestContact> findLatestContactedAtSince(@Param("shopId") Long shopId,
                                                    @Param("customerIds") Collection<Long> customerIds,
                                                    @Param("since") LocalDateTime since);
+
+    /** 그 정비소의 연락 기록 한 건(예약 연결, P2-E2 3단계) — 다른 정비소 id면 빈 값(격리) */
+    Optional<ContactLog> findByIdAndShopId(Long id, Long shopId);
 
     /** 운영 집계(04): 연락 시각이 기간 안인 기록 전부, 연락 시각 순. */
     @Query("""

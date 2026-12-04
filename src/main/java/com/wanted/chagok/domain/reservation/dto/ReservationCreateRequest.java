@@ -16,6 +16,7 @@ import java.util.List;
  * @param reservedAt 분이 00·30, 초 00 (R1), 날짜 ≥ 오늘 (R2) — service
  * @param purpose    예약 목적. 없으면 항목 없음·기타 아님·메모 없음
  * @param assigneeId 담당 정비사. 그 정비소의 사장·정비사여야 한다(없음·남의 것은 400, R20·X13) — service
+ * @param contactLogId (P2-E2 3단계, 선택) 이 예약을 정한 「예약함」 연락 기록. 같은 정비소·이 차량 고객·결과 RESERVED·아직 연결 안 됨이어야 한다(아니면 400 field contactLogId)
  */
 public record ReservationCreateRequest(
         @NotNull(message = "필수 입력입니다.")
@@ -25,7 +26,13 @@ public record ReservationCreateRequest(
         @Valid
         Purpose purpose,
         @NotNull(message = "필수 입력입니다.")
-        Long assigneeId) {
+        Long assigneeId,
+        Long contactLogId) {
+
+    /** 연락 연결 없이(기존 호출·시험) */
+    public ReservationCreateRequest(Long vehicleId, LocalDateTime reservedAt, Purpose purpose, Long assigneeId) {
+        this(vehicleId, reservedAt, purpose, assigneeId, null);
+    }
 
     /**
      * @param itemIds 그 정비소의 쓰는 항목, 중복 없음 (X11), 20개 이하(08 0.1 입력 상한, D-84). 없으면 빈 목록으로 본다

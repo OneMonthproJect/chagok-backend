@@ -64,7 +64,7 @@ class ReservationAssigneeServiceTest {
     // 2026-11-24 15:00 (Asia/Seoul)
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-24T06:00:00Z"), ClockConfig.SEOUL);
     private final ReservationService service =
-        new ReservationService(repository, itemRepository, revisionRepository, customerReader, mock(CustomerWriter.class), itemReader, staffReader, clock);
+        new ReservationService(repository, itemRepository, revisionRepository, customerReader, mock(CustomerWriter.class), itemReader, staffReader, null, clock);
 
     private void thisShopStaff() {
         when(staffReader.findAssignees(SHOP)).thenReturn(List.of(

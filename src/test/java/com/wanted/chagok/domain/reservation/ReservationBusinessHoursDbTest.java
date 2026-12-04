@@ -143,6 +143,39 @@ class ReservationBusinessHoursDbTest {
         change(onSunday, "{\"version\":2,\"reservedAt\":\"" + monday.atTime(11, 0) + ":00\"}").andExpect(status().isOk());
     }
 
+    @Test
+    @DisplayName("경계(dyk816 리뷰): 종료 30분 전 마지막 칸(17:30)·휴게 종료 시각(13:00)은 안, 휴게 시작(12:00)은 BREAK, 자정 00:00은 OUTSIDE_HOURS")
+    void boundaries() throws Exception {
+        saveHours(ownerA).andExpect(status().isOk());
+
+        create(newVehicle(), monday.atTime(17, 30)).andExpect(status().isOk());
+        create(newVehicle(), monday.atTime(13, 0)).andExpect(status().isOk());
+        expectOutside(create(newVehicle(), monday.atTime(12, 0)), "BREAK");
+        expectOutside(create(newVehicle(), monday.plusDays(1).atTime(0, 0)), "OUTSIDE_HOURS");
+    }
+
+    @Test
+    @DisplayName("정비사도 같은 검사(dyk816 리뷰): 정비사 토큰으로 16 운영시간 밖 400·안 200, 19 휴게로 옮기면 400·안으로 옮기면 200")
+    void mechanicGetsSameCheck() throws Exception {
+        long mechanicId = insertStaff(shopA, "mech_" + suffix, "MECHANIC");
+        String mechanic = login("mech_" + suffix);
+        saveHours(ownerA).andExpect(status().isOk());
+
+        expectOutside(createAs(mechanic, mechanicId, newVehicle(), monday.atTime(18, 0)), "OUTSIDE_HOURS");
+        createAs(mechanic, mechanicId, newVehicle(), monday.atTime(10, 0)).andExpect(status().isOk());
+
+        long reservation = insertReservation(newVehicle(), monday.atTime(15, 0));
+        flushAndClear();
+        expectOutside(mvc.perform(patch("/api/reservations/" + reservation).header("Authorization", mechanic)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"version\":0,\"reservedAt\":\"" + monday.atTime(12, 30) + ":00\"}")), "BREAK");
+        flushAndClear();
+        mvc.perform(patch("/api/reservations/" + reservation).header("Authorization", mechanic)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":0,\"reservedAt\":\"" + monday.atTime(16, 0) + ":00\"}"))
+            .andExpect(status().isOk());
+    }
+
     // ---------- helpers ----------
 
     private void expectOutside(ResultActions result, String reason) throws Exception {
@@ -175,10 +208,14 @@ class ReservationBusinessHoursDbTest {
     }
 
     private ResultActions create(long vehicle, LocalDateTime at) throws Exception {
+        return createAs(ownerA, ownerAId, vehicle, at);
+    }
+
+    private ResultActions createAs(String token, long assigneeId, long vehicle, LocalDateTime at) throws Exception {
         flushAndClear();
-        return mvc.perform(post("/api/reservations").header("Authorization", ownerA).contentType(MediaType.APPLICATION_JSON)
+        return mvc.perform(post("/api/reservations").header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
             .content("{\"vehicleId\":" + vehicle + ",\"reservedAt\":\"" + at.toLocalDate() + "T" + at.toLocalTime().withNano(0)
-                + (at.toLocalTime().getSecond() == 0 ? ":00" : "") + "\",\"assigneeId\":" + ownerAId + "}"));
+                + (at.toLocalTime().getSecond() == 0 ? ":00" : "") + "\",\"assigneeId\":" + assigneeId + "}"));
     }
 
     private ResultActions change(long reservationId, String body) throws Exception {

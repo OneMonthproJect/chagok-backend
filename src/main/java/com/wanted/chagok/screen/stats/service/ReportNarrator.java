@@ -12,7 +12,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * API 58 직전 기간 비교와 차트별 요약 문장 (P2-E2 1단계, 계약 chagok-docs#335 issuecomment-7372537183, 확정값 7372422712).
+ * API 58 직전 기간 비교와 차트별 요약 문장 (P2-E2 1단계 + 2단계 노쇼 요약, 계약 chagok-docs#335 issuecomment-7372537183, 확정값 7372422712).
  * 숫자는 {@link ReportService}가 센 값만 쓰고, 문장은 아래 틀에 그 숫자를 넣는다 — 생성형 AI 없음, 같은 응답이면 같은 문장.
  * 원인·예측은 쓰지 않고, 비교 근거가 없으면 증감을 말하지 않는다(분모 5 미만 = 비교 안 함, PM 결정 5장 ①).
  */
@@ -74,7 +74,102 @@ final class ReportNarrator {
         result.add(cancellations(r));
         result.add(items(r));
         result.add(assignees(r));
+        result.add(noShows(r, suggestionIds.contains("R6"))); // 2단계 — 1단계 9개 순서는 그대로 두고 뒤에 붙인다
+        result.add(maintenance(r, days));                      // P2-E3
+        result.add(vehicleModels(r));
+        result.add(vehicleBands(r));
         return result;
+    }
+
+    /** 정비(P2-E3): 1문장 = 기록 수·교체·거절, 2문장 = 반복 교체 → 거절 후 교체(관찰 5 이상) → 직전 기간 기록 수 비교 순 */
+    private static ChartSummary maintenance(ReportResponse r, int days) {
+        ReportResponse.Maintenance m = r.maintenance();
+        long total = m == null ? 0 : m.byType().values().stream().mapToLong(Long::longValue).sum();
+        if (total == 0) {
+            return one("MAINTENANCE", "이 기간 정비 기록이 없습니다.");
+        }
+        String first = "정비 기록 " + total + "건 중 교체가 " + m.byType().getOrDefault("REPLACE", 0L) + "건, 거절이 "
+            + m.byType().getOrDefault("DECLINE", 0L) + "건입니다.";
+        String second;
+        ReportResponse.Recovery d = m.declineFollowUp();
+        if (m.repeatReplacements().count() > 0) {
+            second = "180일 안에 같은 항목을 다시 교체한 기록이 " + m.repeatReplacements().count() + "건 있어 차량별 정비 이력을 확인해 보세요.";
+        } else if (d.observed() >= MIN_BASE) {
+            second = "거절 뒤 90일 안 교체로 이어진 경우는 " + d.count() + "건(" + pct(d.rate()) + ")입니다.";
+        } else {
+            long prev = m.previousByType().values().stream().mapToLong(Long::longValue).sum();
+            Comparison c = compareCount("RECORDS", total, prev);
+            second = switch (c.direction()) {
+                case "UP" -> "직전 " + days + "일보다 정비 기록이 " + Math.abs(c.change().longValue()) + "건 늘었습니다.";
+                case "DOWN" -> r.includesToday()
+                    ? "직전 " + days + "일보다 정비 기록이 " + Math.abs(c.change().longValue()) + "건 적지만, 오늘이 포함된 기간이라 더 늘 수 있습니다."
+                    : "직전 " + days + "일보다 정비 기록이 " + Math.abs(c.change().longValue()) + "건 줄었습니다.";
+                default -> "직전 " + days + "일과 정비 기록 수가 비슷합니다.";
+            };
+        }
+        return two("MAINTENANCE", first, second, List.of());
+    }
+
+    /** 차종(P2-E3): 모델명 그대로, 제조사·연료 없음을 밝힌다 */
+    private static ChartSummary vehicleModels(ReportResponse r) {
+        ReportResponse.Vehicles v = r.vehicles();
+        if (v == null || v.byModel().isEmpty() || v.byModel().get(0).visits() == 0) {
+            return one("VEHICLE_MODELS", "이 기간 방문 기록이 없습니다."); // 외부 기록만 있는 기간도 방문 0
+        }
+        ReportResponse.ModelCount top = v.byModel().get(0); // 방문 많은 순
+        String model = top.model() == null ? "모델명 미입력" : top.model();
+        return two("VEHICLE_MODELS", "방문이 가장 많은 차종은 " + model + "(" + top.visits() + "회)입니다.",
+            "제조사·연료 정보가 차량 기록에 없어 차종은 입력한 모델명 그대로 묶었습니다.", List.of());
+    }
+
+    /** 연식·주행거리 구간(P2-E3): 5건 미만 구간은 숨김, 사례일 뿐 공식 주기·고장률 아님 */
+    private static ChartSummary vehicleBands(ReportResponse r) {
+        ReportResponse.Vehicles v = r.vehicles();
+        if (v == null) {
+            return one("VEHICLE_BANDS", "이 기간 교체 기록이 없습니다.");
+        }
+        if (v.yearBands().isEmpty() && v.mileageBands().isEmpty()) {
+            boolean none = v.hiddenYearBands() == 0 && v.unknownYear() == 0 && v.hiddenMileageBands() == 0 && v.unknownMileage() == 0;
+            return one("VEHICLE_BANDS", none ? "이 기간 교체 기록이 없습니다." : "구간마다 교체 기록이 5건 미만이라 연식·주행거리별 사례는 보이지 않습니다.");
+        }
+        String first;
+        if (!v.yearBands().isEmpty()) {
+            ReportResponse.Band b = largest(v.yearBands());
+            first = "교체 기록이 가장 많은 연식 구간은 " + b.from() + "~" + b.to() + "년식(" + b.sample() + "건)입니다.";
+        } else {
+            ReportResponse.Band b = largest(v.mileageBands());
+            first = "교체 기록이 가장 많은 주행거리 구간은 " + (b.from() / 10_000) + "~" + ((b.to() + 1) / 10_000) + "만 km(" + b.sample() + "건)입니다.";
+        }
+        return two("VEHICLE_BANDS", first, "정비소에 쌓인 사례일 뿐 제조사 권장 주기나 고장률이 아닙니다.", List.of());
+    }
+
+    private static ReportResponse.Band largest(List<ReportResponse.Band> bands) {
+        ReportResponse.Band best = bands.get(0);
+        for (ReportResponse.Band b : bands) {
+            if (b.sample() > best.sample()) {
+                best = b;
+            }
+        }
+        return best;
+    }
+
+    /** 노쇼(2단계): 1문장 = 건수·첫 방문 예정, 2문장 = 30일 방문 회복(관찰 끝난 것만, 5 미만이면 참고) */
+    private static ChartSummary noShows(ReportResponse r, boolean hasR6) {
+        ReportResponse.NoShows n = r.noShows();
+        if (n == null || n.count() == 0) {
+            return one("NO_SHOWS", "이 기간 노쇼가 없습니다.");
+        }
+        String first = "노쇼 " + n.count() + "건 중 첫 방문 예정이던 예약은 " + n.firstVisitPlanned() + "건입니다.";
+        ReportResponse.Recovery v = n.visitedWithin30Days();
+        String second;
+        if (v.observed() == 0) {
+            second = "노쇼 뒤 30일이 지난 건이 아직 없어 방문 회복은 판단하지 않습니다.";
+        } else if (v.observed() < MIN_BASE) {
+            second = "노쇼 뒤 30일 안 다시 방문한 경우는 " + v.count() + "건(관찰 " + v.observed() + "건)이라 참고만 해 주세요.";
+        } else {
+            second = "노쇼 뒤 30일 안 다시 방문한 경우는 " + v.count() + "건(" + pct(v.rate()) + ")입니다.";
+        }
+        return two("NO_SHOWS", first, second, hasR6 ? List.of("R6") : List.of());
     }
 
     private static ChartSummary trend(ReportResponse r, Comparison c, int days) {

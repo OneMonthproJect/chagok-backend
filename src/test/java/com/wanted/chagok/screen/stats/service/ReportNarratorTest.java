@@ -64,7 +64,7 @@ class ReportNarratorTest {
     void emptyReportOneSentenceEach() {
         List<ChartSummary> s = ReportNarrator.summarize(report(empty(), 0, List.of(), List.of(), List.of(), List.of(), false, 0, 0));
 
-        assertThat(s).hasSize(9).allSatisfy(x -> {
+        assertThat(s).hasSize(13).allSatisfy(x -> {
             assertThat(x.sentences()).hasSize(1);
             assertThat(x.suggestionIds()).isEmpty();
         });
@@ -119,7 +119,7 @@ class ReportNarratorTest {
     @DisplayName("연락: R3가 있으면 다시 연락 확인 문장과 R3 연결, 「예약함」 비율은 전환율이라고 하지 않는다")
     void contactsWithR3() {
         ReportResponse.Contacts contacts = new ReportResponse.Contacts(6, Map.of("ABSENT", 3L, "RESERVED", 2L, "REFUSED", 1L),
-            Map.of("ABSENT", 0.5, "RESERVED", 0.3333, "REFUSED", 0.1667), 5);
+            Map.of("ABSENT", 0.5, "RESERVED", 0.3333, "REFUSED", 0.1667), 5, null);
         ReportResponse r = withContacts(contacts, List.of(new ReportResponse.Suggestion("R3", "m", Map.of(), "CONTACTED_LIST")));
 
         ChartSummary s = ReportNarrator.summarize(r).get(4);
@@ -167,7 +167,8 @@ class ReportNarratorTest {
             false, 0, 0);
         ReportResponse crossing = new ReportResponse(new ReportResponse.Period(LocalDate.of(2025, 12, 4), LocalDate.of(2026, 12, 3), 365),
             r.previousPeriod(), r.reservations(), r.byDay(), r.byWeekday(), r.byHour(), r.byWeekdayHour(), r.visits(), r.contacts(),
-            r.canceledNotRebooked(), r.cancellations(), r.byAssignee(), r.byItem(), r.suggestions(), r.includesToday(), r.comparison(), List.of());
+            r.canceledNotRebooked(), r.cancellations(), r.byAssignee(), r.byItem(), r.suggestions(), r.includesToday(), r.comparison(), List.of(),
+            List.of(), null, null, List.of(), null);
         assertThat(ReportNarrator.summarize(crossing).get(0).sentences().get(0)).contains("2025년 12월 31일(3건)");
         assertThat(ReportNarrator.summarize(r).get(0).sentences().get(0)).contains("가장 많았던 날은 12월 31일(3건)");
     }
@@ -215,14 +216,14 @@ class ReportNarratorTest {
                                          List<ReportResponse.ItemCount> items, boolean today, long withTime, long withoutTime,
                                          Map<String, Long> lead, List<ReportResponse.AssigneeCount> assignees) {
         Map<String, Long> leadTime = lead != null ? lead : Map.of("SAME_DAY", 0L, "D1_2", 0L, "D3_7", 0L, "D8_PLUS", 0L);
-        ReportResponse.Contacts contacts = new ReportResponse.Contacts(0, Map.of(), Map.of(), 0);
+        ReportResponse.Contacts contacts = new ReportResponse.Contacts(0, Map.of(), Map.of(), 0, null);
         return build(res, days, cells, wd, items, today, new ReportResponse.Cancellations(withTime, withoutTime, 0,
-            ReportService.rate(0, withTime), leadTime), contacts, List.of(), assignees);
+            ReportService.rate(0, withTime), leadTime, null, 0), contacts, List.of(), assignees);
     }
 
     private static ReportResponse withContacts(ReportResponse.Contacts contacts, List<ReportResponse.Suggestion> suggestions) {
         return build(empty(), List.of(), List.of(), List.of(), List.of(), false,
-            new ReportResponse.Cancellations(0, 0, 0, null, Map.of("SAME_DAY", 0L, "D1_2", 0L, "D3_7", 0L, "D8_PLUS", 0L)),
+            new ReportResponse.Cancellations(0, 0, 0, null, Map.of("SAME_DAY", 0L, "D1_2", 0L, "D3_7", 0L, "D8_PLUS", 0L), null, 0),
             contacts, suggestions, List.of());
     }
 
@@ -238,6 +239,7 @@ class ReportNarratorTest {
             ReportNarrator.compareRate("RESERVED_RESULT_RATE", contacts.byResultRate().get("RESERVED"), contacts.total(), null, 0));
         return new ReportResponse(new ReportResponse.Period(D, D.plusDays(6), 7), new ReportResponse.Period(D.minusDays(7), D.minusDays(1), 7),
             res, days, wd, List.of(), cells, new ReportResponse.Visits(0, 0, 0, 0, null), contacts,
-            new ReportResponse.CanceledNotRebooked(0, List.of()), cancellations, assignees, items, suggestions, today, comparison, List.of());
+            new ReportResponse.CanceledNotRebooked(0, List.of()), cancellations, assignees, items, suggestions, today, comparison, List.of(),
+            List.of(), null, null, List.of(), null);
     }
 }

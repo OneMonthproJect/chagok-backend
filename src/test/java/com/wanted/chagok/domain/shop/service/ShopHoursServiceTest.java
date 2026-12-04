@@ -7,8 +7,12 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.wanted.chagok.domain.shop.api.WeekdayHoursInput;
+import com.wanted.chagok.domain.shop.dto.ShopTodayResponse;
+import com.wanted.chagok.domain.shop.entity.ShopBusinessHours;
+import com.wanted.chagok.domain.shop.entity.ShopClosure;
 import com.wanted.chagok.domain.shop.repository.ShopBusinessHoursRepository;
 import com.wanted.chagok.domain.shop.repository.ShopClosureRepository;
 import com.wanted.chagok.domain.shop.repository.ShopRepository;
@@ -19,6 +23,7 @@ import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -151,5 +156,41 @@ class ShopHoursServiceTest {
     void weekdayNames() {
         assertThat(Arrays.stream(DayOfWeek.values()).map(DayOfWeek::name))
             .containsExactly("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY");
+    }
+
+    /** 금요일(오늘 2026-12-04)만 휴무 여부를 바꾼 7행 */
+    private void hoursWithFriday(boolean fridayClosed) {
+        List<ShopBusinessHours> rows = new ArrayList<>();
+        for (DayOfWeek day : DayOfWeek.values()) {
+            ShopBusinessHours row = ShopBusinessHours.of(1, day);
+            boolean closed = day == DayOfWeek.FRIDAY ? fridayClosed : day == DayOfWeek.SUNDAY;
+            row.change(closed, LocalTime.of(9, 0), LocalTime.of(18, 0), null, null);
+            rows.add(row);
+        }
+        when(hoursRepository.findByShopId(1L)).thenReturn(rows);
+    }
+
+    @Test
+    @DisplayName("67 today closedType(사용자 결정 2026-12-04): 정기 휴무 REGULAR·사유 null, 임시 휴무 CLOSURE·사유 그대로(없으면 null, 정기 휴무보다 먼저), 영업일 null")
+    void todayClosedType() {
+        LocalDate today = LocalDate.of(2026, 12, 4);
+        hoursWithFriday(false);
+        ShopTodayResponse open = service.today(1);
+        assertThat(open.closed()).isFalse();
+        assertThat(open.closedType()).isNull();
+        assertThat(open.openTime()).isEqualTo("09:00");
+
+        hoursWithFriday(true);
+        ShopTodayResponse regular = service.today(1);
+        assertThat(regular.closedType()).isEqualTo("REGULAR");
+        assertThat(regular.closedReason()).isNull();
+
+        when(closureRepository.findByShopIdAndClosureDateGreaterThanEqualOrderByClosureDateAsc(1L, today))
+            .thenReturn(List.of(ShopClosure.of(1, today, null)));
+        ShopTodayResponse closure = service.today(1);
+        assertThat(closure.closed()).isTrue();
+        assertThat(closure.closedType()).isEqualTo("CLOSURE");
+        assertThat(closure.closedReason()).isNull();
+        assertThat(closure.openTime()).isNull();
     }
 }

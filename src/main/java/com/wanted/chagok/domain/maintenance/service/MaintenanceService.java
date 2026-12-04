@@ -28,6 +28,7 @@ import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.global.response.ApiResponse.FieldErrorDetail;
 import com.wanted.chagok.global.web.MileageRange;
 import com.wanted.chagok.global.web.PageLimit;
+import com.wanted.chagok.global.web.PageSlice;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -405,14 +406,11 @@ public class MaintenanceService implements MaintenanceReader {
             .map(v -> filter.itemId() == null ? v : v.onlyItem(filter.itemId()))
             .filter(v -> !v.rows().isEmpty())
             .toList();
-        long total = matched.size();
         long recordCount = matched.stream().mapToLong(v -> v.rows().size()).sum();
-        int totalPages = (int) ((total + limit.size() - 1) / limit.size());
-        long from = Math.min((long) limit.page() * limit.size(), total);
-        long to = Math.min(from + limit.size(), total);
-
-        List<VisitRef> page = toRefs(shopId, matched.subList((int) from, (int) to));
-        return new VisitListResponse(page, limit.page(), limit.size(), total, totalPages, visitCount, recordCount);
+        // 범위 밖 쪽은 마지막 쪽 (P2-E5 공통 목록 규약 chagok-docs#335, 응답 page가 실제 쪽)
+        PageSlice<VisitGroup> slice = PageSlice.of(matched, limit);
+        return new VisitListResponse(toRefs(shopId, slice.items()), slice.page(), slice.size(), slice.totalElements(),
+            slice.totalPages(), visitCount, recordCount);
     }
 
     /**

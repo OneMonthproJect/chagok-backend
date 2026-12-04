@@ -86,15 +86,19 @@ public class ItemStatusService {
             // 도래·임박 수만 필요하므로 거절·주의 꼬리표(judgeNotes)는 판정하지 않는다
             int due = 0;
             int soon = 0;
+            LocalDate nextDue = null;
             for (ItemRef item : items) {
-                ItemStatus status = calculate(item, recordsByItem, cycleVehicleRecords, today, null).status();
-                if (status == ItemStatus.DUE) {
+                ItemCycleResult r = calculate(item, recordsByItem, cycleVehicleRecords, today, null);
+                if (r.status() == ItemStatus.DUE) {
                     due++;
-                } else if (status == ItemStatus.SOON) {
+                } else if (r.status() == ItemStatus.SOON) {
                     soon++;
                 }
+                if (r.nextDueDate() != null && (nextDue == null || r.nextDueDate().isBefore(nextDue))) {
+                    nextDue = r.nextDueDate();
+                }
             }
-            result.put(vehicleId, new StatusCount(due, soon));
+            result.put(vehicleId, new StatusCount(due, soon, nextDue));
         }
         return result;
     }
@@ -133,7 +137,16 @@ public class ItemStatusService {
     }
 
     /** 한 차량의 도래·임박 항목 수 (API 07). */
-    record StatusCount(int dueCount, int soonCount) {
+    /**
+     * @param nextDueDate 사용 항목들의 다음 정비일({@code ItemCycleResult.nextDueDate}, API 10과 같은 값) 중 가장 이른 날. 모두 미확인이면 null
+     *                    (05 {@code sort=nextDueDate}, P2-E5)
+     */
+    record StatusCount(int dueCount, int soonCount, LocalDate nextDueDate) {
+
+        StatusCount(int dueCount, int soonCount) {
+            this(dueCount, soonCount, null);
+        }
+
     }
 
     private static CycleRecord toCycleRecord(MaintenanceRecordRef r) {

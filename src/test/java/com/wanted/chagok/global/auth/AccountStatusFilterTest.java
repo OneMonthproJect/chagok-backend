@@ -141,7 +141,9 @@ class AccountStatusFilterTest {
         for (String[] api : new String[][] {{"GET", "/api/shop/profile/"}, {"POST", "/api/shop/profile"},
             {"DELETE", "/api/shop/business-hours"}, {"POST", "/api/shop/address-search"}, {"GET", "/api/shop/profile/extra"},
             // 필터는 디코딩 전 getRequestURI로 비교한다 — 인코딩(%70 = p) 변형도 허용 목록과 달라 막힌다(dyk816 2차 리뷰)
-            {"GET", "/api/shop/%70rofile"}}) {
+            {"GET", "/api/shop/%70rofile"},
+            // 대소문자도 정확히 비교한다(08 X23 「대소문자」 변형, chagok-docs#353)
+            {"GET", "/api/shop/Profile"}, {"PUT", "/api/Shop/business-hours"}}) {
             Result blocked = run(api[0], api[1]);
             assertThat(blocked.passed()).as("%s %s", api[0], api[1]).isFalse();
             assertThat(blocked.body()).contains("SHOP_PROFILE_REQUIRED");

@@ -58,7 +58,10 @@ public class ShopProfileService {
         return toResponse(getShop(staff.shopId()), staff.role() == StaffRole.OWNER);
     }
 
-    /** API 68: 사장만(권한은 {@code SecurityConfig}). */
+    /**
+     * API 68: 사장만(권한은 {@code SecurityConfig}).
+     * LIMIT: 메서드 전체가 한 트랜잭션이라 외부 사업자 상태조회(60과 같은 시한) 동안 DB 커넥션을 잡고 있다. 행 잠금은 조회 뒤에 걸어 다른 저장은 막지 않는다.
+     */
     @Transactional
     public ShopProfileSaveResponse update(LoginStaff staff, ShopProfileRequest request) {
         long shopId = staff.shopId();
@@ -68,11 +71,12 @@ public class ShopProfileService {
 
         // 외부 상태조회는 행을 잠그기 전에 한다(조회가 느려도 다른 저장을 붙잡지 않는다). 잠근 뒤 version은 다시 비교한다.
         // BRN 중복 재확인은 일반 조회(트랜잭션 첫 스냅샷)라 앱 검사 수준이다 — DB 보장은 chagok-docs#349(softy20)
-        boolean brnChanged = !brn.equals(shop.getBrn());
+        // 저장된 번호도 숫자만으로 비교한다(32·54는 숫자만 저장하지만, 옛 행에 하이픈이 있어도 「변경」으로 보지 않게)
+        boolean brnChanged = !brn.equals(Shop.digitsOnly(shop.getBrn()));
         BrnCheck brnCheck = brnChanged ? checkBusinessStatus(brn) : null;
         entityManager.refresh(shop, LockModeType.PESSIMISTIC_WRITE);
         checkBeforeSave(shop, request.version(), brn);
-        if (brnChanged == brn.equals(shop.getBrn())) {
+        if (brnChanged == brn.equals(Shop.digitsOnly(shop.getBrn()))) {
             // 조회와 잠금 사이에 다른 곳(관리자 54 — 아직 version을 올리지 않음)이 사업자등록번호를 바꿨다. 상태조회 결과를 믿을 수 없으므로 다시 불러오게 한다
             throw new BusinessException(ErrorCode.CONCURRENT_MODIFICATION);
         }
@@ -89,7 +93,7 @@ public class ShopProfileService {
             throw new BusinessException(ErrorCode.CONCURRENT_MODIFICATION);
         }
         // 자기 정비소의 기존 번호를 그대로 두는 저장은 허용한다
-        if (!brn.equals(shop.getBrn()) && shopRepository.existsByBrnAndIdNot(brn, shop.getId())) {
+        if (!brn.equals(Shop.digitsOnly(shop.getBrn())) && shopRepository.existsByBrnAndIdNot(brn, shop.getId())) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
     }
@@ -109,8 +113,9 @@ public class ShopProfileService {
         changeRecorder.byStaff(shopId, staffId, "name", shop.getName(), request.name());
         changeRecorder.byStaff(shopId, staffId, "phone", shop.getPhone(), request.phone());
         changeRecorder.byStaff(shopId, staffId, "ownerName", shop.getOwnerName(), request.ownerName());
-        changeRecorder.byStaff(shopId, staffId, "ownerPhone", shop.getOwnerPhone(), request.ownerPhone());
-        changeRecorder.byStaff(shopId, staffId, "brn", shop.getBrn(), brn);
+        // 대표자 연락처·사업자등록번호는 값 대신 「변경됨」만(사용자 결정 2026-12-04)
+        changeRecorder.byStaffMasked(shopId, staffId, "ownerPhone", shop.getOwnerPhone(), request.ownerPhone());
+        changeRecorder.byStaffMasked(shopId, staffId, "brn", Shop.digitsOnly(shop.getBrn()), brn);
         changeRecorder.byStaff(shopId, staffId, "shopAddress", shop.getShopAddress(), request.shopAddress());
         if (brnCheck != null) {
             // 상태 미확인(UNCHECKED)도 이력에 남긴다(사용자 결정 ❓2 (가))

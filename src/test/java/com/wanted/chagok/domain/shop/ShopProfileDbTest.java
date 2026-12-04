@@ -163,6 +163,13 @@ class ShopProfileDbTest {
         });
         assertThat(logs).filteredOn(log -> log.getField().equals("brnCheck")).extracting(ShopChangeLog::getAfterValue)
             .containsExactly("UNCHECKED");
+        // 대표자 연락처·사업자등록번호는 값을 남기지 않는다(사용자 결정 2026-12-04)
+        assertThat(logs).filteredOn(log -> log.getField().equals("ownerPhone") || log.getField().equals("brn"))
+            .hasSize(2)
+            .allSatisfy(log -> {
+                assertThat(log.getBeforeValue()).isNull();
+                assertThat(log.getAfterValue()).isEqualTo("변경됨");
+            });
         assertThat(changeLogRepository.findByShopIdOrderByIdAsc(shopB)).isEmpty();
     }
 

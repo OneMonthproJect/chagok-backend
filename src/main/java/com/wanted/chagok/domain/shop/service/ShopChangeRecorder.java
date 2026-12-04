@@ -18,8 +18,21 @@ class ShopChangeRecorder {
         this.repository = repository;
     }
 
+    /** 바뀌었다는 사실만 남기는 칸의 이후 값 */
+    static final String MASKED = "변경됨";
+
     void byStaff(long shopId, long staffId, String field, String before, String after) {
         record(shopId, ShopChangeLog.STAFF, staffId, field, before, after);
+    }
+
+    /**
+     * 대표자 연락처·사업자등록번호처럼 개인정보에 가까운 칸(사용자 결정 2026-12-04, BE#249 dyk816 리뷰): 값이 바뀌었는지는 실제 값으로 비교하되,
+     * 이력에는 값 대신 이전 null · 이후 「변경됨」만 남긴다. 열람 범위가 정해지면 다시 본다.
+     */
+    void byStaffMasked(long shopId, long staffId, String field, String before, String after) {
+        if (!Objects.equals(before, after)) {
+            repository.save(ShopChangeLog.of(shopId, ShopChangeLog.STAFF, staffId, field, null, MASKED));
+        }
     }
 
     private void record(long shopId, String actorType, long actorId, String field, String before, String after) {

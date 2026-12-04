@@ -83,6 +83,8 @@ class ApiResponseJsonTest {
         assertThat(List.of(ErrorCode.SHOP_SUSPENDED, ErrorCode.PASSWORD_CHANGE_REQUIRED, ErrorCode.TERMS_AGREEMENT_REQUIRED,
                 ErrorCode.HAS_ACTIVE_RESERVATION, ErrorCode.HAS_HISTORY, ErrorCode.RETENTION_NOT_REACHED))
             .allSatisfy(code -> assertThat(code.message()).isNotBlank().endsWith("."));
+        // HAS_HISTORY: 08 0.3의 이력(정비 기록·예약·연락 기록, chagok-docs#282)을 문구에도 모두 적는다. 화면(S-06)이 이 문구를 그대로 보인다
+        assertThat(ErrorCode.HAS_HISTORY.message()).isEqualTo("정비 기록·예약·연락 기록이 있어 삭제할 수 없습니다. 비활성화를 사용해 주세요.");
     }
 
     @Test

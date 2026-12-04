@@ -108,7 +108,11 @@ class MonthlyMileageConsistencyTest {
 
         // API 07: 10을 주행거리 없이 부른 결과와 같은 기준
         assertThat(itemStatusService().countStatuses(SHOP, List.of(VEHICLE)).get(VEHICLE))
-            .isEqualTo(new ItemStatusService.StatusCount(1, 1));
+            .usingRecursiveComparison().ignoringFields("nextDueDate").isEqualTo(new ItemStatusService.StatusCount(1, 1));
+        // 05·차량 목록의 nextDueDate(P2-E5) = API 10 항목 nextDueDate 중 가장 이른 날
+        assertThat(itemStatusService().countStatuses(SHOP, List.of(VEHICLE)).get(VEHICLE).nextDueDate())
+            .isEqualTo(status.items().stream().map(ItemStatusResponse.Item::nextDueDate).filter(java.util.Objects::nonNull)
+                .min(java.util.Comparator.naturalOrder()).orElseThrow());
 
         // API 14
         TargetListResponse targets = new TargetService(customerReader, maintenanceReader, itemReader, reservationReader,
@@ -140,7 +144,7 @@ class MonthlyMileageConsistencyTest {
         assertThat(oil.status()).isEqualTo(ItemStatus.DUE);
 
         assertThat(itemStatusService().countStatuses(SHOP, List.of(VEHICLE)).get(VEHICLE))
-            .isEqualTo(new ItemStatusService.StatusCount(1, 0));
+            .usingRecursiveComparison().ignoringFields("nextDueDate").isEqualTo(new ItemStatusService.StatusCount(1, 0));
         assertThat(new TargetService(customerReader, maintenanceReader, itemReader, reservationReader, contactReader, CLOCK)
             .getTargets(SHOP).items().get(0).targetItems())
             .extracting(TargetListResponse.TargetItem::nextDueDate).containsExactly(OIL_ESTIMATED);
@@ -157,7 +161,7 @@ class MonthlyMileageConsistencyTest {
         ItemStatusResponse status = itemStatusService().getItemStatus(SHOP, VEHICLE, null);
         assertThat(status.items()).extracting(ItemStatusResponse.Item::status).containsExactly(ItemStatus.AHEAD, ItemStatus.AHEAD);
         assertThat(status.items().get(0).nextDueDate()).isEqualTo(LocalDate.of(2027, 2, 1));
-        assertThat(itemStatusService().countStatuses(SHOP, List.of(VEHICLE)).get(VEHICLE)).isEqualTo(new ItemStatusService.StatusCount(0, 0));
+        assertThat(itemStatusService().countStatuses(SHOP, List.of(VEHICLE)).get(VEHICLE)).usingRecursiveComparison().ignoringFields("nextDueDate").isEqualTo(new ItemStatusService.StatusCount(0, 0));
         assertThat(new TargetService(customerReader, maintenanceReader, itemReader, reservationReader, contactReader, CLOCK)
             .getTargets(SHOP).items()).isEmpty();
         assertThat(new PanelService(reservationReader, customerReader, maintenanceReader, itemReader, CLOCK)

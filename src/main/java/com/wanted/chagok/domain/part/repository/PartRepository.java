@@ -3,6 +3,8 @@ package com.wanted.chagok.domain.part.repository;
 import com.wanted.chagok.domain.part.entity.Part;
 import com.wanted.chagok.domain.part.entity.PartCategory;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -20,6 +22,13 @@ public interface PartRepository extends JpaRepository<Part, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Part p where p.id = :id and p.shopId = :shopId")
     Optional<Part> findForUpdate(@Param("id") Long id, @Param("shopId") Long shopId);
+
+    /**
+     * 정비 사용 차감·보정(2차 12·84) — 여러 부품 행을 <b>id 오름차순으로</b> 잠가 읽는다. 두 방문이 같은 부품들을 다른 순서로 보내도
+     * 잠그는 순서가 같아 교착이 생기지 않는다. 다른 정비소 id는 빠진다(호출한 쪽이 개수로 404를 판정).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    List<Part> findByShopIdAndIdInOrderByIdAsc(Long shopId, Collection<Long> ids);
 
     /** 품번 중복(정비소 안, 대소문자 무시 — 칼럼 정렬 규칙이 대소문자를 무시하고, 비교 값도 소문자로 맞춘다). 수정(78)은 자기 행을 뺀다 */
     @Query("""

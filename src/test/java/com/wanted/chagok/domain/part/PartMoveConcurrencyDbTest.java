@@ -1,0 +1,142 @@
+package com.wanted.chagok.domain.part;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.wanted.chagok.domain.part.dto.MovementCreateRequest;
+import com.wanted.chagok.domain.part.dto.PartCreateRequest;
+import com.wanted.chagok.domain.part.service.PartService;
+import com.wanted.chagok.global.error.BusinessException;
+import com.wanted.chagok.global.error.ErrorCode;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * API 81 입출고를 같은 부품에 두 요청이 동시에 보낼 때 (chagok-docs#335 계약 3장 — 동시 출고에도 음수 재고 없음, chagok-backend#235).
+ * 서비스는 부품 행을 잠근 뒤({@code SELECT … FOR UPDATE}) version·현재고를 본다. 두 요청이 같은 {@code version}을 들고 오면 먼저 잠근 쪽만
+ * 반영되고 다른 쪽은 409 {@code CONCURRENT_MODIFICATION}(서버 오류·음수 재고 아님)이다. 차례로 실행돼도 같은 결과라 통과하고, 겹치면 잠금이
+ * 실제로 막는 것을 증명한다(잠금을 빼면 겹칠 때 낙관적 잠금 예외 500이나 이력 두 줄이 생겨 실패한다).
+ *
+ * <p>스레드마다 별도 트랜잭션이어야 하므로 클래스에 {@code @Transactional}을 붙이지 않고, 넣은 행은 {@code @AfterEach}에서 지운다.
+ * 빈 MySQL이 필요하다({@code ./gradlew dbTest}, CI db-test).
+ */
+@Tag("db")
+@SpringBootTest
+class PartMoveConcurrencyDbTest {
+
+    @Autowired
+    private PartService partService;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private TransactionTemplate tx;
+
+    private long shop;
+    private long staff;
+    private long part;
+
+    @BeforeEach
+    void data() {
+        // INSERT와 LAST_INSERT_ID()는 같은 연결이어야 하므로 한 트랜잭션(한 연결)으로 묶는다.
+        tx.executeWithoutResult(status -> {
+            jdbc.update("INSERT INTO shop (name, phone, status, created_at) VALUES ('재고동시출고시험', '02-900-0081', 'ACTIVE', NOW())");
+            shop = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+            jdbc.update("INSERT INTO staff (shop_id, login_id, password_hash, name, role, password_change_required, created_at) "
+                + "VALUES (?, ?, 'x', '재고사장', 'OWNER', FALSE, NOW())", shop, "part_conc_" + shop);
+            staff = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        });
+        part = partService.create(shop, staff, new PartCreateRequest("CC-1", "동시 출고 부품", "ETC", null, null, "EA",
+            new BigDecimal("5"), BigDecimal.ZERO, null, null)).partId();
+    }
+
+    @AfterEach
+    void cleanUp() {
+        jdbc.update("DELETE FROM stock_movement WHERE shop_id = ?", shop);
+        jdbc.update("DELETE FROM part WHERE shop_id = ?", shop);
+        jdbc.update("DELETE FROM staff WHERE shop_id = ?", shop);
+        jdbc.update("DELETE FROM shop WHERE id = ?", shop);
+    }
+
+    @Test
+    @DisplayName("현재고 5에 같은 version으로 3개 출고 두 건을 동시에 보내면 한 건만 반영(현재고 2)되고 다른 쪽은 409 CONCURRENT_MODIFICATION")
+    void sameVersionOutflows_onlyOneApplied() throws Exception {
+        MovementCreateRequest dispose = new MovementCreateRequest("DISPOSE", new BigDecimal("3"), null, 0);
+
+        List<Throwable> results = runTogether(
+            () -> partService.move(shop, staff, part, dispose),
+            () -> partService.move(shop, staff, part, dispose));
+
+        assertThat(results.stream().filter(t -> t == null)).hasSize(1);
+        Throwable failed = results.stream().filter(t -> t != null).findFirst().orElseThrow();
+        assertThat(failed).isInstanceOfSatisfying(BusinessException.class,
+            e -> assertThat(e.code()).isEqualTo(ErrorCode.CONCURRENT_MODIFICATION));
+        assertThat(jdbc.queryForObject("SELECT current_quantity FROM part WHERE id = ?", BigDecimal.class, part))
+            .isEqualByComparingTo("2");
+        assertThat(jdbc.queryForObject("SELECT version FROM part WHERE id = ?", Integer.class, part)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stock_movement WHERE part_id = ? AND type = 'DISPOSE'",
+            Integer.class, part)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("잠금 뒤 최신 version으로 다시 보낸 출고가 재고보다 많으면 409 INSUFFICIENT_STOCK이고 현재고는 0 아래로 가지 않는다")
+    void retryAfterConflict_insufficientStock() throws Exception {
+        partService.move(shop, staff, part, new MovementCreateRequest("DISPOSE", new BigDecimal("3"), null, 0));
+
+        List<Throwable> results = runTogether(
+            () -> partService.move(shop, staff, part, new MovementCreateRequest("DISPOSE", new BigDecimal("3"), null, 1)),
+            () -> partService.move(shop, staff, part, new MovementCreateRequest("SUPPLIER_RETURN", new BigDecimal("2"), null, 1)));
+
+        // 3개 출고는 재고 부족, 2개 반품은 성공 — 어느 순서로 잠가도 결과가 같다(먼저 반품이 되면 출고는 version 409)
+        assertThat(results.stream().filter(t -> t == null)).hasSize(1);
+        Throwable failed = results.stream().filter(t -> t != null).findFirst().orElseThrow();
+        assertThat(failed).isInstanceOfSatisfying(BusinessException.class,
+            e -> assertThat(e.code()).isIn(ErrorCode.INSUFFICIENT_STOCK, ErrorCode.CONCURRENT_MODIFICATION));
+        assertThat(jdbc.queryForObject("SELECT current_quantity FROM part WHERE id = ?", BigDecimal.class, part))
+            .isEqualByComparingTo("0");
+    }
+
+    /** 두 호출을 같은 순간에 시작한다. 각 결과는 성공이면 null, 실패면 던져진 예외. */
+    private static List<Throwable> runTogether(Runnable first, Runnable second) throws Exception {
+        CyclicBarrier start = new CyclicBarrier(2);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<Throwable>> futures = new ArrayList<>();
+            for (Runnable call : List.of(first, second)) {
+                Callable<Throwable> task = () -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    try {
+                        call.run();
+                        return null;
+                    } catch (Throwable t) {
+                        return t;
+                    }
+                };
+                futures.add(pool.submit(task));
+            }
+            List<Throwable> results = new ArrayList<>();
+            for (Future<Throwable> f : futures) {
+                results.add(f.get(30, TimeUnit.SECONDS));
+            }
+            return results;
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+}

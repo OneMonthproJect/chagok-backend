@@ -267,7 +267,7 @@ class EndpointGuardTest {
             .contentType(MediaType.APPLICATION_JSON).content(body)), 403, "FORBIDDEN");
         expectError(mvc.perform(patch("/api/parts/999999").header("Authorization", ownerToken())
             .contentType(MediaType.APPLICATION_JSON).content(body)), 404, "NOT_FOUND");
-        // 75·76·82 조회는 정비사도 쓴다(확정값 2 — 정비사는 S-08·S-11 부품 선택 칸에서 현재고를 본다). 서비스 관리자는 403(X18)
+        // 75·76·82 조회는 정비사도 쓴다(확정값 2 — 정비사는 S-08·S-11 부품 선택 칸에서 현재고를 본다). 서비스 관리자는 403(X16)
         mvc.perform(get("/api/parts").header("Authorization", mechanicToken())).andExpect(status().isOk());
         expectError(mvc.perform(get("/api/parts/999999").header("Authorization", mechanicToken())), 404, "NOT_FOUND");
         expectError(mvc.perform(get("/api/parts/999999/movements").header("Authorization", mechanicToken())),

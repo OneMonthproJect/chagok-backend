@@ -27,7 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * API 75~82 정비 부품 재고 1단계 (chagok-docs#335 계약 issuecomment-7396500191). 요청 받기·검증·응답 변환만 하고 업무 판단은 service가 한다
  * (CONVENTIONS 5장). 정비소와 기록한 계정은 요청 값이 아니라 로그인 정보에서만 온다(08 0.1, X8).
- * 권한: 75·76·82는 사장·정비사, 77~81은 사장만 — {@code SecurityConfig} 한 곳에서 막는다(정비사 403, 서비스 관리자 403 X18).
+ * 권한: 75·76·82는 사장·정비사, 77~81은 사장만 — {@code SecurityConfig} 한 곳에서 막는다(정비사 403, 서비스 관리자 403 X16).
  */
 @RestController
 @RequestMapping("/api/parts")

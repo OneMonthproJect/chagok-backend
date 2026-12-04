@@ -41,7 +41,7 @@ chagok-backend/
     ├── ChagokApplicationTests.java              @Tag("db") 앱 기동·Flyway·validate
     ├── architecture/ArchitectureTest.java
     ├── domain/ · screen/ · global/              기능·격리(X)·인증(EndpointGuardTest) 테스트, 이름에 04·08의 T·R·H·X ID
-    ├── migration/V1InitMigrationTest.java       @Tag("db") 빈 DB에 V1→V5, 07 6.3 V1-1~V1-10·V1-12·V1-13 + V2~V5 기대값 검사
+    ├── migration/V1InitMigrationTest.java       @Tag("db") 빈 DB에 V1→V6, 07 6.3 V1-1~V1-10·V1-12·V1-13 + V2~V6 기대값 검사
     └── seed/DemoSeedFileTest.java · DemoSeedTest.java   시드 파일 검사(DB 없음) · @Tag("db") V1-11
 ```
 

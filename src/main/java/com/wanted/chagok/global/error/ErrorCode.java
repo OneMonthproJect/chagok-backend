@@ -48,6 +48,10 @@ public enum ErrorCode {
     /** 비활성 정비사 계정 로그인(D-57), 비활성화 전에 받은 토큰으로 정비소 API 호출(D-62). 문구는 09 S-01. */
     ACCOUNT_INACTIVE(HttpStatus.FORBIDDEN, "사용할 수 없는 계정입니다. 사장에게 문의해 주세요."),
 
+    // P2-E4 재고 (chagok-docs#335 계약 issuecomment-7396500191 확정값 1, 문구는 빈칸 확정 15 issuecomment-7397530498)
+    /** 출고·폐기·반품·정비 사용으로 현재고가 0 아래가 됨. {@code details} = {@code { partId, available }}(available = 지금 현재고). 음수 재고는 허용하지 않는다. */
+    INSUFFICIENT_STOCK(HttpStatus.CONFLICT, "재고가 부족합니다. 현재고를 확인해 주세요."),
+
     // D-97 보안 (08 0.3, chagok-docs#319)
     /** 01·02 로그인 시도 제한(계정 기준 연속 실패·접속 IP 기준 요청 수, 08 0.1). 계정이 있는지와 관계없이 같은 문구. {@code Retry-After} 헤더는 {@link TooManyRequestsException}. */
     LOGIN_TOO_MANY_ATTEMPTS(HttpStatus.TOO_MANY_REQUESTS, "로그인 시도가 너무 많습니다. 잠시 뒤 다시 시도해 주세요.");

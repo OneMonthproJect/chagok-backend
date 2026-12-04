@@ -1,0 +1,72 @@
+package com.wanted.chagok.domain.part.repository;
+
+import com.wanted.chagok.domain.part.entity.Part;
+import com.wanted.chagok.domain.part.entity.PartCategory;
+import jakarta.persistence.LockModeType;
+import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+/** 부품. 정비소 데이터이므로 모든 조회에 {@code shopId} 조건이 들어간다 (CONVENTIONS 4장, 07 I-3). */
+public interface PartRepository extends JpaRepository<Part, Long> {
+
+    Optional<Part> findByIdAndShopId(Long id, Long shopId);
+
+    /** 입출고(81) — 행을 잠가 읽는다. 동시에 두 출고가 와도 현재고가 음수가 되지 않는다(계약 3장). 정비 차감(2차)도 같은 행을 잠근다 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Part p where p.id = :id and p.shopId = :shopId")
+    Optional<Part> findForUpdate(@Param("id") Long id, @Param("shopId") Long shopId);
+
+    /** 품번 중복(정비소 안, 대소문자 무시 — 칼럼 정렬 규칙이 대소문자를 무시하고, 비교 값도 소문자로 맞춘다). 수정(78)은 자기 행을 뺀다 */
+    @Query("""
+        select count(p) > 0 from Part p
+        where p.shopId = :shopId and lower(p.partNo) = lower(:partNo) and (:exceptId is null or p.id <> :exceptId)
+        """)
+    boolean existsPartNo(@Param("shopId") Long shopId, @Param("partNo") String partNo, @Param("exceptId") Long exceptId);
+
+    /**
+     * 75 목록: 활성 여부·분류·재고 상태·검색어(품번·이름·제조사 부분 일치, 대소문자 무시)로 거르고 이름 → id 오름차순.
+     * 재고 상태 경계는 {@code StockStatus.of}와 같다(OUT = 0, LOW = 0 &lt; 현재고 ≤ 안전재고이고 안전재고 &gt; 0, OK = 그 밖).
+     * {@code pattern}은 서비스가 {@code !}로 이스케이프한 {@code %…%}(소문자)이고, 없으면 null.
+     */
+    @Query(value = """
+        select p from Part p
+        where p.shopId = :shopId
+          and p.active = :active
+          and (:category is null or p.category = :category)
+          and (:pattern is null
+               or lower(p.partNo) like :pattern escape '!'
+               or lower(p.name) like :pattern escape '!'
+               or lower(p.manufacturer) like :pattern escape '!')
+          and (:stock is null
+               or (:stock = 'OUT' and p.currentQuantity = 0)
+               or (:stock = 'LOW' and p.currentQuantity > 0 and p.safetyQuantity > 0
+                   and p.currentQuantity <= p.safetyQuantity)
+               or (:stock = 'OK' and p.currentQuantity > 0
+                   and (p.safetyQuantity = 0 or p.currentQuantity > p.safetyQuantity)))
+        order by p.name asc, p.id asc
+        """,
+        countQuery = """
+        select count(p) from Part p
+        where p.shopId = :shopId
+          and p.active = :active
+          and (:category is null or p.category = :category)
+          and (:pattern is null
+               or lower(p.partNo) like :pattern escape '!'
+               or lower(p.name) like :pattern escape '!'
+               or lower(p.manufacturer) like :pattern escape '!')
+          and (:stock is null
+               or (:stock = 'OUT' and p.currentQuantity = 0)
+               or (:stock = 'LOW' and p.currentQuantity > 0 and p.safetyQuantity > 0
+                   and p.currentQuantity <= p.safetyQuantity)
+               or (:stock = 'OK' and p.currentQuantity > 0
+                   and (p.safetyQuantity = 0 or p.currentQuantity > p.safetyQuantity)))
+        """)
+    Page<Part> search(@Param("shopId") Long shopId, @Param("active") boolean active,
+                      @Param("category") PartCategory category, @Param("pattern") String pattern,
+                      @Param("stock") String stock, Pageable pageable);
+}

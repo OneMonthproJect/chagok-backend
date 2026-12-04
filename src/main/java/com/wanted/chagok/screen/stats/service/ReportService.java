@@ -9,9 +9,11 @@ import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
 import com.wanted.chagok.domain.maintenance.api.RecordCount;
+import com.wanted.chagok.domain.reservation.api.CancellationSummary;
 import com.wanted.chagok.domain.reservation.api.ReservationReader;
 import com.wanted.chagok.domain.reservation.api.ReservationStat;
 import com.wanted.chagok.global.error.BusinessException;
+import com.wanted.chagok.global.validation.QueryDateRange;
 import com.wanted.chagok.screen.stats.dto.ReportResponse;
 import com.wanted.chagok.screen.stats.dto.ReportResponse.Suggestion;
 import com.wanted.chagok.screen.stats.service.CustomerStatsService.VisitStats;
@@ -23,7 +25,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,8 +38,10 @@ import org.springframework.transaction.annotation.Transactional;
  * API 58 운영 분석 (P1-보완 04, 사장 전용, 계약 chagok-docs#317 issuecomment-7344348004). 저장 없이 도메인 {@code api}를 읽어 산식 표대로
  * 센다. 방문·재방문은 30과 같은 {@link CustomerStatsService#visitStats}, 취소 후 미재예약은 57과 같은 reservation {@code findCanceledNotRebooked}.
  * 업무 목록·제안(취소 후 미재예약·R2·R3)은 57처럼 활성 고객·활성 차량만 센다(계약 0장 — 익명화·비활성은 연락·예약할 수 없음).
- * 분모가 0이면 비율은 null, 표본(기간 예약 취소 제외) 10건 미만이면 경향 제안을 만들지 않는다. 영업시간·휴무·수용량 데이터가 없어
- * 「가동률」·「예약 가능」을 계산하지 않는다.
+ * 분모가 0이면 비율은 null. 분모 5건 미만의 「표본 적음(n건)」 표시는 화면이 각 비율의 분모로 한다(PM 결정 5장 ①).
+ * PM 결정(chagok-docs#315 issuecomment-7343928641 5장 ④⑥, 7368697732 ①)대로 연락 → 예약 전환율은 산정하지 않고(예약함 비율만),
+ * 제안은 사실 기반 R2(취소 후 미재예약)·R3(연락 후 미예약, 57과 같은 판정)만 만든다 — 요일·담당 쏠림 같은 문턱 판단(옛 R4·R5)은 없다.
+ * 영업시간·휴무·수용량 데이터가 없어 「가동률」·「예약 가능」을 계산하지 않는다.
  */
 @Service
 @Transactional(readOnly = true)
@@ -46,16 +49,10 @@ public class ReportService {
 
     static final int DEFAULT_DAYS = 30;
     static final int MAX_DAYS = 92;
-    static final int SAMPLE_MIN = 10;
-    static final int CONVERSION_DAYS = 14;
     static final int LIST_LIMIT = 20;
-    static final double WEEKDAY_SKEW = 2.0;
-    static final double ASSIGNEE_SHARE = 0.6;
     private static final List<String> STATUSES = List.of("RESERVED", "IN_PROGRESS", "COMPLETED", "CANCELED", "NO_SHOW");
     private static final List<String> RESULTS = List.of("RESERVED", "ABSENT", "ALREADY_DONE", "CONTACTED", "WRONG_NUMBER", "REFUSED");
     private static final List<String> RECORD_TYPES = List.of("REPLACE", "INSPECT", "EXTERNAL", "DECLINE");
-    private static final Map<DayOfWeek, String> WEEKDAY_NAMES = Map.of(DayOfWeek.MONDAY, "월", DayOfWeek.TUESDAY, "화",
-        DayOfWeek.WEDNESDAY, "수", DayOfWeek.THURSDAY, "목", DayOfWeek.FRIDAY, "금", DayOfWeek.SATURDAY, "토", DayOfWeek.SUNDAY, "일");
 
     private final ReservationReader reservationReader;
     private final ContactReader contactReader;
@@ -80,7 +77,8 @@ public class ReportService {
     }
 
     /**
-     * 확인 순서: DB 날짜 범위(1000~9999년) 밖 400(그 쿼리) → {@code from} > {@code to} 400(from) → 기간 92일 초과 400(from) → 집계.
+     * 확인 순서: DB 날짜 범위({@link QueryDateRange}, 1000-01-01 ~ 9999-12-30) 밖 400(그 쿼리) → {@code from} > {@code to} 400(from)
+     * → 기간 92일 초과 400(from) → 집계.
      * 생략하면 오늘까지 30일.
      * 이전 기간 = 같은 길이의 바로 앞 기간.
      */
@@ -89,13 +87,9 @@ public class ReportService {
         LocalDate today = LocalDate.now(clock);
         LocalDate end = to != null ? to : today;
         LocalDate start = from != null ? from : end.minusDays(DEFAULT_DAYS - 1L);
-        // DB DATETIME이 받는 범위(1000~9999년) 밖이면 쿼리 전에 400 — 아주 먼 날짜로 500이 나지 않게
-        if (outOfDbRange(from)) {
-            throw BusinessException.invalidField("from", "날짜를 확인해 주세요.");
-        }
-        if (outOfDbRange(to)) {
-            throw BusinessException.invalidField("to", "날짜를 확인해 주세요.");
-        }
+        // DB DATETIME으로 바꿀 수 있는 범위 밖이면 쿼리 전에 400 — 아주 먼 날짜로 500이 나지 않게
+        QueryDateRange.require("from", from);
+        QueryDateRange.require("to", to);
         if (start.isAfter(end)) {
             throw BusinessException.invalidField("from", "시작일은 종료일보다 늦을 수 없습니다.");
         }
@@ -112,7 +106,6 @@ public class ReportService {
         List<ReservationStat> reservations = reservationReader.findStatsInPeriod(shopId, start.atStartOfDay(), end.plusDays(1).atStartOfDay());
         List<ReservationStat> previous = reservationReader.findStatsInPeriod(shopId, prevStart.atStartOfDay(), start.atStartOfDay());
         List<ReservationStat> live = reservations.stream().filter(r -> !r.canceled()).toList();
-        boolean sample = live.size() >= SAMPLE_MIN;
 
         ReportResponse.Reservations reservationStats = reservationStats(reservations, previous, now);
         List<ReportResponse.WeekdayCount> byWeekday = byWeekday(live, start, end);
@@ -131,12 +124,13 @@ public class ReportService {
             visitStats.visitedCustomers(), visitStats.returningCustomers(), rate(visitStats.returningCustomers(), visitStats.visitedCustomers()));
         ReportResponse.Contacts contacts = contacts(shopId, start, end);
         ReportResponse.CanceledNotRebooked canceled = canceledNotRebooked(shopId, reservations);
+        ReportResponse.Cancellations cancellations = cancellations(shopId, reservations);
         List<ReportResponse.AssigneeCount> byAssignee = byAssignee(shopId, live);
         List<ReportResponse.ItemCount> byItem = byItem(shopId, start, end);
 
-        List<Suggestion> suggestions = suggestions(shopId, sample, canceled, contacts, byWeekday, byAssignee, live.size());
+        List<Suggestion> suggestions = suggestions(shopId, canceled);
         return new ReportResponse(new ReportResponse.Period(start, end, days), new ReportResponse.Period(prevStart, prevEnd, days),
-            sample, reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts, canceled, byAssignee, byItem, suggestions);
+            reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts, canceled, cancellations, byAssignee, byItem, suggestions);
     }
 
     private static ReportResponse.Reservations reservationStats(List<ReservationStat> reservations, List<ReservationStat> previous,
@@ -152,7 +146,7 @@ public class ReportService {
         Map<String, Double> byStatusRate = new LinkedHashMap<>();
         byStatus.forEach((status, count) -> byStatusRate.put(status, rate(count, total)));
         return new ReportResponse.Reservations(total, byStatus, byStatusRate, rate(canceled, total), rate(byStatus.get("NO_SHOW"), past),
-            previous.size(), previousCanceled, total - previous.size());
+            past, previous.size(), previousCanceled, total - previous.size());
     }
 
     /** 날짜별 예약(취소 제외)·취소 수 — 기간의 모든 날짜를 0으로 채워 선 그래프가 끊기지 않게 한다 */
@@ -187,7 +181,7 @@ public class ReportService {
         return result;
     }
 
-    /** 연락 후 예약 전환: 기간 안 연락한 고객 중, 그 고객의 어느 연락이든 그 뒤 14일 안에 그 고객 차량 예약이 새로 생긴(등록 시각) 고객 */
+    /** 기간 안 연락 결과별 건수·비율과 연락한 고객 수. 연락 → 예약 전환율은 산정하지 않는다(PM 결정 5장 ④ — 예약함 비율 {@code byResultRate.RESERVED}만) */
     private ReportResponse.Contacts contacts(long shopId, LocalDate start, LocalDate end) {
         List<ContactRef> contacts = contactReader.findContactsInPeriod(shopId, start.atStartOfDay(), end.plusDays(1).atStartOfDay());
         Map<String, Long> byResult = new LinkedHashMap<>();
@@ -195,34 +189,32 @@ public class ReportService {
         contacts.forEach(c -> byResult.merge(c.result(), 1L, Long::sum));
         Map<String, Double> byResultRate = new LinkedHashMap<>();
         byResult.forEach((result, count) -> byResultRate.put(result, rate(count, contacts.size())));
-        Set<Long> contacted = contacts.stream().map(ContactRef::customerId).collect(Collectors.toSet());
-        long converted = 0;
-        long activeNotConverted = 0;
-        if (!contacted.isEmpty()) {
-            Map<Long, List<Long>> vehiclesByCustomer = new HashMap<>();
-            customerReader.findVehicleCustomerIds(shopId).forEach((vehicleId, customerId) -> {
-                if (contacted.contains(customerId)) {
-                    vehiclesByCustomer.computeIfAbsent(customerId, k -> new ArrayList<>()).add(vehicleId);
-                }
-            });
-            Set<Long> vehicleIds = vehiclesByCustomer.values().stream().flatMap(List::stream).collect(Collectors.toSet());
-            Map<Long, List<ReservationStat>> byVehicle = reservationReader.findStatsByVehicleIds(shopId, vehicleIds).stream()
-                .collect(Collectors.groupingBy(ReservationStat::vehicleId));
-            Map<Long, List<ContactRef>> contactsByCustomer = contacts.stream().collect(Collectors.groupingBy(ContactRef::customerId));
-            Set<Long> convertedIds = contacted.stream().filter(customerId -> {
-                List<ReservationStat> owned = vehiclesByCustomer.getOrDefault(customerId, List.of()).stream()
-                    .flatMap(v -> byVehicle.getOrDefault(v, List.of()).stream()).toList();
-                return contactsByCustomer.get(customerId).stream().anyMatch(c -> owned.stream().anyMatch(r -> r.createdAt() != null
-                    && r.createdAt().isAfter(c.contactedAt()) && !r.createdAt().isAfter(c.contactedAt().plusDays(CONVERSION_DAYS))));
-            }).collect(Collectors.toSet());
-            converted = convertedIds.size();
-            // R3(제안)는 연락·예약할 수 있는 활성 고객만 센다 — 활성 고객의 활성 차량이 하나라도 있는 고객
-            Set<Long> activeCustomers = customerReader.findWorkableVehicleSummaries(shopId, vehicleIds).values().stream()
-                .map(VehicleSummary::customerId).collect(Collectors.toSet());
-            activeNotConverted = contacted.stream().filter(id -> !convertedIds.contains(id) && activeCustomers.contains(id)).count();
+        long contacted = contacts.stream().map(ContactRef::customerId).distinct().count();
+        return new ReportResponse.Contacts(contacts.size(), byResult, byResultRate, contacted);
+    }
+
+    /**
+     * 제안 R3의 고객 수 = 57 {@code CONTACTED_NO_RESERVATION} 건수(PM #315 ③). 57과 같은 두 판정(contact {@code findRecentNoReservationCandidates},
+     * reservation {@code findKeysBookedSince})과 같은 활성 고객 조건을 같은 순서로 쓴다. 그래서 기간 선택과 무관하게 오늘 기준 최근 30일이다.
+     */
+    private long contactedNoReservationCustomers(long shopId) {
+        List<ContactRef> candidates = contactReader.findRecentNoReservationCandidates(shopId);
+        if (candidates.isEmpty()) {
+            return 0;
         }
-        return new ReportResponse.Contacts(contacts.size(), byResult, byResultRate, contacted.size(), converted,
-            rate(converted, contacted.size()), activeNotConverted);
+        Map<Long, LocalDateTime> contactedAt = new HashMap<>();
+        candidates.forEach(c -> contactedAt.put(c.customerId(), c.contactedAt()));
+        Map<Long, List<Long>> vehiclesByCustomer = new HashMap<>();
+        customerReader.findVehicleCustomerIds(shopId).forEach((vehicleId, customerId) -> {
+            if (contactedAt.containsKey(customerId)) {
+                vehiclesByCustomer.computeIfAbsent(customerId, k -> new ArrayList<>()).add(vehicleId);
+            }
+        });
+        Set<Long> vehicleIds = vehiclesByCustomer.values().stream().flatMap(List::stream).collect(Collectors.toSet());
+        Set<Long> workableCustomers = customerReader.findWorkableVehicleSummaries(shopId, vehicleIds).values().stream()
+            .map(VehicleSummary::customerId).collect(Collectors.toSet());
+        Set<Long> booked = reservationReader.findKeysBookedSince(shopId, contactedAt, vehiclesByCustomer);
+        return contactedAt.keySet().stream().filter(id -> workableCustomers.contains(id) && !booked.contains(id)).count();
     }
 
     private ReportResponse.CanceledNotRebooked canceledNotRebooked(long shopId, List<ReservationStat> reservations) {
@@ -244,6 +236,13 @@ public class ReportService {
             })
             .toList();
         return new ReportResponse.CanceledNotRebooked(matched.size(), matched.stream().limit(LIST_LIMIT).toList());
+    }
+
+    /** 취소 시각(㉑) 기준 지표 — 판정은 reservation {@code summarizeCancellations} 한 곳, 여기서는 비율만 더한다 */
+    private ReportResponse.Cancellations cancellations(long shopId, List<ReservationStat> reservations) {
+        CancellationSummary s = reservationReader.summarizeCancellations(shopId, reservations);
+        return new ReportResponse.Cancellations(s.withTime(), s.withoutTime(), s.rebookedWithin14Days(),
+            rate(s.rebookedWithin14Days(), s.withTime()), s.leadTime());
     }
 
     /** 담당별 배정 건수(취소 제외)·완료 건수. 소요 시간·난이도가 없어 평가하지 않는다. 많은 순 */
@@ -276,50 +275,22 @@ public class ReportService {
             .toList();
     }
 
-    /** R2~R5 (계약 3장). 근거 수치를 함께 싣고, 조건이 풀리면 만들지 않는다 */
-    private List<Suggestion> suggestions(long shopId, boolean sample, ReportResponse.CanceledNotRebooked canceled,
-                                         ReportResponse.Contacts contacts, List<ReportResponse.WeekdayCount> byWeekday,
-                                         List<ReportResponse.AssigneeCount> byAssignee, long liveTotal) {
+    /**
+     * 사실 기반 제안 R2·R3만 (PM 결정 5장 ⑥, #315 ①). 근거 수치를 함께 싣고, 조건이 풀리면 만들지 않는다.
+     * R2 = 기간 안 취소 후 미재예약 차량, R3 = 57 「연락 후 미예약」 고객(오늘 기준 최근 30일, 57 목록 건수와 같다).
+     */
+    private List<Suggestion> suggestions(long shopId, ReportResponse.CanceledNotRebooked canceled) {
         List<Suggestion> result = new ArrayList<>();
         if (canceled.count() > 0) {
             result.add(new Suggestion("R2", "취소 뒤 예약·방문이 확인되지 않은 차량 " + canceled.count() + "대가 있습니다. 방문 일정을 확인해 보세요.",
                 Map.of("vehicles", canceled.count()), "CANCELED_LIST"));
         }
-        long notConverted = contacts.activeNotConvertedCustomers();
-        if (contacts.contactedCustomers() > 0 && notConverted > 0) {
-            // 연락한 지 14일이 안 된 고객도 있어 「14일 안에 없었다」가 아니라 「아직 확인되지 않은」으로 쓴다
-            result.add(new Suggestion("R3", "연락했지만 아직 예약이 확인되지 않은 고객 " + notConverted + "명이 있습니다.",
-                Map.of("contactedCustomers", contacts.contactedCustomers(), "notConvertedCustomers", notConverted), "CONTACTED_LIST"));
-        }
-        if (!sample) {
-            return result;
-        }
-        List<ReportResponse.WeekdayCount> withAverage = byWeekday.stream()
-            .filter(w -> w.average() != null && w.average() > 0).toList();
-        if (withAverage.size() >= 2) {
-            ReportResponse.WeekdayCount max = withAverage.stream().max(Comparator.comparingDouble(ReportResponse.WeekdayCount::average)).orElseThrow();
-            ReportResponse.WeekdayCount min = withAverage.stream().min(Comparator.comparingDouble(ReportResponse.WeekdayCount::average)).orElseThrow();
-            if (max.average() >= min.average() * WEEKDAY_SKEW) {
-                result.add(new Suggestion("R4", "최근 예약이 " + korean(max.weekday()) + "요일에 많고 " + korean(min.weekday())
-                    + "요일에 적습니다(하루 평균 " + max.average() + "건 / " + min.average() + "건).",
-                    Map.of("maxWeekday", max.weekday(), "maxAverage", max.average(), "minWeekday", min.weekday(), "minAverage", min.average()),
-                    "CALENDAR"));
-            }
-        }
-        if (!byAssignee.isEmpty() && staffReader.findAssignees(shopId).size() >= 2) {
-            ReportResponse.AssigneeCount top = byAssignee.get(0);
-            double share = (double) top.reservations() / liveTotal;
-            if (share >= ASSIGNEE_SHARE) {
-                result.add(new Suggestion("R5", "예약의 " + Math.round(share * 100) + "%가 " + top.name()
-                    + " 담당입니다. 배정이 한 사람에게 몰려 있는지 확인해 보세요(업무 평가가 아닙니다).",
-                    Map.of("staffId", top.staffId(), "reservations", top.reservations(), "total", liveTotal), "HOME"));
-            }
+        long notBooked = contactedNoReservationCustomers(shopId);
+        if (notBooked > 0) {
+            result.add(new Suggestion("R3", "최근 30일 안 마지막 연락이 부재·연락함인데 그 뒤 예약이 확인되지 않은 고객 " + notBooked + "명이 있습니다.",
+                Map.of("customers", notBooked), "CONTACTED_LIST"));
         }
         return result;
-    }
-
-    private static String korean(String weekday) {
-        return WEEKDAY_NAMES.get(DayOfWeek.valueOf(weekday));
     }
 
     /** 분모 0이면 null(0%가 아님). 소수 넷째 자리에서 반올림한 비율(0~1) */
@@ -329,10 +300,5 @@ public class ReportService {
 
     private static Double round(double value) {
         return Math.round(value * 100) / 100.0;
-    }
-
-    /** DB DATETIME 범위(1000-01-01 ~ 9999-12-31) 밖인가. 생략(null)은 범위 안으로 본다 */
-    private static boolean outOfDbRange(LocalDate date) {
-        return date != null && (date.getYear() < 1000 || date.getYear() > 9999);
     }
 }

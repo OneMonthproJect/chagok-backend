@@ -1,5 +1,8 @@
 package com.wanted.chagok.global.auth;
 
+import com.wanted.chagok.global.audit.AuditLog;
+import com.wanted.chagok.global.audit.AuditLog.Event;
+import com.wanted.chagok.global.audit.AuditLog.Result;
 import com.wanted.chagok.global.error.ErrorCode;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -70,6 +73,10 @@ public class AccountStatusFilter extends OncePerRequestFilter {
         if (rejection == null) {
             chain.doFilter(request, response);
             return;
+        }
+        // 감사 로그(D-97 S2): 비활성·정지·행 없음(401)만. 임시 비밀번호·약관 동의 전 403은 정상 온보딩 흐름이라 남기지 않는다
+        if (rejection == ErrorCode.ACCOUNT_INACTIVE || rejection == ErrorCode.SHOP_SUSPENDED || rejection == ErrorCode.AUTH_REQUIRED) {
+            AuditLog.rejected(Event.STATUS_BLOCKED, Result.DENIED, AuditLog.NONE, rejection.name());
         }
         errorResponder.respond(response, rejection);
     }

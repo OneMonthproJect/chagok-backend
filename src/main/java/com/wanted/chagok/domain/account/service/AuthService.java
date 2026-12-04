@@ -13,6 +13,10 @@ import com.wanted.chagok.domain.account.service.LoginAttemptLimiter.AccountKey;
 import com.wanted.chagok.domain.account.service.LoginAttemptLimiter.Scope;
 import com.wanted.chagok.domain.shop.api.ShopReader;
 import com.wanted.chagok.domain.shop.api.ShopRef;
+import com.wanted.chagok.global.audit.AuditLog;
+import com.wanted.chagok.global.audit.AuditLog.Actor;
+import com.wanted.chagok.global.audit.AuditLog.Event;
+import com.wanted.chagok.global.audit.AuditLog.Result;
 import com.wanted.chagok.global.auth.JwtIssuer;
 import com.wanted.chagok.global.auth.JwtIssuer.IssuedToken;
 import com.wanted.chagok.global.auth.LoginStaff;
@@ -73,20 +77,28 @@ public class AuthService {
         loginAttemptLimiter.checkAccount(key);
         if (!passwordMatches(request.password(), staff == null ? null : staff.getPasswordHash())) {
             loginAttemptLimiter.recordFailure(key);
+            // 감사 로그(D-97 S2): 있는 계정이면 target=staff:{id}, 없는 아이디는 target=-. loginId·비밀번호는 남기지 않는다
+            AuditLog.log(Event.LOGIN_FAILED, Result.FAILED, Actor.ANONYMOUS,
+                staff == null ? AuditLog.NONE : AuditLog.staff(staff.getId()), ErrorCode.LOGIN_FAILED.name());
             throw new BusinessException(ErrorCode.LOGIN_FAILED);
         }
         ShopRef shop = shopOf(staff);
         // 정지된 정비소의 새 로그인은 막는다(비밀번호가 맞은 뒤에만 알려 준다 — 계정 존재 여부를 응답으로 구분하지 못하게). 이미 받은 토큰은 요청마다 {@link AccountStatusService}가 막는다 (08 0.6, POL-15)
         if (shop.suspended()) {
+            AuditLog.log(Event.LOGIN_FAILED, Result.FAILED, Actor.ANONYMOUS, AuditLog.staff(staff.getId()), ErrorCode.SHOP_SUSPENDED.name());
             throw new BusinessException(ErrorCode.SHOP_SUSPENDED);
         }
         // 비활성 정비사(F-STF-01)도 비밀번호가 맞은 뒤에만 알려 준다. 정비소 정지가 먼저다(08 01 에러 순서)
         if (!staff.isActive()) {
+            AuditLog.log(Event.LOGIN_FAILED, Result.FAILED, Actor.ANONYMOUS, AuditLog.staff(staff.getId()), ErrorCode.ACCOUNT_INACTIVE.name());
             throw new BusinessException(ErrorCode.ACCOUNT_INACTIVE);
         }
         loginAttemptLimiter.recordSuccess(key);
         IssuedToken token = jwtIssuer.issueForStaff(staff.getId(), staff.getShopId(), staff.getRole());
-        return new LoginResponse(token.accessToken(), LoginResponse.BEARER, token.expiresInSeconds(), toMe(staff, shop));
+        LoginResponse response = new LoginResponse(token.accessToken(), LoginResponse.BEARER, token.expiresInSeconds(), toMe(staff, shop));
+        AuditLog.log(Event.LOGIN_SUCCESS, Result.OK, Actor.staff(staff.getId(), staff.getRole().name(), staff.getShopId()),
+            AuditLog.NONE, AuditLog.NONE);
+        return response;
     }
 
     /** API 02. 토큰에 shopId가 없다 (07 I-5). 로그인 시도 제한은 01과 같고 계정 기록은 따로 센다 (08 02). */
@@ -98,12 +110,16 @@ public class AuthService {
         loginAttemptLimiter.checkAccount(key);
         if (!passwordMatches(request.password(), admin == null ? null : admin.getPasswordHash())) {
             loginAttemptLimiter.recordFailure(key);
+            AuditLog.log(Event.LOGIN_FAILED, Result.FAILED, Actor.ANONYMOUS,
+                admin == null ? AuditLog.NONE : AuditLog.admin(admin.getId()), ErrorCode.LOGIN_FAILED.name());
             throw new BusinessException(ErrorCode.LOGIN_FAILED);
         }
         loginAttemptLimiter.recordSuccess(key);
         IssuedToken token = jwtIssuer.issueForAdmin(admin.getId());
-        return new AdminLoginResponse(token.accessToken(), LoginResponse.BEARER, token.expiresInSeconds(),
+        AdminLoginResponse response = new AdminLoginResponse(token.accessToken(), LoginResponse.BEARER, token.expiresInSeconds(),
             new AdminInfo(admin.getId(), admin.getName(), TokenClaims.ADMIN_ROLE));
+        AuditLog.log(Event.LOGIN_SUCCESS, Result.OK, Actor.admin(admin.getId()), AuditLog.NONE, AuditLog.NONE);
+        return response;
     }
 
     /**

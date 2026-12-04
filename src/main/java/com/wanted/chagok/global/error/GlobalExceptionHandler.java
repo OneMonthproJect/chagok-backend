@@ -1,5 +1,8 @@
 package com.wanted.chagok.global.error;
 
+import com.wanted.chagok.global.audit.AuditLog;
+import com.wanted.chagok.global.audit.AuditLog.Event;
+import com.wanted.chagok.global.audit.AuditLog.Result;
 import com.wanted.chagok.global.response.ApiResponse;
 import com.wanted.chagok.global.response.ApiResponse.FieldErrorDetail;
 import java.util.List;
@@ -15,6 +18,7 @@ import org.springframework.validation.BindException;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -29,7 +33,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
  *
  * <ul>
  *   <li>업무 예외 {@link BusinessException} → 그 {@link ErrorCode}</li>
- *   <li>검증 실패·잘못된 JSON·타입 불일치·필수 파라미터 누락·405·406·415·요청 본문 상한 초과 → 400 {@code INVALID_INPUT} (08 0.3: 표준 예외도 감싸고 HTTP도 400)</li>
+ *   <li>검증 실패·잘못된 JSON·타입 불일치·필수 파라미터 누락·쿼리·폼 파라미터 해석 실패(Tomcat, 413 포함)·405·406·415·요청 본문 상한 초과 → 400 {@code INVALID_INPUT} (08 0.3: 표준 예외도 감싸고 HTTP도 400)</li>
  *   <li>로그인 시도 제한 → 429 {@code LOGIN_TOO_MANY_ATTEMPTS} + {@code Retry-After} (D-97)</li>
  *   <li>없는 경로 → 404 {@code NOT_FOUND}</li>
  *   <li>{@code AccessDeniedException} → 403 {@code FORBIDDEN}, {@code ResponseStatusException} → 그 상태(401·403·404는 해당 코드, 그 밖 4xx는 {@code INVALID_INPUT}, 5xx는 {@code INTERNAL_ERROR})</li>
@@ -111,6 +115,18 @@ public class GlobalExceptionHandler {
         return respond(ErrorCode.INVALID_INPUT, List.of(), null);
     }
 
+    /**
+     * 쿼리·폼 파라미터를 서버(Tomcat)가 해석하지 못함 — UTF-8이 아닌 바이트(예: CP949로 보낸 한글), 파라미터 수 초과 등.
+     * 예전에는 예상 못 한 예외로 500이 났다(2차 통합 안정화 D10). 08 0.3대로 요청 문제이므로 {@link #forHttpStatus} 규칙(4xx → 400
+     * {@code INVALID_INPUT})을 따르고, 어느 파라미터인지 특정할 수 없어 fieldErrors는 비운다. 예외 메시지는 응답에 넣지 않는다.
+     */
+    // LIMIT: Tomcat 전용 예외다. 서블릿 컨테이너를 바꾸면 같은 경우의 예외를 다시 확인한다(InvalidQueryEncodingDbTest가 500 회귀를 잡는다)
+    @ExceptionHandler(InvalidParameterException.class)
+    public ResponseEntity<ApiResponse<Void>> handleInvalidParameter(InvalidParameterException e) {
+        log.debug("invalid request parameter: status {}", e.getErrorCode());
+        return respond(forHttpStatus(e.getErrorCode()), List.of(), null);
+    }
+
     @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
     public ResponseEntity<ApiResponse<Void>> handleNoResource(Exception e) {
         return respond(ErrorCode.NOT_FOUND, List.of(), null);
@@ -168,6 +184,10 @@ public class GlobalExceptionHandler {
     }
 
     private static ResponseEntity<ApiResponse<Void>> respond(ErrorCode code, List<FieldErrorDetail> fields, Object details) {
+        // 감사 로그(D-97 S2): 403 FORBIDDEN은 모두 이 한 곳을 지난다(AccessDeniedException·서비스의 BusinessException(FORBIDDEN)·ResponseStatusException 403)
+        if (code == ErrorCode.FORBIDDEN) {
+            AuditLog.rejected(Event.ACCESS_DENIED, Result.DENIED, AuditLog.NONE, code.name());
+        }
         // Content-Type을 JSON으로 고정한다: Accept가 JSON이 아니어도(406 상황) 이 처리기의 JSON 본문을 그대로 쓰게 해 /error로 넘어가지 않게 한다 (#17)
         return ResponseEntity.status(code.status()).contentType(MediaType.APPLICATION_JSON).body(ApiResponse.fail(code, fields, details));
     }

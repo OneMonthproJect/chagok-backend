@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * V1__init.sql 검증 — chagok-docs 07 6.3 체크리스트 V1-1 ~ V1-10, V1-12, V1-13 (TEST 명세서 6.1).
- * V4(D-56, chagok-backend#153)까지 적용된 DB 기준이다. V1-1·V1-2·V1-8·V1-12·V1-13은 V2·V3·V4 기대값으로 옮겼다(아래 LIMIT).
+ * V6(문자 템플릿, chagok-backend#207)까지 적용된 DB 기준이다. V1-1·V1-2·V1-8·V1-12·V1-13은 V2~V6 기대값으로 옮겼다(아래 LIMIT).
  *
  * <p>서버 검증을 거치지 않고 SQL을 직접 넣어 DB 제약이 막는지 본다. 거부는 MySQL 오류 번호까지 확인한다
  * (1452 FK, 3819 CHECK, 1062 UNIQUE, 1364 기본값 없음). 다른 이유로 실패해도 통과로 세지 않기 위해서다.
@@ -49,6 +49,10 @@ import org.springframework.transaction.annotation.Transactional;
  * V4(D-56, #153)에서 옮긴 것: V1-12({@code customer.status}·{@code anonymized_at}·{@code vehicle.active}가 칼럼 목록에 들어옴,
  * 이전의 "없어야 할 칼럼" 확인은 없앰). V1-12는 CHECK 이름 2개({@code ck_customer_status}·{@code ck_customer_status_anonymized_at})도 본다.
  * 새 칼럼의 기본값·CHECK 거부·묶음 CHECK(07 3.4)는 V4 테스트가 따로 본다.
+ * V5(#224)에서 옮긴 것: V1-1(버전 목록에 5)·V1-12({@code reservation.canceled_at}이 칼럼 목록에, CHECK 이름
+ * {@code ck_reservation_canceled_at_status}). 값 규칙은 V5 테스트가 따로 본다.
+ * V6(#207)에서 옮긴 것: V1-1(테이블 14개: {@code message_template}, 버전 목록에 6)·V1-2(단일 FK 19개, UNIQUE)·V1-12(칼럼 목록,
+ * CHECK 이름 {@code ck_message_template_type})·V1-13(타임스탬프 칼럼 19개). 값 규칙은 V6 테스트가 따로 본다.
  * 명세가 바뀐 만큼만 옮기는 것이고 검증을 약하게 하는 것이 아니다(CONVENTIONS 12장).
  */
 @Tag("db")
@@ -70,7 +74,7 @@ class V1InitMigrationTest {
         "platform_admin", "shop", "staff", "customer", "service_item",
         "vehicle", "maintenance_record", "reservation", "reservation_item",
         "maintenance_record_revision", "reservation_revision",
-        "contact_log", "terms_agreement");
+        "contact_log", "terms_agreement", "message_template");
 
     private static final String VEHICLE_SQL =
         "INSERT INTO vehicle (shop_id, customer_id, plate_number, created_at, updated_at) VALUES (?, ?, ?, ?, ?)";
@@ -133,10 +137,10 @@ class V1InitMigrationTest {
     }
 
     @Test
-    @DisplayName("V1-1 빈 DB에 V1→V4 적용·앱 기동(validate) 성공, 테이블 13개")
-    void v1_1_appliedAndThirteenTables() {
+    @DisplayName("V1-1 빈 DB에 V1→V6 적용·앱 기동(validate) 성공, 테이블 14개")
+    void v1_1_appliedAndFourteenTables() {
         // 이 테스트가 실행된다는 것 자체가 Spring 컨텍스트(Flyway 적용 + ddl-auto: validate) 기동 성공이다
-        for (String version : List.of("1", "2", "3", "4")) {
+        for (String version : List.of("1", "2", "3", "4", "5", "6")) {
             Map<String, Object> history = jdbc.queryForMap(
                 "SELECT version, success FROM flyway_schema_history WHERE version = ?", version);
             assertThat(history.get("success")).as("flyway V%s success", version).isIn(true, 1, (byte) 1);
@@ -150,7 +154,7 @@ class V1InitMigrationTest {
     }
 
     @Test
-    @DisplayName("V1-2 FK: 복합 11개 + 단일 17개(shop_id 11, 계정 5, admin 1)의 이름·칼럼 조합, 모두 RESTRICT")
+    @DisplayName("V1-2 FK: 복합 11개 + 단일 19개(shop_id 12, 계정 6, admin 1)의 이름·칼럼 조합, 모두 RESTRICT")
     void v1_2_foreignKeys() {
         List<Map<String, Object>> rows = jdbc.queryForList(
             "SELECT rc.constraint_name AS name, rc.table_name AS child, rc.referenced_table_name AS parent,"
@@ -206,6 +210,7 @@ class V1InitMigrationTest {
             Map.entry("fk_reservation_revision_shop", "reservation_revision(shop_id)->shop(id)"),
             Map.entry("fk_contact_log_shop", "contact_log(shop_id)->shop(id)"),
             Map.entry("fk_terms_agreement_shop", "terms_agreement(shop_id)->shop(id)"),
+            Map.entry("fk_message_template_shop", "message_template(shop_id)->shop(id)"),
             // 단일 FK: 계정(토큰 값) 5개 — 예약 등록자, 이력 수정자 2개, 연락 기록자, 약관 동의자. platform_admin 1개
             Map.entry("fk_reservation_staff", "reservation(created_by_staff_id)->staff(id)"),
             Map.entry("fk_maintenance_record_revision_staff",
@@ -213,10 +218,11 @@ class V1InitMigrationTest {
             Map.entry("fk_reservation_revision_staff", "reservation_revision(changed_by_staff_id)->staff(id)"),
             Map.entry("fk_contact_log_staff", "contact_log(staff_id)->staff(id)"),
             Map.entry("fk_terms_agreement_staff", "terms_agreement(staff_id)->staff(id)"),
+            Map.entry("fk_message_template_staff", "message_template(updated_by_staff_id)->staff(id)"),
             Map.entry("fk_shop_platform_admin", "shop(created_by_admin_id)->platform_admin(id)")));
 
         assertThat(expectedComposite).hasSize(11);
-        assertThat(expectedSingle).hasSize(17);
+        assertThat(expectedSingle).hasSize(19);
         Map<String, String> expected = new TreeMap<>(expectedComposite);
         expected.putAll(expectedSingle);
         assertThat(actual).isEqualTo(expected);
@@ -249,6 +255,7 @@ class V1InitMigrationTest {
                 "maintenance_record_revision(record_id,revision_no)"),
             Map.entry("uk_reservation_shop_id_id", "reservation(shop_id,id)"),
             Map.entry("uk_terms_agreement_shop_id_terms_version", "terms_agreement(shop_id,terms_version)"),
+            Map.entry("uk_message_template_shop_id_type", "message_template(shop_id,type)"),
             Map.entry("uk_reservation_item_reservation_id_service_item_id",
                 "reservation_item(reservation_id,service_item_id)"))));
         assertThat(actualUniques.values().stream().filter(v -> v.endsWith("(shop_id,id)")))
@@ -280,6 +287,11 @@ class V1InitMigrationTest {
         assertThat(indexColumns("terms_agreement", "idx_terms_agreement_staff_id")).isEqualTo("staff_id");
         assertThat(indexColumns("terms_agreement", "uk_terms_agreement_shop_id_terms_version"))
             .isEqualTo("shop_id,terms_version");
+
+        // V6 인덱스 (#207). shop_id FK 인덱스는 UNIQUE(shop_id, type)가 겸한다
+        assertThat(indexColumns("message_template", "uk_message_template_shop_id_type")).isEqualTo("shop_id,type");
+        assertThat(indexColumns("message_template", "idx_message_template_updated_by_staff_id"))
+            .isEqualTo("updated_by_staff_id");
     }
 
     @Test
@@ -418,7 +430,7 @@ class V1InitMigrationTest {
     }
 
     @Test
-    @DisplayName("V1-12 V4까지의 표·칼럼·값이 있고(D-56 칼럼 포함), 있어야 할 칼럼(assignee_staff_id 등)은 있음")
+    @DisplayName("V1-12 V6까지의 표·칼럼·값이 있고(D-56 칼럼·취소 시각·문자 템플릿 포함), 있어야 할 칼럼(assignee_staff_id 등)은 있음")
     void v1_12_noLaterStageColumnsOrValues() {
         Map<String, List<String>> expectedColumns = Map.ofEntries(
             Map.entry("platform_admin", List.of("id", "login_id", "password_hash", "name", "created_at")),
@@ -440,8 +452,10 @@ class V1InitMigrationTest {
             Map.entry("maintenance_record", List.of("id", "shop_id", "vehicle_id", "service_item_id", "visit_key",
                 "record_date", "mileage", "record_type", "source", "staff_id", "memo", "created_at",
                 "inspect_result", "version", "updated_at")),
+            // V5 (#224): canceled_at
             Map.entry("reservation", List.of("id", "shop_id", "vehicle_id", "reserved_at", "status", "purpose_other",
-                "purpose_memo", "assignee_staff_id", "created_by_staff_id", "version", "created_at", "updated_at")),
+                "purpose_memo", "assignee_staff_id", "created_by_staff_id", "version", "created_at", "updated_at",
+                "canceled_at")),
             Map.entry("reservation_item", List.of("id", "shop_id", "reservation_id", "service_item_id", "created_at")),
             // V2 이력 표 (07 4.1·4.2)
             Map.entry("maintenance_record_revision", List.of("id", "shop_id", "record_id", "revision_no",
@@ -454,7 +468,10 @@ class V1InitMigrationTest {
             Map.entry("contact_log", List.of("id", "shop_id", "customer_id", "result", "memo", "contacted_at",
                 "staff_id", "created_at")),
             Map.entry("terms_agreement", List.of("id", "shop_id", "staff_id", "terms_version", "accepted_at",
-                "created_at")));
+                "created_at")),
+            // V6 (#207)
+            Map.entry("message_template", List.of("id", "shop_id", "type", "body", "version", "updated_by_staff_id",
+                "created_at", "updated_at")));
 
         // 1) 칼럼 목록 전체가 07 3장·4장(V1 + V2)과 같다
         for (String table : TABLES) {
@@ -486,6 +503,12 @@ class V1InitMigrationTest {
         // 7) V4 CHECK (07 3.4): 고객 상태 3개 값, 익명화 상태와 익명화 시각을 묶는 CHECK
         assertThat(checkClause("ck_customer_status")).contains("ACTIVE", "INACTIVE", "ANONYMIZED");
         assertThat(checkClause("ck_customer_status_anonymized_at")).contains("ANONYMIZED", "anonymized_at");
+
+        // 8) V5 CHECK (#224): 취소 시각은 CANCELED 예약에만
+        assertThat(checkClause("ck_reservation_canceled_at_status")).contains("canceled_at", "CANCELED");
+
+        // 9) V6 CHECK (#207): 문자 템플릿 유형은 지금 CYCLE 하나
+        assertThat(checkClause("ck_message_template_type")).contains("type", "CYCLE");
     }
 
     @Test
@@ -520,8 +543,8 @@ class V1InitMigrationTest {
                 }
             }
         }
-        // created_at 13개(표 13개) + updated_at 4개 (customer · vehicle · reservation · maintenance_record(V2))
-        assertThat(timestampColumns).isEqualTo(17);
+        // created_at 14개(표 14개) + updated_at 5개 (customer · vehicle · reservation · maintenance_record(V2) · message_template(V6))
+        assertThat(timestampColumns).isEqualTo(19);
     }
 
     // ---------- V2 새 제약의 거부 사례 (chagok-backend#31) ----------
@@ -786,6 +809,76 @@ class V1InitMigrationTest {
         assertThat(jdbc.queryForObject("SELECT active FROM vehicle WHERE id = ?", Boolean.class, vehicleA)).isFalse();
 
         assertRejected(COLUMN_CANNOT_BE_NULL, "UPDATE vehicle SET active = NULL WHERE id = ?", vehicleB);
+    }
+
+    @Test
+    @DisplayName("V5 reservation.canceled_at: NULL 허용 DATETIME·기본값 없음, 기존 예약은 NULL, CANCELED에만 값 허용, 그 밖의 상태에 값 → 3819")
+    void v5_canceledAtOnlyOnCanceledReservations() {
+        assertThat(jdbc.queryForMap(
+            "SELECT is_nullable, data_type, column_default FROM information_schema.columns"
+                + " WHERE table_schema = DATABASE() AND table_name = 'reservation' AND column_name = 'canceled_at'"))
+            .containsEntry("is_nullable", "YES")
+            .containsEntry("data_type", "datetime")
+            .containsEntry("column_default", null);
+        // 값을 쓰지 않는 기존 INSERT(setUp의 예약)는 그대로 성공하고 NULL이다
+        assertThat(jdbc.queryForObject("SELECT canceled_at FROM reservation WHERE id = ?", Object.class, reservationA))
+            .isNull();
+
+        String canceledSql = "INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, assignee_staff_id,"
+            + " created_by_staff_id, created_at, updated_at, canceled_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        // 양성 대조: 취소된 예약은 시각이 있어도(기록 후), 없어도(기록 전 취소) 저장된다
+        insert(canceledSql, shopA, vehicleA, "2026-11-25 10:00:00", "CANCELED", staffA, staffA, NOW, NOW,
+            "2026-11-24 10:00:00");
+        insert(canceledSql, shopA, vehicleA, "2026-11-25 10:30:00", "CANCELED", staffA, staffA, NOW, NOW, null);
+
+        // 취소가 아닌 예약에 값이 있으면 막는다 (INSERT)
+        for (String status : List.of("RESERVED", "IN_PROGRESS", "COMPLETED", "NO_SHOW")) {
+            assertRejectedBy(CHECK_VIOLATION, "ck_reservation_canceled_at_status", canceledSql,
+                shopA, vehicleA, "2026-11-25 11:00:00", status, staffA, staffA, NOW, NOW, "2026-11-24 10:00:00");
+        }
+
+        // UPDATE도 같다: 취소가 아닌 예약에 값을 넣을 수 없고, 값이 있는 취소를 다른 상태로 바꾸면서 값을 비우지 않으면 막는다
+        assertRejectedBy(CHECK_VIOLATION, "ck_reservation_canceled_at_status",
+            "UPDATE reservation SET canceled_at = ? WHERE id = ?", "2026-11-24 10:00:00", reservationA);
+        long canceled = insert(canceledSql, shopA, vehicleA, "2026-11-25 12:00:00", "CANCELED", staffA, staffA, NOW, NOW,
+            "2026-11-24 10:00:00");
+        assertRejectedBy(CHECK_VIOLATION, "ck_reservation_canceled_at_status",
+            "UPDATE reservation SET status = 'COMPLETED' WHERE id = ?", canceled);
+        // 비우면서 바꾸는 것은 성공한다 (API 40 정정 흐름)
+        jdbc.update("UPDATE reservation SET status = 'COMPLETED', canceled_at = NULL WHERE id = ?", canceled);
+        assertThat(jdbc.queryForObject("SELECT status FROM reservation WHERE id = ?", String.class, canceled))
+            .isEqualTo("COMPLETED");
+    }
+
+    private static final String MESSAGE_TEMPLATE_SQL =
+        "INSERT INTO message_template (shop_id, type, body, updated_by_staff_id, created_at, updated_at)"
+            + " VALUES (?, ?, ?, ?, ?, ?)";
+
+    @Test
+    @DisplayName("V6 message_template: version 기본 0, 정비소·유형당 1행(1062 uk_message_template_shop_id_type), CYCLE 밖 → 3819, 다른 정비소는 성공, 없는 계정 → 1452")
+    void v6_messageTemplateRules() {
+        // 양성 대조: A 정비소 1행 저장, version 기본 0
+        long a = insert(MESSAGE_TEMPLATE_SQL, shopA, "CYCLE", "{차량목록}", staffA, NOW, NOW);
+        assertThat(jdbc.queryForObject("SELECT version FROM message_template WHERE id = ?", Integer.class, a)).isZero();
+
+        // B 정비소에는 아직 행이 없으므로 아래 거부는 UNIQUE가 아니라 해당 제약 때문이다
+        // 수정한 계정은 존재해야 한다
+        assertRejectedBy(FK_VIOLATION, "fk_message_template_staff", MESSAGE_TEMPLATE_SQL,
+            shopB, "CYCLE", "본문", 999_999_999L, NOW, NOW);
+        // 필수 칼럼: 본문 NULL → 1048, 시각 칼럼 생략(DEFAULT 없음) → 1364
+        assertRejected(COLUMN_CANNOT_BE_NULL, MESSAGE_TEMPLATE_SQL, shopB, "CYCLE", null, staffB, NOW, NOW);
+        assertRejected(NO_DEFAULT_VALUE,
+            "INSERT INTO message_template (shop_id, type, body, updated_by_staff_id) VALUES (?, ?, ?, ?)",
+            shopB, "CYCLE", "본문", staffB);
+
+        // 같은 유형이어도 정비소가 다르면 각자 1행
+        insert(MESSAGE_TEMPLATE_SQL, shopB, "CYCLE", "{차량목록}", staffB, NOW, NOW);
+        // 같은 정비소·같은 유형 두 번째 행은 UNIQUE가 막는다 (서비스가 이 이름으로 첫 저장 경합을 409로 바꾼다)
+        assertRejectedBy(DUPLICATE_KEY, "uk_message_template_shop_id_type", MESSAGE_TEMPLATE_SQL,
+            shopA, "CYCLE", "다른 본문", staffA, NOW, NOW);
+        // 유형 값은 지금 CYCLE 하나
+        assertRejectedBy(CHECK_VIOLATION, "ck_message_template_type", MESSAGE_TEMPLATE_SQL,
+            shopA, "OTHER", "본문", staffA, NOW, NOW);
     }
 
     @Test

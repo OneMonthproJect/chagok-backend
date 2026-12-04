@@ -7,13 +7,12 @@ import java.util.Map;
 /**
  * API 58 운영 분석 응답 (P1-보완 04, 사장 전용, 계약 chagok-docs#317 issuecomment-7344348004). 값만 담는다 — 산식은 {@code ReportService}.
  * 분모가 0인 비율은 {@code null}(0%가 아님). 고객 수·차량 수·예약 건수·방문 횟수·기록 건수는 서로 다른 칸이다.
- *
- * @param sampleSufficient 기간 예약(취소 제외)이 10건 이상이면 true — false면 경향 제안(R4·R5)을 만들지 않는다
+ * 「표본 적음(n건)」(분모 5건 미만, PM 결정 5장 ①)은 화면이 각 비율의 분모 칸으로 표시한다: 상태별·취소율 = {@code total},
+ * 노쇼율 = {@code pastReservations}, 재방문율 = {@code visitedCustomers}, 연락 결과 비율 = {@code contacts.total}.
  */
 public record ReportResponse(
     Period period,
     Period previousPeriod,
-    boolean sampleSufficient,
     Reservations reservations,
     List<DayCount> byDay,
     List<WeekdayCount> byWeekday,
@@ -22,6 +21,7 @@ public record ReportResponse(
     Visits visits,
     Contacts contacts,
     CanceledNotRebooked canceledNotRebooked,
+    Cancellations cancellations,
     List<AssigneeCount> byAssignee,
     List<ItemCount> byItem,
     List<Suggestion> suggestions) {
@@ -34,13 +34,14 @@ public record ReportResponse(
      * @param byStatus       상태 → 건수(5개 상태 모두, 0 포함)
      * @param byStatusRate   상태 → 건수 / total(0~1). total 0이면 값이 null
      * @param cancelRate     취소 / total. total 0이면 null
-     * @param noShowRate     노쇼 / (지난 예약 중 취소 아닌 것). 분모 0이면 null
+     * @param noShowRate     노쇼 / pastReservations. 분모 0이면 null
+     * @param pastReservations 노쇼율 분모 — 예약 시각이 지난 예약 중 취소 아닌 것
      * @param previousTotal  이전 기간 total
      * @param previousCanceled 이전 기간 취소 건수
      * @param totalChange    total − previousTotal (이전 기간 대비 차이)
      */
     public record Reservations(long total, Map<String, Long> byStatus, Map<String, Double> byStatusRate, Double cancelRate,
-                               Double noShowRate, long previousTotal, long previousCanceled, long totalChange) {
+                               Double noShowRate, long pastReservations, long previousTotal, long previousCanceled, long totalChange) {
     }
 
     /** 날짜별 추이(기간의 모든 날짜, 0 포함). @param reservations 취소 제외 예약, @param canceled 취소 예약 */
@@ -66,13 +67,9 @@ public record ReportResponse(
      * @param total              기간 안 연락 기록 수
      * @param byResult           결과 → 건수(6개 모두, 0 포함)
      * @param byResultRate       결과 → 건수 / total(0~1). total 0이면 값이 null
-     * @param contactedCustomers 기간 안 연락한 고객 수
-     * @param convertedCustomers 그중 연락 뒤 14일 안 그 고객 차량에 예약이 새로 생긴 고객 수
-     * @param conversionRate     converted / contacted. contacted 0이면 null
-     * @param activeNotConvertedCustomers 연락했지만 아직 예약이 확인되지 않은 활성 고객 수(제안 R3, 익명화·비활성 제외)
+     * @param contactedCustomers 기간 안 연락한 고객 수. 연락 → 예약 전환율은 산정하지 않는다(PM 결정 5장 ④ — 예약함 비율만)
      */
-    public record Contacts(long total, Map<String, Long> byResult, Map<String, Double> byResultRate, long contactedCustomers,
-                           long convertedCustomers, Double conversionRate, long activeNotConvertedCustomers) {
+    public record Contacts(long total, Map<String, Long> byResult, Map<String, Double> byResultRate, long contactedCustomers) {
     }
 
     /** 활성 고객의 활성 차량만(57과 같은 정의). @param items 최대 20(최근 취소 예약 순) */
@@ -80,6 +77,17 @@ public record ReportResponse(
     }
 
     public record CanceledItem(long vehicleId, String plateNumber, long customerId, String customerName, LocalDate canceledReservationDate) {
+    }
+
+    /**
+     * 취소 시각(㉑ {@code canceled_at}) 기준 지표 (계약 chagok-docs#317 issuecomment-7371208653). 대상 = 기간 안 예약 시각의 취소 예약
+     * ({@code reservations.byStatus.CANCELED}와 같은 집합). 취소 시각이 없는 취소({@code withoutTime})는 아래 지표에서 뺀다.
+     *
+     * @param rebookedWithin14DaysRate 분모 {@code withTime}, 0이면 null. 5건 미만의 「표본 적음(n건)」 표시는 화면이 한다
+     * @param leadTime                 예약 날짜 − 취소 날짜: {@code SAME_DAY}(0 이하)·{@code D1_2}·{@code D3_7}·{@code D8_PLUS}
+     */
+    public record Cancellations(long withTime, long withoutTime, long rebookedWithin14Days, Double rebookedWithin14DaysRate,
+                                Map<String, Long> leadTime) {
     }
 
     /** 담당 배정 건수(평가 아님). @param reservations 취소 제외 예약, @param completed 방문 완료 */
@@ -91,11 +99,11 @@ public record ReportResponse(
     }
 
     /**
-     * 규칙 기반 제안(R2~R5). 조건이 풀리면 다시 조회할 때 사라진다(저장 없음).
+     * 사실 기반 제안(R2·R3, PM 결정 5장 ⑥). 조건이 풀리면 다시 조회할 때 사라진다(저장 없음).
      *
-     * @param id       R2·R3·R4·R5
-     * @param evidence 근거 수치(키 → 값)
-     * @param link     이동할 화면 키(CANCELED_LIST·CONTACTED_LIST·CALENDAR·HOME)
+     * @param id       R2(취소 후 미재예약)·R3(연락 후 미예약 — 57 목록 건수와 같음)
+     * @param evidence 근거 수치(R2 {@code vehicles}, R3 {@code customers})
+     * @param link     이동할 화면 키(CANCELED_LIST·CONTACTED_LIST)
      */
     public record Suggestion(String id, String message, Map<String, Object> evidence, String link) {
     }

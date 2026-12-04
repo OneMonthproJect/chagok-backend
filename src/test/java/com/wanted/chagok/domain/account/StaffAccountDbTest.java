@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.wanted.chagok.domain.account.entity.Staff;
+import com.wanted.chagok.domain.account.repository.StaffRepository;
 import com.wanted.chagok.global.auth.TestJwts;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import jakarta.persistence.EntityManager;
@@ -53,6 +55,9 @@ class StaffAccountDbTest {
 
     @Autowired
     private PasswordEncoder encoder;
+
+    @Autowired
+    private StaffRepository staffRepository;
 
     @PersistenceContext
     private EntityManager em;
@@ -224,6 +229,33 @@ class StaffAccountDbTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"temporaryPassword\":\"weak pass\"}"))
             .andExpect(status().isBadRequest())
             .andExpect(content().string(not(containsString("weak pass"))));
+    }
+
+    @Test
+    @DisplayName("동시 실행: 비밀번호 변경·재발급이 읽은 뒤 다른 요청이 비활성화를 커밋해도, UPDATE는 바뀐 칸만 써서 계정을 되살리지 않는다(@DynamicUpdate, CodeRabbit PR #128)")
+    void passwordWriteDoesNotReactivateConcurrentlyDeactivatedStaff() {
+        Staff changed = staffRepository.findById(mechanicA).orElseThrow(); // 비밀번호 변경(24)이 active=true로 읽은 상태
+        assertThat(changed.isActive()).isTrue();
+        jdbc.update("UPDATE staff SET active = FALSE WHERE id = ?", mechanicA); // 그 사이 50이 커밋된 것과 같은 DB 상태
+
+        changed.changePassword(encoder.encode("New#12345"));
+        em.flush();
+
+        assertThat(jdbc.queryForObject("SELECT active FROM staff WHERE id = ?", Boolean.class, mechanicA)).isFalse();
+        assertThat(jdbc.queryForObject("SELECT password_change_required FROM staff WHERE id = ?", Boolean.class, mechanicA)).isFalse();
+        // 바뀐 칸(비밀번호 해시)은 실제로 저장됐다 — active만 안 쓰고 나머지는 쓴다는 것을 함께 확인한다
+        String saved = jdbc.queryForObject("SELECT password_hash FROM staff WHERE id = ?", String.class, mechanicA);
+        assertThat(encoder.matches("New#12345", saved)).isTrue();
+
+        // 재발급(51)도 같은 칸 규칙이다: 읽은 뒤 비활성화가 커밋돼도 active를 되돌리지 않는다.
+        em.clear();
+        Staff reset = staffRepository.findById(ownerA).orElseThrow();
+        jdbc.update("UPDATE staff SET active = FALSE WHERE id = ?", ownerA);
+        reset.resetToTemporary(encoder.encode(TEMP));
+        em.flush();
+
+        assertThat(jdbc.queryForObject("SELECT active FROM staff WHERE id = ?", Boolean.class, ownerA)).isFalse();
+        assertThat(jdbc.queryForObject("SELECT password_change_required FROM staff WHERE id = ?", Boolean.class, ownerA)).isTrue();
     }
 
     // ---- helpers ----

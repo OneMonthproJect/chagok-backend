@@ -8,6 +8,7 @@ import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
+import com.wanted.chagok.domain.reservation.api.CancellationSummary;
 import com.wanted.chagok.domain.reservation.api.ReservationAssignee;
 import com.wanted.chagok.domain.reservation.api.ReservationDay;
 import com.wanted.chagok.domain.reservation.api.ReservationDetail;
@@ -33,6 +34,7 @@ import com.wanted.chagok.domain.reservation.repository.ReservationRevisionReposi
 import com.wanted.chagok.global.auth.LoginStaff;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
+import com.wanted.chagok.global.validation.QueryDateRange;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -151,9 +153,41 @@ public class ReservationService implements ReservationReader {
         return CanceledFollowUp.notRebooked(canceled, findStatsByVehicleIds(shopId, vehicleIds), visitDates);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public CancellationSummary summarizeCancellations(long shopId, Collection<ReservationStat> canceled) {
+        // 취소 시각이 있는 취소의 차량만 읽는다(시각 없는 취소는 재예약 판정에 쓰지 않는다)
+        Set<Long> vehicleIds = canceled.stream().filter(r -> r.canceled() && r.canceledAt() != null).map(ReservationStat::vehicleId)
+            .collect(java.util.stream.Collectors.toSet());
+        return CancellationStats.summarize(canceled, findStatsByVehicleIds(shopId, vehicleIds));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<Long> findKeysBookedSince(long shopId, Map<Long, LocalDateTime> contactedAtByKey, Map<Long, List<Long>> vehiclesByKey) {
+        Set<Long> vehicleIds = new java.util.HashSet<>();
+        vehiclesByKey.values().forEach(vehicleIds::addAll);
+        if (vehicleIds.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> active = findActiveByVehicleIds(shopId, vehicleIds).keySet();
+        Map<Long, List<ReservationStat>> byVehicle = findStatsByVehicleIds(shopId, vehicleIds).stream()
+            .collect(java.util.stream.Collectors.groupingBy(ReservationStat::vehicleId));
+        Set<Long> booked = new java.util.HashSet<>();
+        vehiclesByKey.forEach((key, vehicles) -> {
+            LocalDateTime contactedAt = contactedAtByKey.get(key);
+            boolean any = vehicles.stream().anyMatch(v -> active.contains(v)
+                || byVehicle.getOrDefault(v, List.of()).stream().anyMatch(r -> contactedAt != null && r.createdAt().isAfter(contactedAt)));
+            if (any) {
+                booked.add(key);
+            }
+        });
+        return booked;
+    }
+
     private static ReservationStat toStat(Reservation r) {
         return new ReservationStat(r.getId(), r.getVehicleId(), r.getReservedAt(), r.getStatus().name(), r.getAssigneeStaffId(),
-            r.getCreatedAt());
+            r.getCreatedAt(), r.getCanceledAt());
     }
 
     /** 담당 정비사의 유효 예약 중 가장 이른 것(API 50 K10). 유효 예약의 정의는 {@link #activeCandidates}와 같다. */
@@ -373,7 +407,7 @@ public class ReservationService implements ReservationReader {
     @Transactional
     public ReservationResponse cancel(long shopId, long reservationId, int expectedVersion) {
         Reservation reservation = getOwned(shopId, reservationId);
-        reservation.cancel(expectedVersion);
+        reservation.cancel(expectedVersion, LocalDateTime.now(clock));
         reservationRepository.saveAndFlush(reservation);
         return ReservationResponse.statusChanged(reservation);
     }
@@ -618,7 +652,7 @@ public class ReservationService implements ReservationReader {
         ReservationStatus prevStatus = reservation.getStatus();
         String prevMemo = reservation.getPurposeMemo();
         if (statusChanges) {
-            reservation.correctStatus(target); // 허용표 밖이면 여기서 409 — 메모는 아직 바뀌지 않았다
+            reservation.correctStatus(target, LocalDateTime.now(clock)); // 허용표 밖이면 여기서 409 — 메모는 아직 바뀌지 않았다
         }
         if (memoChanges) {
             reservation.correctMemo(request.purposeMemo());
@@ -682,8 +716,13 @@ public class ReservationService implements ReservationReader {
             .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
     }
 
-    /** 08 15번: {@code from}이 {@code to}보다 늦거나, 시작·끝을 포함해 42일을 넘으면 400 {@code INVALID_INPUT}. 월 요약(42)도 같은 규칙이라 같은 패키지에서 쓴다. */
+    /**
+     * 08 15번: {@code from}이 {@code to}보다 늦거나, 시작·끝을 포함해 42일을 넘으면 400 {@code INVALID_INPUT}. 월 요약(42)도 같은 규칙이라 같은 패키지에서 쓴다.
+     * 그 전에 DB로 바꿀 수 있는 날짜인지({@link QueryDateRange}) — {@code to = 9999-12-31}이면 쿼리 끝이 10000-01-01이 되어 500이 났다.
+     */
     static void validatePeriod(LocalDate from, LocalDate to) {
+        QueryDateRange.require("from", from);
+        QueryDateRange.require("to", to);
         if (from.isAfter(to)) {
             throw BusinessException.invalidField("from", "시작일은 종료일보다 늦을 수 없습니다.");
         }

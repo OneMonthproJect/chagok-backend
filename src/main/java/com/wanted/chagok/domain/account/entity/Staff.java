@@ -11,14 +11,20 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.LocalDateTime;
+import org.hibernate.annotations.DynamicUpdate;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 /**
  * staff 표 — 사장·정비사 계정 (07 3.3, V1). 로그인 확인과 계정 상태 확인에 필요한 칼럼을 매핑한다. 계정 발급·비활성화(P1)에서
  * 칼럼과 이름 있는 메서드를 더한다. setter는 두지 않는다 (CONVENTIONS 5장). {@code shop}은 다른 도메인이라 ID로만 가진다.
+ *
+ * <p>{@code @DynamicUpdate}: UPDATE에 바뀐 칼럼만 쓴다. 비밀번호 변경·재발급이 읽은 뒤 비활성화(50)가 먼저 커밋돼도 옛
+ * {@code active = true}로 덮어써 접근 차단을 풀지 않게 하고, 반대로 50이 옛 비밀번호 해시로 되돌리지 않게 한다(CodeRabbit, PR #128).
+ * {@code Shop}과 같은 방식이다(version 없음, DB 변경 없음).
  */
 @Entity
+@DynamicUpdate
 @Table(name = "staff")
 @EntityListeners(AuditingEntityListener.class)
 public class Staff {

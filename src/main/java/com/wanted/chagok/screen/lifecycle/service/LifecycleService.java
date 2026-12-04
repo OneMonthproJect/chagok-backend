@@ -7,6 +7,8 @@ import com.wanted.chagok.domain.customer.api.CustomerWriter;
 import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
 import com.wanted.chagok.domain.reservation.api.ReservationReader;
+import com.wanted.chagok.global.audit.AuditLog;
+import com.wanted.chagok.global.audit.AuditLog.Event;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.screen.lifecycle.dto.CustomerStatusResponse;
@@ -73,6 +75,7 @@ public class LifecycleService {
             throw new BusinessException(ErrorCode.HAS_HISTORY);
         }
         customerWriter.deleteCustomerWithVehicles(shopId, customerId);
+        AuditLog.ok(Event.CUSTOMER_DELETED, AuditLog.customer(customerId));
     }
 
     /** API 46. 그 차량의 유효 예약이 있으면 409 {@code HAS_ACTIVE_RESERVATION}. */

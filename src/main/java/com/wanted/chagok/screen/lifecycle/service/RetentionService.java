@@ -7,6 +7,8 @@ import com.wanted.chagok.domain.customer.api.RetentionCandidate;
 import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
 import com.wanted.chagok.domain.reservation.api.ReservationReader;
+import com.wanted.chagok.global.audit.AuditLog;
+import com.wanted.chagok.global.audit.AuditLog.Event;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.global.web.PageLimit;
@@ -98,6 +100,7 @@ public class RetentionService {
         LocalDateTime anonymizedAt = customerWriter.anonymizeCustomer(shopId, customerId);
         // 연락 기록 memo는 비운다(PM 답 2026-12-01). 정비·예약 메모는 보존한다. 같은 트랜잭션이라 함께 취소된다
         contactWriter.clearMemosForAnonymization(shopId, customerId);
+        AuditLog.ok(Event.CUSTOMER_ANONYMIZED, AuditLog.customer(customerId));
         return new AnonymizeResponse(customerId, anonymizedAt);
     }
 

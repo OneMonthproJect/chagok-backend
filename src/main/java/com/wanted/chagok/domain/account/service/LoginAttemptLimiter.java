@@ -1,5 +1,9 @@
 package com.wanted.chagok.domain.account.service;
 
+import com.wanted.chagok.global.audit.AuditLog;
+import com.wanted.chagok.global.audit.AuditLog.Actor;
+import com.wanted.chagok.global.audit.AuditLog.Event;
+import com.wanted.chagok.global.audit.AuditLog.Result;
 import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.global.error.TooManyRequestsException;
 import java.time.Clock;
@@ -9,6 +13,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
@@ -138,8 +143,14 @@ public class LoginAttemptLimiter {
             return new Failures(count, now, lockedUntil, expiresAt);
         });
         if (updated.lockedUntil() != null && updated.count() == accountMaxFailures) {
-            log.info("login limit: account locked ({})", key.scope());
+            // 잠금 시작 한 번만 감사 줄로 남긴다(기존 「login limit: account locked」 줄을 대신함). 값은 계정 id뿐, 입력한 loginId는 없다
+            AuditLog.log(Event.LOGIN_LOCKED, Result.DENIED, Actor.ANONYMOUS, targetOf(key), ErrorCode.LOGIN_TOO_MANY_ATTEMPTS.name());
         }
+    }
+
+    /** 감사 줄의 target: 있는 계정이면 {@code staff:{id}}·{@code admin:{id}}, 없는 아이디는 {@code -}(받은 loginId에서 만든 값은 절대 남기지 않는다). */
+    private static String targetOf(AccountKey key) {
+        return key.known() ? key.value().toLowerCase(Locale.ROOT) : AuditLog.NONE;
     }
 
     /** 로그인 성공(200)이면 그 계정 기록을 지운다. */

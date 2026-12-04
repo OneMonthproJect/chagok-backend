@@ -9,6 +9,8 @@ import com.wanted.chagok.domain.shop.dto.ShopListItem;
 import com.wanted.chagok.domain.shop.dto.ShopStatusResponse;
 import com.wanted.chagok.domain.shop.entity.Shop;
 import com.wanted.chagok.domain.shop.repository.ShopRepository;
+import com.wanted.chagok.global.audit.AuditLog;
+import com.wanted.chagok.global.audit.AuditLog.Event;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import java.util.List;
@@ -50,6 +52,7 @@ public class ShopService implements ShopReader, ShopRegistrar {
     public ShopStatusResponse suspend(long shopId) {
         Shop shop = getShop(shopId);
         shop.suspend();
+        AuditLog.ok(Event.SHOP_SUSPENDED, AuditLog.shop(shopId));
         return ShopStatusResponse.from(shop);
     }
 
@@ -58,6 +61,7 @@ public class ShopService implements ShopReader, ShopRegistrar {
     public ShopStatusResponse resume(long shopId) {
         Shop shop = getShop(shopId);
         shop.resume();
+        AuditLog.ok(Event.SHOP_RESUMED, AuditLog.shop(shopId));
         return ShopStatusResponse.from(shop);
     }
 
@@ -74,6 +78,7 @@ public class ShopService implements ShopReader, ShopRegistrar {
     public ShopInfoResponse updateInfo(long shopId, ShopInfoUpdateRequest request) {
         Shop shop = getShop(shopId);
         shop.changeInfo(request.name(), request.phone(), request.brn(), request.shopAddress());
+        AuditLog.ok(Event.SHOP_UPDATED, AuditLog.shop(shopId));
         return ShopInfoResponse.from(shop);
     }
 

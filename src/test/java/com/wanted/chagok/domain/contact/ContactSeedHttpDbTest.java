@@ -203,11 +203,11 @@ class ContactSeedHttpDbTest {
         insertContact(targetCustomer, today.minusDays(29));
         assertThat(contactedAtOf(targets(ownerA), targetCustomer)).containsOnly(today.minusDays(29).toString());
 
-        jdbc.update("DELETE FROM contact_log");
+        jdbc.update("DELETE FROM contact_log WHERE customer_id = ?", targetCustomer); // 이 시험 고객만(연결된 예약이 있는 다른 기록은 FK RESTRICT)
         insertContact(targetCustomer, today.minusDays(30));
         assertThat(contactedAtOf(targets(ownerA), targetCustomer)).containsOnlyNulls();
 
-        jdbc.update("DELETE FROM contact_log");
+        jdbc.update("DELETE FROM contact_log WHERE customer_id = ?", targetCustomer); // 이 시험 고객만(연결된 예약이 있는 다른 기록은 FK RESTRICT)
         insertContact(targetCustomer, today.minusDays(10));
         insertContact(targetCustomer, today.minusDays(3));
         assertThat(contactedAtOf(targets(ownerA), targetCustomer)).containsOnly(today.minusDays(3).toString());

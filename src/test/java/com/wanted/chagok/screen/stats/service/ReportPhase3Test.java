@@ -48,7 +48,7 @@ class ReportPhase3Test {
             "CUSTOMER_SCHEDULE", null, null)));
         assertThat(hit).hasValueSatisfying(s -> {
             assertThat(s.id()).isEqualTo("R10");
-            assertThat(s.message()).contains("「다른 곳에서 정비」가 40%");
+            assertThat(s.message()).contains("「다른 곳에서 정비」 사유가 40%로 가장 많습니다");
             assertThat(s.evidence()).containsEntry("recorded", 5L).containsKey("alternatives");
             assertThat(s.link()).isEqualTo("RESERVATIONS_TAB");
         });
@@ -67,5 +67,28 @@ class ReportPhase3Test {
         assertThat(c.visited()).isEqualTo(1);
         assertThat(c.pending()).isEqualTo(1);
         assertThat(ReportOutcomes.contactReservations(0, List.of()).linkedRate()).isNull();
+    }
+
+    @Test
+    @DisplayName("R10 동률: 같은 건수의 사유가 둘이면 「가장 많은 사유 중 하나」(단정하지 않음), 고르는 사유는 사유 순서")
+    void r10Tie() {
+        var hit = ReportOutcomes.r10(ReportOutcomes.cancelReasons(canceled("NOT_NEEDED", "NOT_NEEDED", "DONE_ELSEWHERE", "DONE_ELSEWHERE", "OTHER")));
+        assertThat(hit).hasValueSatisfying(s -> {
+            assertThat(s.message()).contains("「다른 곳에서 정비」 사유가 40%로 가장 많은 사유 중 하나입니다");
+            assertThat(s.evidence()).containsEntry("reason", "DONE_ELSEWHERE");
+        });
+    }
+
+    @Test
+    @DisplayName("40 정정: 사유가 있는 취소를 노쇼·완료로 정정하면 사유를 비운다(DB CHECK: 취소일 때만), 정정으로 취소가 되면 「미입력」")
+    void correctClearsReason() {
+        var r = com.wanted.chagok.domain.reservation.entity.Reservation.register(1L, 2L, AT, false, null, 3L);
+        org.springframework.test.util.ReflectionTestUtils.setField(r, "version", 0);
+        r.cancel(0, AT, com.wanted.chagok.domain.reservation.entity.CancelReason.DONE_ELSEWHERE);
+        assertThat(r.getCancelReason()).isEqualTo(com.wanted.chagok.domain.reservation.entity.CancelReason.DONE_ELSEWHERE);
+        r.correctStatus(com.wanted.chagok.domain.reservation.entity.ReservationStatus.NO_SHOW, AT.plusHours(1));
+        assertThat(r.getCancelReason()).isNull();
+        r.correctStatus(com.wanted.chagok.domain.reservation.entity.ReservationStatus.CANCELED, AT.plusHours(2));
+        assertThat(r.getCancelReason()).isNull();
     }
 }

@@ -315,20 +315,19 @@ final class ReportOutcomes {
         if (reasons.recorded() < ReportNarrator.MIN_BASE) {
             return Optional.empty();
         }
-        String top = null;
-        for (Map.Entry<String, Long> e : reasons.byReason().entrySet()) {
-            if (top == null || e.getValue() > reasons.byReason().get(top)) {
-                top = e.getKey();
-            }
-        }
-        Double share = ReportService.rate(reasons.byReason().get(top), reasons.recorded());
+        long max = reasons.byReason().values().stream().mapToLong(Long::longValue).max().orElse(0);
+        List<String> tops = reasons.byReason().entrySet().stream().filter(e -> e.getValue() == max).map(Map.Entry::getKey).toList();
+        String top = tops.get(0); // 같으면 사유 순서
+        Double share = ReportService.rate(max, reasons.recorded());
         if (share + EPS < REASON_SHARE) {
             return Optional.empty();
         }
-        return Optional.of(suggestion("R10", "사유를 고른 취소 " + reasons.recorded() + "건 중 「" + CANCEL_REASON_LABEL.get(top) + "」가 "
-                + ReportNarrator.pct(share) + "로 가장 많습니다. 사유는 직원이 고른 분류라 원인을 단정하지는 않습니다.",
+        // 조사가 필요 없는 꼴(「X」 사유가)로 쓰고, 같은 건수의 사유가 둘 이상이면 「가장 많은 사유 중 하나」로 쓴다 — 단정하지 않음
+        String which = tops.size() > 1 ? "가장 많은 사유 중 하나입니다" : "가장 많습니다";
+        return Optional.of(suggestion("R10", "사유를 고른 취소 " + reasons.recorded() + "건 중 「" + CANCEL_REASON_LABEL.get(top) + "」 사유가 "
+                + ReportNarrator.pct(share) + "로 " + which + ". 사유는 직원이 고른 분류라 원인을 단정하지는 않습니다.",
             Map.of("reason", top, "share", share, "recorded", reasons.recorded()), "RESERVATIONS_TAB",
-            "그 사유에 맞는 예약 전 안내 정하기", "그대로 두고 다음 기간에 다시 보기"));
+            "사유에 맞는 대응(예약 전 안내·일정 운영) 정하기", "그대로 두고 다음 기간에 다시 보기"));
     }
 
     /** 연락 → 예약 연결 (지표 #37·#38). linked = 연결된 예약이 하나라도 있는 연락(연락 하나에 예약 하나) */

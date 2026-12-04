@@ -2,6 +2,8 @@ package com.wanted.chagok.domain.reservation.service;
 
 import com.wanted.chagok.domain.account.api.AssigneeRef;
 import com.wanted.chagok.domain.account.api.StaffReader;
+import com.wanted.chagok.domain.contact.api.ContactLink;
+import com.wanted.chagok.domain.contact.api.ContactReader;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.customer.api.CustomerWriter;
 import com.wanted.chagok.domain.customer.api.VehicleRef;
@@ -9,7 +11,6 @@ import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
 import com.wanted.chagok.domain.reservation.api.CancellationSummary;
-import com.wanted.chagok.domain.reservation.api.ContactForLink;
 import com.wanted.chagok.domain.reservation.api.ReservationAssignee;
 import com.wanted.chagok.domain.reservation.api.ReservationDay;
 import com.wanted.chagok.domain.reservation.api.ReservationDetail;
@@ -82,7 +83,7 @@ public class ReservationService implements ReservationReader {
     private final CustomerWriter customerWriter;
     private final ItemReader itemReader;
     private final StaffReader staffReader;
-    private final ContactForLink contactForLink;
+    private final ContactReader contactReader;
     private final Clock clock;
 
     public ReservationService(ReservationRepository reservationRepository,
@@ -92,23 +93,9 @@ public class ReservationService implements ReservationReader {
                               CustomerWriter customerWriter,
                               ItemReader itemReader,
                               StaffReader staffReader,
+                              ContactReader contactReader,
                               Clock clock) {
-        this(reservationRepository, reservationItemRepository, reservationRevisionRepository, customerReader, customerWriter, itemReader,
-            staffReader, null, clock);
-    }
-
-    /** 운영용(P2-E2 3단계부터 연락 → 예약 연결 확인 {@link ContactForLink}를 쓴다). 위 생성자는 연락 연결을 쓰지 않는 시험용이다. */
-    @org.springframework.beans.factory.annotation.Autowired
-    public ReservationService(ReservationRepository reservationRepository,
-                              ReservationItemRepository reservationItemRepository,
-                              ReservationRevisionRepository reservationRevisionRepository,
-                              CustomerReader customerReader,
-                              CustomerWriter customerWriter,
-                              ItemReader itemReader,
-                              StaffReader staffReader,
-                              ContactForLink contactForLink,
-                              Clock clock) {
-        this.contactForLink = contactForLink;
+        this.contactReader = contactReader;
         this.reservationRepository = reservationRepository;
         this.reservationItemRepository = reservationItemRepository;
         this.reservationRevisionRepository = reservationRevisionRepository;
@@ -404,10 +391,9 @@ public class ReservationService implements ReservationReader {
      * 결과가 「예약함」 → 아직 다른 예약과 연결되지 않음. 어긋나면 400 {@code field contactLogId}.
      */
     private void requireLinkableContact(long shopId, long customerId, long contactLogId) {
-        if (contactForLink == null) {
-            throw new IllegalStateException("contactForLink 없음(시험용 생성자)");
-        }
-        ContactForLink.Linkable contact = contactForLink.find(shopId, contactLogId)
+        // 근거: 같은 연락 = 같은 고객이라 getOwnedVehicleForVisit의 고객 행 잠금(PESSIMISTIC_WRITE)으로 같은 연락의 동시 연결이 줄을 선다
+        //       → 뒤 요청은 앞 요청의 커밋을 보고 아래 「이미 연결됨」 400이 된다(UNIQUE uk_reservation_contact_log_id는 마지막 방어선)
+        ContactLink contact = contactReader.findOwnedContact(shopId, contactLogId)
             .orElseThrow(() -> BusinessException.invalidField("contactLogId", "연락 기록을 찾을 수 없습니다."));
         if (contact.customerId() != customerId) {
             throw BusinessException.invalidField("contactLogId", "이 차량 고객의 연락 기록이 아닙니다.");

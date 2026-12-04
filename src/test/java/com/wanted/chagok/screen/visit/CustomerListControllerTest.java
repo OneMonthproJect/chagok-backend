@@ -58,7 +58,7 @@ class CustomerListControllerTest {
     }
 
     private static CustomerListResponse empty(int size) {
-        return new CustomerListResponse(List.of(), 0, size, 0, 0);
+        return new CustomerListResponse(List.of(), 0, size, 0, 0, 0);
     }
 
     @Test
@@ -69,7 +69,7 @@ class CustomerListControllerTest {
                 new CustomerListResponse.Item(1, "김민수", "010-****-0001", true,
                     List.of(new CustomerListResponse.VehicleItem(1, "12가0001")), LocalDate.of(2026, 5, 20), 2, true, com.wanted.chagok.domain.customer.api.CustomerStatus.ACTIVE),
                 new CustomerListResponse.Item(5, "정우성", "010-****-0005", false, List.of(), null, 0, false, com.wanted.chagok.domain.customer.api.CustomerStatus.ACTIVE)),
-            0, 20, 2, 1));
+            0, 20, 2, 1, 2));
 
         mvc.perform(get("/api/customers").param("q", "0001").header("Authorization", token(1, "MECHANIC")))
             .andExpect(status().isOk())
@@ -109,7 +109,7 @@ class CustomerListControllerTest {
     void search_includeInactive() throws Exception {
         when(service.search(anyLong(), any(), any(PageLimit.class), eq(true), any(SortSpec.class))).thenReturn(new CustomerListResponse(
             List.of(new CustomerListResponse.Item(7, "이영희", "010-****-0007", false, List.of(), null, 0, false,
-                com.wanted.chagok.domain.customer.api.CustomerStatus.INACTIVE)), 0, 20, 1, 1));
+                com.wanted.chagok.domain.customer.api.CustomerStatus.INACTIVE)), 0, 20, 1, 1, 1));
 
         mvc.perform(get("/api/customers").param("includeInactive", "true").header("Authorization", token(1, "OWNER")))
             .andExpect(status().isOk())

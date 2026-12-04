@@ -92,7 +92,7 @@ class CustomerLifecycleDbTest {
     }
 
     private List<Long> listed(long shopId, boolean includeInactive) {
-        return reader.search(shopId, null, PageLimit.of(null, null), includeInactive).items().stream()
+        return reader.search(shopId, null, PageLimit.of(null, null), includeInactive, true).items().stream()
             .map(CustomerPage.Item::customerId).toList();
     }
 
@@ -107,13 +107,13 @@ class CustomerLifecycleDbTest {
 
         assertThat(listed(shopA, false)).containsExactly(active);
         assertThat(listed(shopA, true)).containsExactly(inactive, active);
-        assertThat(reader.search(shopA, null, PageLimit.of(null, null), true).items())
+        assertThat(reader.search(shopA, null, PageLimit.of(null, null), true, true).items())
             .extracting(CustomerPage.Item::status)
             .containsExactly(CustomerStatus.INACTIVE, CustomerStatus.ACTIVE);
         // 검색어가 있는 경로도 같다
-        assertThat(reader.search(shopA, "11가0002", PageLimit.of(null, null), false).items()).isEmpty();
-        assertThat(reader.search(shopA, "11가0002", PageLimit.of(null, null), true).items()).hasSize(1);
-        assertThat(reader.search(shopA, "11가0003", PageLimit.of(null, null), true).items()).isEmpty();
+        assertThat(reader.search(shopA, "11가0002", PageLimit.of(null, null), false, true).items()).isEmpty();
+        assertThat(reader.search(shopA, "11가0002", PageLimit.of(null, null), true, true).items()).hasSize(1);
+        assertThat(reader.search(shopA, "11가0003", PageLimit.of(null, null), true, true).items()).isEmpty();
     }
 
     @Test

@@ -55,18 +55,14 @@ public interface CustomerReader {
      * 다른 정비소 고객은 shopId 조건으로 빠진다(X1). 차량은 고객마다 묶어 한 번에 읽는다.
      */
     default CustomerPage search(long shopId, String q, PageLimit limit) {
-        return search(shopId, q, limit, false);
+        return search(shopId, q, limit, false, true);
     }
 
     /**
-     * {@link #search(long, String, PageLimit)}에 비활성 고객 포함 여부를 더한 것 (08 05 {@code includeInactive}, F-CUS-10).
-     * {@code false}면 {@code ACTIVE}만, {@code true}면 {@code INACTIVE}도 나온다. 익명화({@code ANONYMIZED}) 고객은 어느 쪽에서도 나오지 않는다.
-     */
-    CustomerPage search(long shopId, String q, PageLimit limit, boolean includeInactive);
-
-    /**
-     * {@link #search(long, String, PageLimit, boolean)}에 등록순 방향을 더한 것 (P2-E5 {@code sort=createdAt}). {@code newestFirst}면 최근
-     * 등록순(기존 05 기본), 아니면 오래된 순. 요청 쪽이 마지막 쪽보다 크면 마지막 쪽을 돌려준다({@code page}가 실제 쪽).
+     * {@link #search(long, String, PageLimit)}에 비활성 고객 포함 여부(08 05 {@code includeInactive}, F-CUS-10)와 등록순 방향(P2-E5
+     * {@code sort=createdAt})을 더한 것. {@code includeInactive}가 {@code false}면 {@code ACTIVE}만, {@code true}면 {@code INACTIVE}도 나온다.
+     * 익명화({@code ANONYMIZED}) 고객은 어느 쪽에서도 나오지 않는다. {@code newestFirst}면 최근 등록순(기존 05 기본), 아니면 오래된 순.
+     * 요청 쪽이 마지막 쪽보다 크면 마지막 쪽을 돌려준다({@code page}가 실제 쪽).
      */
     CustomerPage search(long shopId, String q, PageLimit limit, boolean includeInactive, boolean newestFirst);
 

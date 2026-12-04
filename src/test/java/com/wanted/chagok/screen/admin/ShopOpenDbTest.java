@@ -170,8 +170,8 @@ class ShopOpenDbTest {
         long shop = insertShop("기존" + suffix);
         insertStaff(shop, "own0_" + suffix, "OWNER");
         insertStaff(shop, "mec0_" + suffix, "MECHANIC");
-        TestTermsAgreement.agreeAllOwners(jdbc);
-        TestShopProfile.completeAll(jdbc); // 이 사장이 약관 단계에 걸리지 않게(확인을 끄지 않는다)
+        TestTermsAgreement.agreeAllOwners(jdbc); // 이 사장이 약관 단계에 걸리지 않게(확인을 끄지 않는다)
+        TestShopProfile.completeAll(jdbc); // 사업장정보 단계(P2-E1 0.6 5번)도 같은 이유
         long shopsBefore = jdbc.queryForObject("SELECT COUNT(*) FROM shop", Long.class);
 
         for (String login : List.of("own0_" + suffix, "mec0_" + suffix)) {

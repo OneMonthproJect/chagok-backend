@@ -147,7 +147,7 @@ class ShopProfileServiceTest {
         assertThat(saved.brnCheck()).isEqualTo(new BrnCheck("UNCHECKED", null));
         assertThat(saved.brn()).isEqualTo("9876543210");
         verify(recorder).byStaff(SHOP, 10, "brnCheck", null, "UNCHECKED");
-        verify(recorder).byStaff(SHOP, 10, "brn", "1234567890", "9876543210");
+        verify(recorder).byStaffMasked(SHOP, 10, "brn", "1234567890", "9876543210");
     }
 
     @Test

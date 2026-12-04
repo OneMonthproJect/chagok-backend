@@ -13,4 +13,11 @@ import java.util.List;
 public record ShopProfileResponse(long shopId, String name, String phone, String ownerName, String ownerPhone, String brn,
                                   String shopAddress, boolean profileCompleted, List<String> missingFields, int version,
                                   ShopTodayResponse today) {
+
+    /** 대표자 성명·연락처·사업자등록번호는 싣지 않는다 — 로그·예외 메시지로 새지 않게(LoginRequest와 같은 방식, dyk816 리뷰) */
+    @Override
+    public String toString() {
+        return "ShopProfileResponse[shopId=" + shopId + ", profileCompleted=" + profileCompleted + ", version=" + version
+            + ", ownerName=***, ownerPhone=***, brn=***]";
+    }
 }

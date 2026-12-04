@@ -23,6 +23,7 @@ import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import org.springframework.stereotype.Service;
@@ -100,7 +101,8 @@ public class RetentionService {
     }
 
     private static String normalize(String q) {
-        return q == null ? "" : q.replaceAll("[\\s-]+", "");
+        // 05·74와 같은 정규화: 공백·하이픈 무시 + 대소문자 무시(05는 DB 콜레이션 ai_ci) — chagok-backend#248
+        return q == null ? "" : q.replaceAll("[\\s-]+", "").toLowerCase(Locale.ROOT);
     }
 
     /** 이름·연락처 일부 (05 검색과 같은 정규화). 연락처는 비교에만 쓰고 응답·로그에 싣지 않는다. */

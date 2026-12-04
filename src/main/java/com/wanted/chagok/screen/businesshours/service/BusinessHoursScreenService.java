@@ -19,7 +19,6 @@ import com.wanted.chagok.screen.businesshours.dto.ClosureSaveResponse;
 import com.wanted.chagok.screen.businesshours.dto.ConflictList;
 import com.wanted.chagok.screen.businesshours.dto.HoursConflict;
 import java.time.Clock;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
@@ -59,19 +58,20 @@ public class BusinessHoursScreenService {
         this.clock = clock;
     }
 
-    /** API 70: 저장 뒤 오늘부터 걸리는 예약. */
+    /** API 70: 저장 뒤 지금 시각부터 걸리는 예약(사용자 결정 2026-12-04 — 오늘 이미 지난 시각의 예약은 손댈 수 없어 안내하지 않는다). */
     public BusinessHoursSaveResponse saveHours(LoginStaff staff, BusinessHoursRequest request) {
         long shopId = staff.shopId();
         BusinessHoursView saved = hoursEditor.saveHours(shopId, staff.staffId(), request.weekdays(), request.version());
-        LocalDate today = LocalDate.now(clock);
-        return BusinessHoursSaveResponse.of(saved, conflicts(shopId, today.atStartOfDay(), FAR_FUTURE));
+        return BusinessHoursSaveResponse.of(saved, conflicts(shopId, LocalDateTime.now(clock), FAR_FUTURE));
     }
 
-    /** API 71: 그날 걸리는 예약. 운영시간이 미설정이면 예약 시각을 제한하지 않으므로 걸리는 예약도 없다(계약 2장 16·19와 같은 기준). */
+    /** API 71: 그날 걸리는 예약(오늘이면 지금 시각부터, 70과 같은 기준). 운영시간이 미설정이면 예약 시각을 제한하지 않으므로 걸리는 예약도 없다(계약 2장 16·19와 같은 기준). */
     public ClosureSaveResponse addClosure(LoginStaff staff, ClosureRequest request) {
         long shopId = staff.shopId();
         ClosureView saved = hoursEditor.addClosure(shopId, staff.staffId(), request.date(), request.reason());
-        ConflictList conflicts = conflicts(shopId, saved.date().atStartOfDay(), saved.date().plusDays(1).atStartOfDay());
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime dayStart = saved.date().atStartOfDay();
+        ConflictList conflicts = conflicts(shopId, dayStart.isBefore(now) ? now : dayStart, saved.date().plusDays(1).atStartOfDay());
         return new ClosureSaveResponse(saved.date(), saved.reason(), conflicts.items(), conflicts.count());
     }
 

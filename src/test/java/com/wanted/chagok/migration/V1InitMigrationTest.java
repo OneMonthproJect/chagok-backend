@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import javax.sql.DataSource;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -57,7 +58,7 @@ import org.springframework.transaction.annotation.Transactional;
  * CHECK 이름 {@code ck_customer_consent_history_source}). 이력 표는 {@code created_at}·{@code updated_at}이 없어 V1-13 개수는 그대로다.
  * 값 규칙은 V7 테스트가 따로 본다.
  * V8(P2 확장 스키마 통합 — 재고 #235·사업장정보 #232·취소 사유/연락 연결 #233, 사용자 결정으로 한 파일)에서 옮긴 것: V1-1(표 21개, 버전 목록에 8)·
- * V1-2(복합 FK 16·단일 29·UNIQUE·인덱스)·V1-12(칼럼 목록, CHECK 이름)·V1-13(타임스탬프 칼럼 28개). 값 규칙은 v8_ 테스트가 따로 본다.
+ * V1-2(복합 FK 17·단일 28·UNIQUE·인덱스)·V1-12(칼럼 목록, CHECK 이름)·V1-13(타임스탬프 칼럼 28개). 값 규칙은 v8_ 테스트가 따로 본다.
  * 명세가 바뀐 만큼만 옮기는 것이고 검증을 약하게 하는 것이 아니다(CONVENTIONS 12장).
  */
 @Tag("db")
@@ -102,6 +103,9 @@ class V1InitMigrationTest {
 
     @Autowired
     private DataSource dataSource;
+
+    @Autowired
+    private Flyway flyway;
 
     private JdbcTemplate jdbc;
 
@@ -161,7 +165,7 @@ class V1InitMigrationTest {
     }
 
     @Test
-    @DisplayName("V1-2 FK: 복합 16개 + 단일 29개(shop_id 19, 계정 8, admin 1, 연락 연결 1)의 이름·칼럼 조합, 모두 RESTRICT")
+    @DisplayName("V1-2 FK: 복합 17개 + 단일 28개(shop_id 19, 계정 8, admin 1)의 이름·칼럼 조합, 모두 RESTRICT")
     void v1_2_foreignKeys() {
         List<Map<String, Object>> rows = jdbc.queryForList(
             "SELECT rc.constraint_name AS name, rc.table_name AS child, rc.referenced_table_name AS parent,"
@@ -211,7 +215,9 @@ class V1InitMigrationTest {
             Map.entry("fk_stock_movement_vehicle", "stock_movement(shop_id,vehicle_id)->vehicle(shop_id,id)"),
             Map.entry("fk_maintenance_part_usage_part", "maintenance_part_usage(shop_id,part_id)->part(shop_id,id)"),
             Map.entry("fk_maintenance_part_usage_vehicle",
-                "maintenance_part_usage(shop_id,vehicle_id)->vehicle(shop_id,id)")));
+                "maintenance_part_usage(shop_id,vehicle_id)->vehicle(shop_id,id)"),
+            // V8 연락 연결 (#233): 「예약함」 연락에서 등록한 예약 → 같은 정비소의 그 연락 (softy20 리뷰로 단일 → 복합)
+            Map.entry("fk_reservation_contact_log", "reservation(shop_id,contact_log_id)->contact_log(shop_id,id)")));
 
         Map<String, String> expectedSingle = new TreeMap<>(Map.ofEntries(
             // 단일 FK: shop_id 13개 (이력 표 2개 + V3 표 2개 + V6 message_template + V7 동의 이력 포함)
@@ -246,12 +252,10 @@ class V1InitMigrationTest {
             Map.entry("fk_customer_consent_history_staff", "customer_consent_history(changed_by_staff_id)->staff(id)"),
             Map.entry("fk_shop_platform_admin", "shop(created_by_admin_id)->platform_admin(id)"),
             // V8 재고 (#235): 재고 이동 기록자
-            Map.entry("fk_stock_movement_staff", "stock_movement(staff_id)->staff(id)"),
-            // V8 연락 연결 (#233): 「예약함」 연락에서 등록한 예약 → 그 연락. 정비소 격리는 서버 조회 조건, FK는 존재만 보장
-            Map.entry("fk_reservation_contact_log", "reservation(contact_log_id)->contact_log(id)")));
+            Map.entry("fk_stock_movement_staff", "stock_movement(staff_id)->staff(id)")));
 
-        assertThat(expectedComposite).hasSize(16);
-        assertThat(expectedSingle).hasSize(29);
+        assertThat(expectedComposite).hasSize(17);
+        assertThat(expectedSingle).hasSize(28);
         Map<String, String> expected = new TreeMap<>(expectedComposite);
         expected.putAll(expectedSingle);
         assertThat(actual).isEqualTo(expected);
@@ -295,11 +299,13 @@ class V1InitMigrationTest {
             // V8 사업장정보 (#232)
             Map.entry("uk_shop_business_hours_shop_id_weekday", "shop_business_hours(shop_id,weekday)"),
             Map.entry("uk_shop_closure_shop_id_closure_date", "shop_closure(shop_id,closure_date)"),
-            // V8 연락 연결 (#233): 연락 하나에 예약 하나 (NULL은 여러 개 가능)
-            Map.entry("uk_reservation_contact_log_id", "reservation(contact_log_id)"))));
+            // V8 연락 연결 (#233): 연락 하나에 예약 하나 (NULL은 여러 개 가능), 복합 FK의 부모 키
+            Map.entry("uk_reservation_contact_log_id", "reservation(contact_log_id)"),
+            Map.entry("uk_contact_log_shop_id_id", "contact_log(shop_id,id)"))));
         assertThat(actualUniques.values().stream().filter(v -> v.endsWith("(shop_id,id)")))
             .containsExactlyInAnyOrder("staff(shop_id,id)", "customer(shop_id,id)", "service_item(shop_id,id)",
-                "vehicle(shop_id,id)", "maintenance_record(shop_id,id)", "reservation(shop_id,id)", "part(shop_id,id)");
+                "vehicle(shop_id,id)", "maintenance_record(shop_id,id)", "reservation(shop_id,id)", "part(shop_id,id)",
+                "contact_log(shop_id,id)");
 
         // 담당 정비사 복합 FK를 받치는 인덱스 (07 3.7·3.8, 6.1)
         assertThat(indexColumns("maintenance_record", "idx_maintenance_record_shop_id_staff_id"))
@@ -350,6 +356,8 @@ class V1InitMigrationTest {
             .isEqualTo("shop_id,vehicle_id");
         // V8 사업장정보 인덱스 (#232). shop_id FK 인덱스는 UNIQUE 두 개와 이력 인덱스가 겸한다
         assertThat(indexColumns("shop_change_log", "idx_shop_change_log_shop_id_created_at")).isEqualTo("shop_id,created_at");
+        // V8 연락 연결 (#233): 복합 FK 인덱스
+        assertThat(indexColumns("reservation", "idx_reservation_shop_id_contact_log_id")).isEqualTo("shop_id,contact_log_id");
     }
 
     @Test
@@ -602,6 +610,7 @@ class V1InitMigrationTest {
         assertThat(checkClause("ck_shop_business_hours_weekday")).contains("MONDAY", "SUNDAY");
         assertThat(checkClause("ck_shop_business_hours_times")).contains("closed", "break_start");
         assertThat(checkClause("ck_shop_business_hours_half_hour")).contains("open_time", "break_end");
+        assertThat(checkClause("ck_shop_business_hours_range")).contains("open_time", "break_end", "23:30:00");
         assertThat(checkClause("ck_shop_change_log_actor_type")).contains("STAFF", "ADMIN");
         // 13) V8 취소 사유 CHECK (#233): CANCELED 예약에만, 5개 값
         assertThat(checkClause("ck_reservation_cancel_reason")).contains("cancel_reason", "CANCELED",
@@ -656,7 +665,7 @@ class V1InitMigrationTest {
         "INSERT INTO shop_closure (shop_id, closure_date, reason, created_at) VALUES (?, ?, ?, '" + NOW + "')";
 
     @Test
-    @DisplayName("V8 shop_business_hours: 요일 값·시각 순서·휴게 범위·30분 단위·휴무면 시각 없음은 3819, 같은 요일 두 행은 1062")
+    @DisplayName("V8 shop_business_hours: 요일 값·시각 순서·휴게 범위·30분 단위·하루 안(00:00~23:30)·휴무면 시각 없음은 3819, 같은 요일 두 행은 1062")
     void v8_businessHoursRules() {
         insert(HOURS_SQL, shopA, "MONDAY", false, "09:00:00", "18:00:00", "12:00:00", "13:00:00");
         insert(HOURS_SQL, shopA, "SUNDAY", true, null, null, null, null);
@@ -675,6 +684,14 @@ class V1InitMigrationTest {
             HOURS_SQL, shopA, "TUESDAY", true, "09:00:00", "18:00:00", null, null);
         assertRejectedBy(CHECK_VIOLATION, "ck_shop_business_hours_half_hour",
             HOURS_SQL, shopA, "TUESDAY", false, "09:15:00", "18:00:00", null, null);
+        // 하루 안(00:00 ~ 23:30)만: 경계 값은 저장되고, 24:00·음수·하루 넘김은 막는다
+        insert(HOURS_SQL, shopA, "WEDNESDAY", false, "00:00:00", "23:30:00", null, null);
+        assertRejectedBy(CHECK_VIOLATION, "ck_shop_business_hours_range",
+            HOURS_SQL, shopA, "TUESDAY", false, "09:00:00", "24:00:00", null, null);
+        assertRejectedBy(CHECK_VIOLATION, "ck_shop_business_hours_range",
+            HOURS_SQL, shopA, "TUESDAY", false, "-01:00:00", "18:00:00", null, null);
+        assertRejectedBy(CHECK_VIOLATION, "ck_shop_business_hours_range",
+            HOURS_SQL, shopA, "TUESDAY", false, "09:00:00", "30:00:00", null, null);
         assertRejectedBy(DUPLICATE_KEY, "uk_shop_business_hours_shop_id_weekday",
             HOURS_SQL, shopA, "MONDAY", true, null, null, null, null);
     }
@@ -692,6 +709,70 @@ class V1InitMigrationTest {
         insert(logSql, shopA, "STAFF", staffA, "ownerName", null, "박사장");
         insert(logSql, shopA, "ADMIN", 1L, "brn", "", "1234567890");
         assertRejectedBy(CHECK_VIOLATION, "ck_shop_change_log_actor_type", logSql, shopA, "X", staffA, "name", "a", "b");
+    }
+
+    // ---------- V8 취소 사유·연락 연결 (P2-E2 3단계, #233) 제약의 거부 사례 ----------
+
+    @Test
+    @DisplayName("V8 reservation.cancel_reason: 취소 아닌 예약에 사유·모르는 값은 3819, 취소 예약에 5개 값·NULL은 저장")
+    void v8_cancelReasonRules() {
+        String canceledSql = "INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, assignee_staff_id,"
+            + " created_by_staff_id, created_at, updated_at, canceled_at, cancel_reason)"
+            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        // 양성 대조: 취소 예약은 5개 값 모두, 그리고 미입력(NULL)도 저장된다
+        List<String> reasons = List.of("CUSTOMER_SCHEDULE", "DONE_ELSEWHERE", "NOT_NEEDED", "SHOP_SCHEDULE", "OTHER");
+        for (int i = 0; i < reasons.size(); i++) {
+            insert(canceledSql, shopA, vehicleA, "2026-11-26 1" + i + ":00:00", "CANCELED", staffA, staffA, NOW, NOW,
+                NOW, reasons.get(i));
+        }
+        insert(canceledSql, shopA, vehicleA, "2026-11-26 15:00:00", "CANCELED", staffA, staffA, NOW, NOW, NOW, null);
+
+        // 취소가 아닌 예약에 사유가 있으면 막는다 (INSERT·UPDATE)
+        for (String status : List.of("RESERVED", "IN_PROGRESS", "COMPLETED", "NO_SHOW")) {
+            assertRejectedBy(CHECK_VIOLATION, "ck_reservation_cancel_reason", canceledSql,
+                shopA, vehicleA, "2026-11-27 10:00:00", status, staffA, staffA, NOW, NOW, null, "OTHER");
+        }
+        assertRejectedBy(CHECK_VIOLATION, "ck_reservation_cancel_reason",
+            "UPDATE reservation SET cancel_reason = 'OTHER' WHERE id = ?", reservationA);
+        // 모르는 값은 취소 예약이어도 막는다
+        assertRejectedBy(CHECK_VIOLATION, "ck_reservation_cancel_reason", canceledSql,
+            shopA, vehicleA, "2026-11-27 10:30:00", "CANCELED", staffA, staffA, NOW, NOW, NOW, "BAD");
+    }
+
+    @Test
+    @DisplayName("V8 reservation.contact_log_id: 같은 연락 두 번 1062, 없는 연락·다른 정비소 연락 1452, 같은 정비소 연락은 저장")
+    void v8_contactLinkRules() {
+        long contactA = insert(CONTACT_LOG_SQL, shopA, customerA, "RESERVED", null, NOW, staffA);
+        long contactB = insert(CONTACT_LOG_SQL, shopB, customerB, "RESERVED", null, NOW, staffB);
+        String linkedSql = "INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, assignee_staff_id,"
+            + " created_by_staff_id, created_at, updated_at, contact_log_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+        // 양성 대조: 같은 정비소 연락으로 저장되고, 연락 없는 예약(NULL)은 여러 개여도 된다
+        insert(linkedSql, shopA, vehicleA, "2026-11-28 10:00:00", "RESERVED", staffA, staffA, NOW, NOW, contactA);
+        insert(linkedSql, shopA, vehicleA, "2026-11-28 10:30:00", "RESERVED", staffA, staffA, NOW, NOW, null);
+        insert(linkedSql, shopA, vehicleA, "2026-11-28 11:00:00", "RESERVED", staffA, staffA, NOW, NOW, null);
+
+        // 같은 연락에 두 번째 예약
+        assertRejectedBy(DUPLICATE_KEY, "uk_reservation_contact_log_id", linkedSql,
+            shopA, vehicleA, "2026-11-28 11:30:00", "RESERVED", staffA, staffA, NOW, NOW, contactA);
+        // 없는 연락
+        assertRejectedBy(FK_VIOLATION, "fk_reservation_contact_log", linkedSql,
+            shopA, vehicleA, "2026-11-28 12:00:00", "RESERVED", staffA, staffA, NOW, NOW, 999_999_999L);
+        // 다른 정비소 연락 (복합 FK가 막는다, 07 5.1)
+        assertRejectedBy(FK_VIOLATION, "fk_reservation_contact_log", linkedSql,
+            shopA, vehicleA, "2026-11-28 12:30:00", "RESERVED", staffA, staffA, NOW, NOW, contactB);
+        assertRejectedBy(FK_VIOLATION, "fk_reservation_contact_log",
+            "UPDATE reservation SET contact_log_id = ? WHERE id = ?", contactB, reservationA);
+    }
+
+    @Test
+    @DisplayName("같은 DB 재실행: 기동 때 적용된 DB에 Flyway를 다시 돌리면 validate 통과, 실행 0건, 남은 마이그레이션 없음")
+    void flywayRerunIsUpToDate() {
+        // 이 테스트 DB는 컨텍스트 기동 때 V1~V8이 이미 적용된 상태다(V1-1). 앱과 같은 설정(Spring의 Flyway 빈)으로 다시 돌린다
+        flyway.validate();
+        assertThat(flyway.migrate().migrationsExecuted).isZero();
+        assertThat(flyway.info().pending()).isEmpty();
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("8");
     }
 
     @Test

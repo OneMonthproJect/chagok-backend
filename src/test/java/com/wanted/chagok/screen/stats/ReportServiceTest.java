@@ -304,7 +304,7 @@ class ReportServiceTest {
     }
 
     @Test
-    @DisplayName("P2-E2 비교: 직전 같은 길이 기간 — 건수 2건·비율 5%p 문턱, 비율은 두 분모 모두 5 이상일 때만 비교, 요약 9개·오늘 포함 표시")
+    @DisplayName("P2-E2 비교: 직전 같은 길이 기간 — 건수 2건·비율 5%p 문턱, 비율은 두 분모 모두 5 이상일 때만 비교, 요약 10개(2단계 노쇼 포함)·오늘 포함 표시")
     void comparisonAndSummaries() {
         List<ReservationStat> current = new ArrayList<>();
         for (int i = 0; i < 8; i++) {
@@ -332,7 +332,8 @@ class ReportServiceTest {
         assertThat(c.get("RETURNING_RATE").direction()).isNull();
         assertThat(c.get("CONTACTS").direction()).isEqualTo("SAME");
         assertThat(report.summaries()).extracting(ReportResponse.ChartSummary::chart).containsExactly(
-            "TREND", "STATUS", "WEEKDAY_HOUR", "VISITS", "CONTACTS", "CANCELED_NOT_REBOOKED", "CANCELLATIONS", "ITEMS", "ASSIGNEES");
+            "TREND", "STATUS", "WEEKDAY_HOUR", "VISITS", "CONTACTS", "CANCELED_NOT_REBOOKED", "CANCELLATIONS", "ITEMS", "ASSIGNEES",
+            "NO_SHOWS"); // 2단계 노쇼 요약은 뒤에 붙는다
         assertThat(report.summaries().get(0).sentences()).containsExactly(
             "이 기간 예약은 8건이고, 취소를 뺀 예약이 가장 많았던 날은 11월 24일(1건)입니다.", "직전 7일보다 예약이 3건 늘었습니다.");
     }
@@ -374,5 +375,67 @@ class ReportServiceTest {
             .filter(x -> x.key().equals("NO_SHOW_RATE")).findFirst().orElseThrow();
         assertThat(noShow.previousBase()).isZero();
         assertThat(noShow.previous()).isNull();
+    }
+
+    @Test
+    @DisplayName("P2-E2 2단계 연결: 노쇼 뒤 14일 지나 재예약·방문·연락 없는 활성 차량 → noShows.notRecovered·R6(우선 1), 비활성 차량은 목록에서 뺀다")
+    void noShowRecoveryWiring() {
+        // 오늘 11-30. 기간 11-01~11-30. 노쇼 2건(차량 1·2), 둘 다 노쇼+14일이 지남. 차량 2는 비활성(활성 목록에 없음)
+        LocalDate from = LocalDate.of(2026, 11, 1);
+        ReservationStat n1 = new ReservationStat(1, 1, LocalDateTime.parse("2026-11-03T10:00"), "NO_SHOW", 7, LocalDateTime.parse("2026-10-30T09:00"), null);
+        ReservationStat n2 = new ReservationStat(2, 2, LocalDateTime.parse("2026-11-04T10:00"), "NO_SHOW", 7, LocalDateTime.parse("2026-10-30T09:00"), null);
+        when(reservations.findStatsInPeriod(SHOP, from.atStartOfDay(), TO.plusDays(1).atStartOfDay())).thenReturn(List.of(n1, n2));
+        when(reservations.findStatsByVehicleIds(eq(SHOP), any())).thenReturn(List.of(n1, n2));
+        when(maintenance.findVisitDates(eq(SHOP), any())).thenReturn(Map.of());
+        when(customers.findVehicleCustomerIds(SHOP)).thenReturn(Map.of(1L, 10L, 2L, 20L));
+        when(customers.findWorkableVehicleSummaries(eq(SHOP), any())).thenReturn(Map.of(1L, new VehicleSummary(1, "11가0001", 10, "고객10", "010", true)));
+
+        ReportResponse report = service.report(SHOP, from, TO);
+
+        assertThat(report.noShows().count()).isEqualTo(2);
+        assertThat(report.noShows().firstVisitPlanned()).isEqualTo(2);
+        assertThat(report.noShows().notRecovered().count()).isEqualTo(1);
+        assertThat(report.noShows().notRecovered().items()).extracting(ReportResponse.NoShowItem::plateNumber).containsExactly("11가0001");
+        assertThat(report.noShows().visitedWithin30Days()).isEqualTo(new ReportResponse.Recovery(0, 0, null, 2)); // 30일 아직
+        assertThat(report.noShows().rebookedWithin14Days()).isEqualTo(new ReportResponse.Recovery(2, 0, 0.0, 0));
+        assertThat(report.suggestions()).extracting(ReportResponse.Suggestion::id).first().isEqualTo("R6");
+        assertThat(report.byWeekdayHourOutcome()).allSatisfy(c -> assertThat(c.noShow()).isEqualTo(1));
+        assertThat(report.summaries().get(9).suggestionIds()).containsExactly("R6");
+    }
+
+    @Test
+    @DisplayName("P2-E2 2단계 읽기 범위: 반복 횟수는 (오늘 − 12개월) 00:00부터 상한 없이, 앞으로 예약은 지금 ~ 7일 뒤 끝 — 모두 이 정비소로만 읽는다")
+    void readRangesAndShop() {
+        service.report(SHOP, FROM, TO);
+
+        org.mockito.Mockito.verify(reservations).findStatsInPeriod(SHOP, LocalDate.of(2025, 11, 30).atStartOfDay(), LocalDate.of(9999, 12, 31).atStartOfDay());
+        org.mockito.Mockito.verify(reservations).findStatsInPeriod(SHOP, LocalDateTime.of(2026, 11, 30, 15, 0), LocalDate.of(2026, 12, 8).atStartOfDay());
+        org.mockito.Mockito.verify(contacts, org.mockito.Mockito.atLeastOnce()).findContactsInPeriod(eq(SHOP), any(), any());
+        org.mockito.Mockito.verify(reservations, org.mockito.Mockito.never()).findStatsInPeriod(org.mockito.ArgumentMatchers.longThat(id -> id != SHOP), any(), any());
+        org.mockito.Mockito.verify(reservations, org.mockito.Mockito.never()).findStatsByVehicleIds(org.mockito.ArgumentMatchers.longThat(id -> id != SHOP), any());
+        org.mockito.Mockito.verify(customers, org.mockito.Mockito.never()).findWorkableVehicleSummaries(org.mockito.ArgumentMatchers.longThat(id -> id != SHOP), any());
+    }
+
+    @Test
+    @DisplayName("P2-E2 2단계 R6 목록: 최근 12개월 마지막 연락이 연락 거부인 고객의 차량과 익명화(활성 목록에 없음) 차량은 빠진다")
+    void notRecoveredExcludesRefusedAndAnonymized() {
+        LocalDate from = LocalDate.of(2026, 11, 1);
+        ReservationStat n1 = new ReservationStat(1, 1, LocalDateTime.parse("2026-11-03T10:00"), "NO_SHOW", 7, LocalDateTime.parse("2026-10-30T09:00"), null);
+        ReservationStat n2 = new ReservationStat(2, 2, LocalDateTime.parse("2026-11-04T10:00"), "NO_SHOW", 7, LocalDateTime.parse("2026-10-30T09:00"), null);
+        ReservationStat n3 = new ReservationStat(3, 3, LocalDateTime.parse("2026-11-05T10:00"), "NO_SHOW", 7, LocalDateTime.parse("2026-10-30T09:00"), null);
+        when(reservations.findStatsInPeriod(SHOP, from.atStartOfDay(), TO.plusDays(1).atStartOfDay())).thenReturn(List.of(n1, n2, n3));
+        when(reservations.findStatsByVehicleIds(eq(SHOP), any())).thenReturn(List.of(n1, n2, n3));
+        when(maintenance.findVisitDates(eq(SHOP), any())).thenReturn(Map.of());
+        when(customers.findVehicleCustomerIds(SHOP)).thenReturn(Map.of(1L, 10L, 2L, 20L, 3L, 30L));
+        // 고객 20: 마지막 연락이 연락 거부(노쇼 전) → 연락 대상 아님
+        when(contacts.findContactsInPeriod(eq(SHOP), any(), any())).thenReturn(List.of(new ContactRef(20, "REFUSED", LocalDateTime.parse("2026-10-01T10:00"))));
+        // 차량 3은 익명화 고객(활성 목록에 없음)
+        when(customers.findWorkableVehicleSummaries(eq(SHOP), any())).thenReturn(Map.of(1L, new VehicleSummary(1, "11가0001", 10, "고객10", "010", true),
+            2L, new VehicleSummary(2, "22나0002", 20, "고객20", "010", true)));
+
+        ReportResponse report = service.report(SHOP, from, TO);
+
+        assertThat(report.noShows().notRecovered().items()).extracting(ReportResponse.NoShowItem::vehicleId).containsExactly(1L);
+        assertThat(report.noShows().notRecovered().count()).isEqualTo(1);
     }
 }

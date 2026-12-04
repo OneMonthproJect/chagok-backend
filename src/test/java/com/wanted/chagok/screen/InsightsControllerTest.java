@@ -109,12 +109,15 @@ class InsightsControllerTest {
             new ReportResponse.Period(TODAY.minusDays(13), TODAY.minusDays(7), 7),
             new ReportResponse.Reservations(0, Map.of("CANCELED", 0L), java.util.Collections.singletonMap("CANCELED", null), null, null, 0, 0, 0, 0),
             List.of(new ReportResponse.DayCount(TODAY, 0, 0)), List.of(), List.of(), List.of(),
-            new ReportResponse.Visits(0, 0, 0, 0, null), new ReportResponse.Contacts(0, Map.of(), Map.of(), 0),
+            new ReportResponse.Visits(0, 0, 0, 0, null), new ReportResponse.Contacts(0, Map.of(), Map.of(), 0, null),
             new ReportResponse.CanceledNotRebooked(0, List.of()),
-            new ReportResponse.Cancellations(0, 0, 0, null, Map.of("SAME_DAY", 0L, "D1_2", 0L, "D3_7", 0L, "D8_PLUS", 0L)),
+            new ReportResponse.Cancellations(0, 0, 0, null, Map.of("SAME_DAY", 0L, "D1_2", 0L, "D3_7", 0L, "D8_PLUS", 0L), null, 0),
             List.of(), List.of(), List.of(), true,
             List.of(new ReportResponse.Comparison("CANCEL_RATE", "RATE", null, null, 0, 0, null, false, null)),
-            List.of(new ReportResponse.ChartSummary("TREND", List.of("이 기간 예약 기록이 없습니다."), List.of())));
+            List.of(new ReportResponse.ChartSummary("TREND", List.of("이 기간 예약 기록이 없습니다."), List.of())),
+            List.of(new ReportResponse.OutcomeCell("MONDAY", 10, 5, 1, 1)),
+            new ReportResponse.NoShows(0, 0, 0, new ReportResponse.Recovery(0, 0, null, 0), new ReportResponse.Recovery(0, 0, null, 0),
+                new ReportResponse.Recovery(0, 0, null, 0), 0, new ReportResponse.NoShowNotRecovered(0, List.of())));
         when(reportService.report(eq(1L), any(), any())).thenReturn(report);
 
         mvc.perform(get("/api/insights/report").param("from", "2026-11-24").param("to", "2026-11-30").header("Authorization", token("OWNER")))

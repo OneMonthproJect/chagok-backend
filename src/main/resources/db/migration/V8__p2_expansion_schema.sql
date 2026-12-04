@@ -14,7 +14,7 @@
 -- 1) 재고 (원문: V8__p2_inventory.sql)
 -- V8__p2_inventory.sql — 정비 부품 재고 표 (P2-E4 1단계, chagok-backend#235)
 -- 원본: chagok-docs#335 계약 issuecomment-7396500191 1장(표 후보)·확정값 1~7, 빈칸 확정 issuecomment-7397530498, 07 5.1·6.1 규칙
--- 번호: V7(chagok-backend#238 동의 이력) 뒤 후보. 번호·스키마는 softy20 승인 뒤 확정한다(먼저 머지되는 쪽이 번호를 가져가고 나중 PR이 올린다)
+-- (한 파일로 합치며 후보 번호 안내를 지웠다 — 번호는 이 파일의 V8)
 --
 -- 이 파일에 넣는 것
 --   1. part                   — 정비소 부품 마스터 + 현재고
@@ -126,8 +126,7 @@ CREATE TABLE maintenance_part_usage (
 -- 원본: chagok-docs#335 E1 계약 확정 issuecomment-7382745373, 제안 기본값 issuecomment-7396755488,
 --       PM 승인 chagok-docs#315 정정 7372049685 ③④⑤
 --
--- ⚠️ 번호는 후보다. V7 = chagok-backend#238(동의 이력), V8 = chagok-backend#247(재고) 뒤. Flyway out-of-order가 꺼져 있어
---    이 파일은 V7·V8이 develop에 들어간 뒤에만 머지한다. 번호·표·칼럼은 DB 담당(softy20) 승인 뒤 확정한다.
+-- (한 파일로 합치며 후보 번호 안내를 지웠다 — 번호는 이 파일의 V8)
 --
 -- 이 파일에 넣는 것
 --   1. shop 칼럼: 대표자 성명·전화번호, 사업장정보 version, 운영시간 version, 운영시간 적용 시작일, 필수정보 완료 시각

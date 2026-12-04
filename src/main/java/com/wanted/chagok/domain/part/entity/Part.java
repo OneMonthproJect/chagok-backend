@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.springframework.data.annotation.CreatedDate;
@@ -28,8 +29,12 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
  * <p>현재고는 입출고({@link #move})로만 바뀌고 그때마다 {@link StockMovement}가 한 줄 남는다(서비스가 함께 저장). 사람이 바꾸는 것
  * (78 정보 수정·79·80 사용 안 함/다시 쓰기·81 입출고)은 {@code @Version}을 올린다(확정값 4). 재고 상태는 저장하지 않고
  * {@link #stockStatus()}로 계산한다. 삭제는 없다 — 사용 안 함(79)만.
+ *
+ * <p>{@code @DynamicUpdate}: UPDATE에 바뀐 칼럼만 쓴다. 정비 사용 차감(2차)은 version을 올리지 않으므로, 78·79·80이 읽은 뒤 차감이 먼저
+ * 커밋돼도 옛 {@code current_quantity}로 덮어써 차감이 사라지지 않게 한다({@code Staff}·{@code Shop}과 같은 방식, chagok-backend#247 리뷰).
  */
 @Entity
+@DynamicUpdate
 @Table(name = "part")
 @EntityListeners(AuditingEntityListener.class)
 public class Part {

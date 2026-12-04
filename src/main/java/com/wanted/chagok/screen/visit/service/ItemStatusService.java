@@ -69,7 +69,7 @@ public class ItemStatusService {
      * 차량 여러 대의 도래({@code DUE})·임박({@code SOON}) 항목 수를 한 번에 센다 (API 07 고객 상세의 {@code dueCount}·{@code soonCount}).
      * API 10을 주행거리 없이 부른 결과와 같은 기준이라 같은 판정({@link #statuses})을 쓴다. 항목과 정비 기록은 각각 한 번의 조회로 가져온다
      * (차량마다 부르지 않음). 차량 소속 확인은 호출하는 쪽이 이미 했다고 본다(소속이 확인된 차량 id만 넘긴다).
-     * 같은 패키지의 {@code CustomerDetailService}만 쓰도록 package-private이다. 입력이 비어 있으면 아무것도 조회하지 않고 빈 Map. 기록이 없는 차량도 키가 있고 0·0이다(전부 미확인).
+     * 같은 패키지 {@code screen/visit}의 서비스(고객 상세·05 목록·차량 목록)만 쓰도록 package-private이다. 입력이 비어 있으면 아무것도 조회하지 않고 빈 Map. 기록이 없는 차량도 키가 있고 0·0이다(전부 미확인).
      */
     Map<Long, StatusCount> countStatuses(long shopId, Collection<Long> vehicleIds) {
         if (vehicleIds == null || vehicleIds.isEmpty()) {

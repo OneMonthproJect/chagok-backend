@@ -6,6 +6,7 @@ import com.wanted.chagok.domain.customer.api.CustomerRef;
 import com.wanted.chagok.domain.customer.api.CustomerStatus;
 import com.wanted.chagok.domain.customer.api.CustomerWriter;
 import com.wanted.chagok.domain.customer.api.RetentionCandidate;
+import com.wanted.chagok.domain.customer.api.VehicleListRow;
 import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.customer.dto.CustomerCreateRequest;
@@ -31,6 +32,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -102,6 +104,25 @@ public class CustomerService implements CustomerReader, CustomerWriter {
         return keyword.isEmpty()
             ? customers.findByShopIdAndStatusIn(shopId, statuses, pageable)
             : customers.search(shopId, likePattern(keyword), statuses, pageable);
+    }
+
+    // LIMIT: CustomerReader.findVehicleRows 참고(정비소당 차량 수백~수천 대 가정, 전부 읽음)
+    @Override
+    public List<VehicleListRow> findVehicleRows(long shopId, boolean includeInactive) {
+        Map<Long, Customer> byId = customers.findByShopIdAndStatusInOrderByIdAsc(shopId, statuses(includeInactive)).stream()
+            .collect(Collectors.toMap(Customer::getId, Function.identity()));
+        if (byId.isEmpty()) {
+            return List.of();
+        }
+        return vehicles.findByShopIdAndCustomerIdInOrderByIdAsc(shopId, byId.keySet()).stream()
+            .filter(v -> includeInactive || v.isActive())
+            .sorted(Comparator.comparing(Vehicle::getId).reversed())
+            .map(v -> {
+                Customer c = byId.get(v.getCustomerId());
+                return new VehicleListRow(v.getId(), v.getPlateNumber(), v.getModel(), v.getModelYear(),
+                    v.getLatestMileage(), v.isActive(), c.getId(), c.getName(), c.getStatus(), maskPhone(c.getPhone()));
+            })
+            .toList();
     }
 
     private static List<CustomerStatus> statuses(boolean includeInactive) {

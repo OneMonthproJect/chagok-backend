@@ -1,5 +1,6 @@
 package com.wanted.chagok.screen.target.service;
 
+import com.wanted.chagok.domain.contact.api.MessageTemplateReader;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.customer.api.CustomerRef;
 import com.wanted.chagok.domain.shop.api.ShopReader;
@@ -27,11 +28,14 @@ public class MessageDraftService {
     private final CustomerReader customerReader;
     private final ShopReader shopReader;
     private final TargetService targetService;
+    private final MessageTemplateReader templateReader;
 
-    public MessageDraftService(CustomerReader customerReader, ShopReader shopReader, TargetService targetService) {
+    public MessageDraftService(CustomerReader customerReader, ShopReader shopReader, TargetService targetService,
+                               MessageTemplateReader templateReader) {
         this.customerReader = customerReader;
         this.shopReader = shopReader;
         this.targetService = targetService;
+        this.templateReader = templateReader;
     }
 
     // LIMIT: 대상 목록(14) 전체를 만든 뒤 그 고객 줄만 쓴다(정비소당 차량 수백 대 이하 가정, 14와 같다) / 느려지면 고객 한 명의 차량만 조립하는 경로를 만든다
@@ -51,6 +55,7 @@ public class MessageDraftService {
         ShopRef shop = shopReader.findById(shopId)
             .orElseThrow(() -> new IllegalStateException("정비소 " + shopId + "를 찾을 수 없다"));
         return new MessageDraftResponse(customerId, customer.phone(),
-            MessageDraftTemplate.build(shop.name(), shop.phone(), customer.name(), vehicles));
+            MessageDraftTemplate.build(templateReader.getCycleBodyOrDefault(shopId), shop.name(), shop.phone(),
+                customer.name(), vehicles));
     }
 }

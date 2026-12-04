@@ -109,10 +109,16 @@ class InsightsControllerTest {
             new ReportResponse.Period(TODAY.minusDays(13), TODAY.minusDays(7), 7),
             new ReportResponse.Reservations(0, Map.of("CANCELED", 0L), java.util.Collections.singletonMap("CANCELED", null), null, null, 0, 0, 0, 0),
             List.of(new ReportResponse.DayCount(TODAY, 0, 0)), List.of(), List.of(), List.of(),
-            new ReportResponse.Visits(0, 0, 0, 0, null), new ReportResponse.Contacts(0, Map.of(), Map.of(), 0),
+            new ReportResponse.Visits(0, 0, 0, 0, null), new ReportResponse.Contacts(0, Map.of(), Map.of(), 0, null),
             new ReportResponse.CanceledNotRebooked(0, List.of()),
-            new ReportResponse.Cancellations(0, 0, 0, null, Map.of("SAME_DAY", 0L, "D1_2", 0L, "D3_7", 0L, "D8_PLUS", 0L)),
-            List.of(), List.of(), List.of());
+            new ReportResponse.Cancellations(0, 0, 0, null, Map.of("SAME_DAY", 0L, "D1_2", 0L, "D3_7", 0L, "D8_PLUS", 0L), null, 0),
+            List.of(), List.of(), List.of(), true,
+            List.of(new ReportResponse.Comparison("CANCEL_RATE", "RATE", null, null, 0, 0, null, false, null)),
+            List.of(new ReportResponse.ChartSummary("TREND", List.of("이 기간 예약 기록이 없습니다."), List.of())),
+            List.of(new ReportResponse.OutcomeCell("MONDAY", 10, 5, 1, 1)),
+            new ReportResponse.NoShows(0, 0, 0, new ReportResponse.Recovery(0, 0, null, 0), new ReportResponse.Recovery(0, 0, null, 0),
+                new ReportResponse.Recovery(0, 0, null, 0), 0, new ReportResponse.NoShowNotRecovered(0, List.of())),
+            null, List.of(), new ReportResponse.Vehicles(List.of(), 0, List.of(), 0, 0, List.of(), 0, 0, List.of(), "NOT_AVAILABLE"));
         when(reportService.report(eq(1L), any(), any())).thenReturn(report);
 
         mvc.perform(get("/api/insights/report").param("from", "2026-11-24").param("to", "2026-11-30").header("Authorization", token("OWNER")))
@@ -122,6 +128,12 @@ class InsightsControllerTest {
             .andExpect(jsonPath("$.data.byDay[0].date").value("2026-11-30"))
             .andExpect(jsonPath("$.data.byWeekdayHour").isArray())
             .andExpect(jsonPath("$.data.cancellations.withTime").value(0))                  // ㉑ 새 블록
+            .andExpect(jsonPath("$.data.includesToday").value(true))                        // P2-E2 1단계
+            .andExpect(jsonPath("$.data.vehicles.makerFuel").value("NOT_AVAILABLE"))         // P2-E3 제조사·연료 데이터 없음 표시
+            .andExpect(jsonPath("$.data.comparison[0].key").value("CANCEL_RATE"))
+            .andExpect(jsonPath("$.data.comparison[0].current").hasJsonPath())               // 분모 0 → null이어도 키는 있다
+            .andExpect(jsonPath("$.data.comparison[0].direction").hasJsonPath())
+            .andExpect(jsonPath("$.data.summaries[0].sentences[0]").value("이 기간 예약 기록이 없습니다."))
             .andExpect(jsonPath("$.data.cancellations.rebookedWithin14DaysRate").hasJsonPath())
             .andExpect(jsonPath("$.data.cancellations.rebookedWithin14DaysRate").isEmpty())
             .andExpect(jsonPath("$.data.cancellations.leadTime.SAME_DAY").value(0))

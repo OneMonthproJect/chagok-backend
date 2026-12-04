@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import com.wanted.chagok.domain.customer.api.CustomerWriter;
 import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.domain.customer.entity.Vehicle;
+import com.wanted.chagok.domain.customer.repository.CustomerConsentHistoryRepository;
 import com.wanted.chagok.domain.customer.repository.CustomerRepository;
 import com.wanted.chagok.domain.customer.repository.VehicleRepository;
 import com.wanted.chagok.domain.customer.service.CustomerService;
@@ -39,6 +40,9 @@ class CustomerWriterRequireInfoTest {
 
     @Mock
     private VehicleRepository vehicles;
+
+    @Mock
+    private CustomerConsentHistoryRepository consentHistories;
 
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-25T03:00:00Z"), ZoneId.of("Asia/Seoul"));
 
@@ -78,7 +82,7 @@ class CustomerWriterRequireInfoTest {
     @Test
     @DisplayName("applyVisit(필드 이름 지정): 연식 범위 오류가 호출한 API의 필드 이름으로 나가고(39번 modelYear), 4개 인자 호출은 vehicle.modelYear (12번)")
     void rangeErrorUsesCallersFieldName() {
-        CustomerService service = new CustomerService(customers, vehicles, clock);
+        CustomerService service = new CustomerService(customers, vehicles, consentHistories, clock);
         when(vehicles.findForUpdateByIdAndShopId(VEHICLE, SHOP))
             .thenReturn(Optional.of(Vehicle.register(SHOP, 1L, "12가3456", "아반떼", null, null)));
 

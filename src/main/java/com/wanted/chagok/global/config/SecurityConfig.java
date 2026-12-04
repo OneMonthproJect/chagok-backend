@@ -99,7 +99,7 @@ public class SecurityConfig {
     private static UrlBasedCorsConfigurationSource corsSource(List<String> origins) {
         CorsConfiguration cors = new CorsConfiguration();
         cors.setAllowedOrigins(origins);
-        cors.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE"));
+        cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE"));
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         // 429의 남은 시간(08 0.1 ③)을 다른 출처 화면도 읽게 한다
         cors.setExposedHeaders(List.of(HttpHeaders.RETRY_AFTER));
@@ -167,6 +167,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/parts", "/api/parts/*/deactivate", "/api/parts/*/activate",
                     "/api/parts/*/movements").hasRole("OWNER")
                 .requestMatchers(HttpMethod.PATCH, "/api/parts/*").hasRole("OWNER")
+                // 62~65 문자 템플릿(조회·수정·되돌리기·미리보기)은 사장만(정비사 403 FORBIDDEN, P2-A2). 문자 초안 28은 둘 다. /api/** 규칙보다 먼저 둔다
+                .requestMatchers("/api/message-templates/**").hasRole("OWNER")
                 .requestMatchers("/api/**").hasAnyRole("OWNER", "MECHANIC")
                 .anyRequest().denyAll())
             .oauth2ResourceServer(oauth -> oauth

@@ -1,8 +1,10 @@
 package com.wanted.chagok.global;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -284,5 +286,33 @@ class EndpointGuardTest {
         }
         expectError(mvc.perform(get("/api/vehicle-models").header("Authorization", adminToken())), 403, "FORBIDDEN");
         expectError(mvc.perform(get("/api/vehicle-models")), 401, "AUTH_REQUIRED");
+    }
+
+    @Test
+    @DisplayName("62~65 문자 템플릿은 사장만: 정비사·서비스 관리자 403, 토큰 없음 401, 사장은 보안을 통과 (P2-A2)")
+    void messageTemplates_ownerOnly() throws Exception {
+        String body = "{\"body\":\"{차량목록}\",\"version\":0}";
+        // 토큰 없음 401
+        expectError(mvc.perform(get("/api/message-templates")), 401, "AUTH_REQUIRED");
+        expectError(mvc.perform(put("/api/message-templates/CYCLE").contentType(MediaType.APPLICATION_JSON).content(body)),
+            401, "AUTH_REQUIRED");
+        expectError(mvc.perform(delete("/api/message-templates/CYCLE")), 401, "AUTH_REQUIRED");
+        expectError(postJson("/api/message-templates/preview", "{\"type\":\"CYCLE\",\"body\":\"{차량목록}\"}", null), 401,
+            "AUTH_REQUIRED");
+        // 정비사·서비스 관리자 403
+        for (String token : new String[] {mechanicToken(), adminToken()}) {
+            expectError(mvc.perform(get("/api/message-templates").header("Authorization", token)), 403, "FORBIDDEN");
+            expectError(mvc.perform(put("/api/message-templates/CYCLE").header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON).content(body)), 403, "FORBIDDEN");
+            expectError(mvc.perform(delete("/api/message-templates/CYCLE").header("Authorization", token)), 403, "FORBIDDEN");
+            expectError(postJson("/api/message-templates/preview", "{\"type\":\"CYCLE\",\"body\":\"{차량목록}\"}", token), 403,
+                "FORBIDDEN");
+        }
+        // 사장은 보안을 통과한다
+        mvc.perform(get("/api/message-templates").header("Authorization", ownerToken())).andExpect(status().isOk());
+        expectValidationError(postJson("/api/message-templates/preview", "{}", ownerToken()));
+        // 문자 초안 28은 정비사도 그대로 쓴다(보안을 통과해 없는 고객 404)
+        expectError(mvc.perform(get("/api/targets/999999/message-draft").header("Authorization", mechanicToken())), 404,
+            "NOT_FOUND");
     }
 }

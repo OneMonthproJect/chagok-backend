@@ -24,7 +24,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * P2-E2 3단계(V10 후보) 실제 MySQL: 취소 사유 저장·CHECK, 「예약함」 연락 → 예약 연결(16 contactLogId)과 그 격리(다른 정비소 연락 id는 400),
+ * P2-E2 3단계(V8) 실제 MySQL: 취소 사유 저장·CHECK, 「예약함」 연락 → 예약 연결(16 contactLogId)과 그 격리(다른 정비소 연락 id는 400),
  * 연락 하나에 예약 하나, 58 {@code cancelReasons}·{@code contactReservations}·R10. 테스트 트랜잭션은 롤백한다.
  */
 @Tag("db")

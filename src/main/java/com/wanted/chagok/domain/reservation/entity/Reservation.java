@@ -81,12 +81,12 @@ public class Reservation {
     @Column(name = "canceled_at")
     private LocalDateTime canceledAt;
 
-    /** 취소 사유 (V10 후보, P2-E2 3단계). 취소일 때만 값이 있을 수 있고(DB CHECK) 고르지 않으면 NULL(「미입력」). */
+    /** 취소 사유 (V8, P2-E2 3단계). 취소일 때만 값이 있을 수 있고(DB CHECK) 고르지 않으면 NULL(「미입력」). */
     @Enumerated(EnumType.STRING)
     @Column(name = "cancel_reason", length = 20)
     private CancelReason cancelReason;
 
-    /** 이 예약을 만든 「예약함」 연락 기록 (V10 후보, API 16 {@code contactLogId}). 연락 하나에 예약 하나. 바꾸지 않는다. */
+    /** 이 예약을 만든 「예약함」 연락 기록 (V8, API 16 {@code contactLogId}, 같은 정비소 복합 FK). 연락 하나에 예약 하나. 바꾸지 않는다. */
     @Column(name = "contact_log_id", updatable = false)
     private Long contactLogId;
 

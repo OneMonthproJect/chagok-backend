@@ -24,7 +24,10 @@ public record ReportResponse(
     Cancellations cancellations,
     List<AssigneeCount> byAssignee,
     List<ItemCount> byItem,
-    List<Suggestion> suggestions) {
+    List<Suggestion> suggestions,
+    boolean includesToday,
+    List<Comparison> comparison,
+    List<ChartSummary> summaries) {
 
     public record Period(LocalDate from, LocalDate to, int days) {
     }
@@ -106,5 +109,29 @@ public record ReportResponse(
      * @param link     이동할 화면 키(CANCELED_LIST·CONTACTED_LIST)
      */
     public record Suggestion(String id, String message, Map<String, Object> evidence, String link) {
+    }
+
+    /**
+     * 직전 같은 길이 기간과 비교 (P2-E2 1단계, 계약 chagok-docs#335 issuecomment-7372537183).
+     *
+     * @param key          RESERVATIONS·CANCEL_RATE·NO_SHOW_RATE·VISITS·RETURNING_RATE·CONTACTS·RESERVED_RESULT_RATE
+     * @param unit         COUNT(건수·명수) 또는 RATE(0~1)
+     * @param current      이번 값 — RATE는 분모 0이면 null
+     * @param currentBase  RATE의 분모(COUNT는 값 자체)
+     * @param change       current − previous, 어느 쪽이든 null이면 null
+     * @param comparable   RATE = 두 분모 모두 5 이상이고 값이 있음, COUNT = 항상 true
+     * @param direction    UP·DOWN·SAME(RATE |change| ≥ 0.05, COUNT |change| ≥ 2일 때만 UP·DOWN). comparable false면 null
+     */
+    public record Comparison(String key, String unit, Number current, Number previous, long currentBase, long previousBase,
+                             Number change, boolean comparable, String direction) {
+    }
+
+    /**
+     * 차트별 요약 1~2문장 — 서버가 규칙·문장 틀로 만든다(생성형 AI 없음, 같은 데이터면 같은 문장). 데이터 0건이면 한 문장.
+     *
+     * @param chart         TREND·STATUS·WEEKDAY_HOUR·VISITS·CONTACTS·CANCELED_NOT_REBOOKED·CANCELLATIONS·ITEMS·ASSIGNEES
+     * @param suggestionIds 관련 제안 id(R2·R3) — 화면은 「확인하기」로 잇는다
+     */
+    public record ChartSummary(String chart, List<String> sentences, List<String> suggestionIds) {
     }
 }

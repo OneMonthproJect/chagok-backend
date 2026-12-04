@@ -179,6 +179,45 @@ class InsightsDbTest {
         assertThat(report.vehicles().makerFuel()).isEqualTo("NOT_AVAILABLE");
     }
 
+    @Test
+    @DisplayName("P2-E2 비교: 직전 기간 방문·연락·예약도 A 정비소만 센다(B의 직전 기간 데이터가 섞이지 않음) / 이번 기간 노쇼율은 지난 예약이 분모")
+    void comparisonPreviousPeriodOnlyOwnShop() {
+        // B: A의 직전 기간(today-13 ~ today-7)에 방문·연락·예약 — A 비교의 previous에 들어가면 안 된다
+        Shop b = new Shop(jdbc.queryForObject("SELECT id FROM staff WHERE shop_id = ? LIMIT 1", Long.class, shopB),
+            jdbc.queryForObject("SELECT id FROM customer WHERE shop_id = ? LIMIT 1", Long.class, shopB),
+            jdbc.queryForObject("SELECT MIN(id) FROM vehicle WHERE shop_id = ?", Long.class, shopB), 0,
+            jdbc.queryForObject("SELECT id FROM service_item WHERE shop_id = ? LIMIT 1", Long.class, shopB));
+        record(b, b.vehicle1, today.minusDays(10), "REPLACE");
+        jdbc.update("INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at) VALUES (?, ?, 'CONTACTED', NULL, ?, ?, NOW())",
+            shopB, b.customer, today.minusDays(10).atTime(10, 0), b.staff);
+        reservation(b, b.vehicle1, today.minusDays(10).atTime(10, 0), "COMPLETED");
+
+        ReportResponse report = reportService.report(shopA, today.minusDays(6), today);
+        Map<String, ReportResponse.Comparison> cmp = report.comparison().stream()
+            .collect(Collectors.toMap(ReportResponse.Comparison::key, c -> c));
+
+        assertThat(cmp.get("VISITS").previous().longValue()).isZero();
+        assertThat(cmp.get("CONTACTS").previous().longValue()).isZero();
+        assertThat(cmp.get("RESERVATIONS").previous().longValue()).isZero();
+        // 이번 기간 노쇼율: 노쇼 0 / 지난 예약 2(어제 완료·어제 예약) — 분모 5 미만이라 비교하지 않는다
+        ReportResponse.Comparison noShow = cmp.get("NO_SHOW_RATE");
+        assertThat(noShow.current().doubleValue()).isZero();
+        assertThat(noShow.currentBase()).isEqualTo(2);
+        assertThat(noShow.previousBase()).isZero();
+        assertThat(noShow.comparable()).isFalse();
+        assertThat(noShow.direction()).isNull();
+    }
+
+    @Test
+    @DisplayName("P2-E2 비교: 기간이 날짜 하한(1000-01-01)에 붙어 직전 기간이 그 아래로 내려가도 500 없이 0건으로 답한다")
+    void comparisonNearDateLowerBound() {
+        ReportResponse report = reportService.report(shopA, LocalDate.of(1000, 1, 1), LocalDate.of(1000, 12, 31));
+
+        assertThat(report.previousPeriod().to()).isEqualTo(LocalDate.of(999, 12, 31));
+        assertThat(report.reservations().total()).isZero();
+        assertThat(report.comparison()).allSatisfy(c -> assertThat(c.direction()).isIn(null, "SAME"));
+    }
+
     private record Shop(long staff, long customer, long vehicle1, long vehicle2, long item) {
     }
 

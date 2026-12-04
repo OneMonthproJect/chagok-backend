@@ -25,7 +25,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 class ShopServiceTest {
 
     private final ShopRepository repository = mock(ShopRepository.class);
-    private final ShopService service = new ShopService(repository);
+    private final ShopService service = new ShopService(repository, null);
 
     private Shop shop(long id, String name, String status) {
         try {

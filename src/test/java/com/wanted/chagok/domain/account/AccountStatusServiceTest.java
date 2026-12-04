@@ -37,7 +37,7 @@ class AccountStatusServiceTest {
     }
 
     private void shopSuspended(long shopId, boolean suspended) {
-        when(shopReader.findById(shopId)).thenReturn(Optional.of(new ShopRef(shopId, "정비소", "02-000-0000", suspended)));
+        when(shopReader.findById(shopId)).thenReturn(Optional.of(new ShopRef(shopId, "정비소", "02-000-0000", suspended, true)));
     }
 
     private Staff staff(StaffRole role, boolean passwordChangeRequired) {

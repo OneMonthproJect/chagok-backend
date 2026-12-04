@@ -1,5 +1,6 @@
 package com.wanted.chagok.domain.shop.service;
 
+import com.wanted.chagok.domain.shop.api.BusinessCalendar;
 import com.wanted.chagok.domain.shop.api.ShopReader;
 import com.wanted.chagok.domain.shop.api.ShopRef;
 import com.wanted.chagok.domain.shop.api.ShopRegistrar;
@@ -24,15 +25,23 @@ import org.springframework.transaction.annotation.Transactional;
 public class ShopService implements ShopReader, ShopRegistrar {
 
     private final ShopRepository shopRepository;
+    private final ShopHoursService hoursService;
 
-    public ShopService(ShopRepository shopRepository) {
+    public ShopService(ShopRepository shopRepository, ShopHoursService hoursService) {
         this.shopRepository = shopRepository;
+        this.hoursService = hoursService;
     }
 
     @Override
     public Optional<ShopRef> findById(long shopId) {
         return shopRepository.findById(shopId)
-            .map(shop -> new ShopRef(shop.getId(), shop.getName(), shop.getPhone(), shop.isSuspended()));
+            .map(shop -> new ShopRef(shop.getId(), shop.getName(), shop.getPhone(), shop.isSuspended(), shop.isProfileCompleted()));
+    }
+
+    /** 운영시간 판정 재료(P2-E1). 미설정이면 빈 값. */
+    @Override
+    public Optional<BusinessCalendar> findCalendar(long shopId) {
+        return hoursService.calendar(shopId);
     }
 
     /** API 32: 정비소 한 행만 만든다. 사장 계정·기본 기준표는 호출하는 쪽이 각 도메인 api로 같은 트랜잭션에서 만든다. */

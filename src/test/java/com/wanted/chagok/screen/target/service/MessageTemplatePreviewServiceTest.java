@@ -29,7 +29,7 @@ class MessageTemplatePreviewServiceTest {
     @DisplayName("본문의 변수 4개를 채우고(정비소명·연락처는 실제, 고객·차량은 예시) 수신거부 줄을 맨 끝에 붙인다")
     void preview() {
         when(templateReader.validateBody("CYCLE", "{정비소명} {고객명}\n{차량목록}\n{정비소연락처}")).thenReturn("{정비소명} {고객명}\n{차량목록}\n{정비소연락처}");
-        when(shopReader.findById(SHOP)).thenReturn(Optional.of(new ShopRef(SHOP, "차곡카센터", "02-1234-5678", false)));
+        when(shopReader.findById(SHOP)).thenReturn(Optional.of(new ShopRef(SHOP, "차곡카센터", "02-1234-5678", false, true)));
 
         String text = service.preview(SHOP, "CYCLE", "{정비소명} {고객명}\n{차량목록}\n{정비소연락처}").text();
 

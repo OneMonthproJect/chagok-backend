@@ -62,7 +62,7 @@ class MessageDraftServiceTest {
     @DisplayName("동의 고객: 응답은 {customerId, phone(전체), text}, 정비소명·연락처는 shop.api, 그 고객의 차량 줄만 문자에 들어간다")
     void builds() {
         when(customerReader.getOwnedCustomer(SHOP, CUSTOMER)).thenReturn(customer(true));
-        when(shopReader.findById(SHOP)).thenReturn(Optional.of(new ShopRef(SHOP, "차곡카센터", "02-1234-5678", false)));
+        when(shopReader.findById(SHOP)).thenReturn(Optional.of(new ShopRef(SHOP, "차곡카센터", "02-1234-5678", false, true)));
         targets(target(CUSTOMER, 1, "12가0001"), target(999, 2, "99나9999"));
 
         MessageDraftResponse response = service.draft(SHOP, CUSTOMER);
@@ -110,7 +110,7 @@ class MessageDraftServiceTest {
     @DisplayName("저장된 템플릿 본문이 있으면 그 본문으로 만들고(변수 치환), 수신거부 줄은 맨 끝에 서버가 붙인다 (P2-A2)")
     void usesTheStoredBody() {
         when(customerReader.getOwnedCustomer(SHOP, CUSTOMER)).thenReturn(customer(true));
-        when(shopReader.findById(SHOP)).thenReturn(Optional.of(new ShopRef(SHOP, "차곡카센터", "02-1234-5678", false)));
+        when(shopReader.findById(SHOP)).thenReturn(Optional.of(new ShopRef(SHOP, "차곡카센터", "02-1234-5678", false, true)));
         when(templateReader.getCycleBodyOrDefault(SHOP)).thenReturn("{고객명}님, {정비소명}입니다.\n{차량목록}");
         targets(target(CUSTOMER, 1, "12가0001"));
 

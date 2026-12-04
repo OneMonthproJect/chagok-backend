@@ -20,6 +20,7 @@ import com.wanted.chagok.global.audit.AuditLog.Result;
 import com.wanted.chagok.global.auth.JwtIssuer;
 import com.wanted.chagok.global.auth.JwtIssuer.IssuedToken;
 import com.wanted.chagok.global.auth.LoginStaff;
+import com.wanted.chagok.global.auth.StaffRole;
 import com.wanted.chagok.global.auth.TokenClaims;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
@@ -142,7 +143,8 @@ public class AuthService {
     private MeResponse toMe(Staff staff, ShopRef shop) {
         boolean termsRequired = accountStatusService.termsAgreementRequired(staff);
         return new MeResponse(staff.getId(), staff.getName(), staff.getRole(), staff.getShopId(), shop.name(),
-            staff.isPasswordChangeRequired(), termsRequired, termsRequired ? termsPolicy.currentVersion() : null);
+            staff.isPasswordChangeRequired(), termsRequired, termsRequired ? termsPolicy.currentVersion() : null,
+            staff.getRole() == StaffRole.OWNER && !shop.profileCompleted());
     }
 
     /**

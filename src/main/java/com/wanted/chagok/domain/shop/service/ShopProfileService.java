@@ -66,19 +66,20 @@ public class ShopProfileService {
         String brn = Shop.digitsOnly(request.brn());
         checkBeforeSave(shop, request.version(), brn);
 
-        // 외부 상태조회는 행을 잠그기 전에 한다(조회가 느려도 다른 저장을 붙잡지 않는다). 잠근 뒤 같은 확인을 다시 한다
+        // 외부 상태조회는 행을 잠그기 전에 한다(조회가 느려도 다른 저장을 붙잡지 않는다). 잠근 뒤 version은 다시 비교한다.
+        // BRN 중복 재확인은 일반 조회(트랜잭션 첫 스냅샷)라 앱 검사 수준이다 — DB 보장은 chagok-docs#349(softy20)
         boolean brnChanged = !brn.equals(shop.getBrn());
         BrnCheck brnCheck = brnChanged ? checkBusinessStatus(brn) : null;
         entityManager.refresh(shop, LockModeType.PESSIMISTIC_WRITE);
         checkBeforeSave(shop, request.version(), brn);
         if (brnChanged == brn.equals(shop.getBrn())) {
-            // 조회와 잠금 사이에 다른 곳(관리자 54 — version을 올리지 않음)이 사업자등록번호를 바꿨다. 상태조회 결과를 믿을 수 없으므로 다시 불러오게 한다
+            // 조회와 잠금 사이에 다른 곳(관리자 54 — 아직 version을 올리지 않음)이 사업자등록번호를 바꿨다. 상태조회 결과를 믿을 수 없으므로 다시 불러오게 한다
             throw new BusinessException(ErrorCode.CONCURRENT_MODIFICATION);
         }
 
         recordChanges(shop, staff.staffId(), request, brn, brnCheck);
         shop.changeProfile(request.name(), request.phone(), request.ownerName(), request.ownerPhone(), brn, request.shopAddress());
-        shop.completeProfileIfReady(hoursService.isConfigured(shopId), LocalDateTime.now(clock));
+        shop.completeProfileIfReady(shop.isHoursConfigured(), LocalDateTime.now(clock));
         AuditLog.ok(Event.SHOP_UPDATED, AuditLog.shop(shopId));
         return ShopProfileSaveResponse.of(toResponse(shop, true), brnCheck);
     }
@@ -121,7 +122,7 @@ public class ShopProfileService {
         List<String> missing = null;
         if (owner) {
             missing = new ArrayList<>(shop.missingProfileFields());
-            if (!hoursService.isConfigured(shop.getId())) {
+            if (!shop.isHoursConfigured()) {
                 missing.add(BUSINESS_HOURS);
             }
         }

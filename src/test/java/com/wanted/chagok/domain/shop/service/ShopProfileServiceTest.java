@@ -24,6 +24,7 @@ import com.wanted.chagok.global.response.ApiResponse.FieldErrorDetail;
 import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Optional;
@@ -164,7 +165,7 @@ class ShopProfileServiceTest {
     void completion() {
         service.update(OWNER, request("123-45-67890", 0));
         assertThat(shop.isProfileCompleted()).isFalse();
-        when(hoursService.isConfigured(SHOP)).thenReturn(true);
+        shop.markHoursSaved(LocalDate.of(2026, 12, 4));
         ShopProfileSaveResponse saved = service.update(OWNER, request("123-45-67890", 1));
         assertThat(saved.profileCompleted()).isTrue();
         assertThat(saved.missingFields()).isEmpty();

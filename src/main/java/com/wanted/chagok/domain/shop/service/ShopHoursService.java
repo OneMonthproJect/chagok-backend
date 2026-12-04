@@ -87,10 +87,6 @@ public class ShopHoursService implements ShopHoursEditor {
         return new BusinessHoursView(configured, weekdays, closures, shop.getHoursVersion(), shop.getHoursEffectiveFrom());
     }
 
-    boolean isConfigured(long shopId) {
-        return hoursRepository.findByShopId(shopId).size() == WEEK.length;
-    }
-
     /** {@link com.wanted.chagok.domain.shop.api.ShopReader#findCalendar} 구현. 미설정이면 빈 값. */
     Optional<BusinessCalendar> calendar(long shopId) {
         List<ShopBusinessHours> rows = sortedRows(shopId);

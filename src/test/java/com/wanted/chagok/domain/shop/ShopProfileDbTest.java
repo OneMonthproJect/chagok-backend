@@ -41,7 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
  * (ACTIVE·휴업 등은 {@code ShopProfileServiceTest}). 앱 전체가 뜨므로 MySQL이 필요하다({@code ./gradlew dbTest}). 데이터는 롤백한다.
  */
 @Tag("db")
-@SpringBootTest
+@SpringBootTest(properties = {"chagok.public-data.juso.api-key=", "chagok.public-data.nts.service-key="})
 @AutoConfigureMockMvc
 @Transactional
 class ShopProfileDbTest {
@@ -352,6 +352,9 @@ class ShopProfileDbTest {
     }
 
     private ResultActions saveProfile(String token, String body) throws Exception {
+        // 요청들이 시험 트랜잭션 하나의 영속성 컨텍스트를 같이 쓴다. 68의 refresh가 앞 요청의 flush 안 된 변경을 버리지 않게 먼저 내보낸다
+        em.flush();
+        em.clear();
         return mvc.perform(put("/api/shop/profile").header("Authorization", token).contentType(MediaType.APPLICATION_JSON).content(body));
     }
 

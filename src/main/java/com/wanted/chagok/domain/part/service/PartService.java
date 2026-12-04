@@ -57,6 +57,7 @@ public class PartService {
     static final String TYPE_MESSAGE = "입출고 유형을 골라 주세요.";
     static final String STOCK_MESSAGE = "재고 상태를 골라 주세요.";
     static final String FIXED_MESSAGE = "바꿀 수 없는 칸입니다.";
+    static final String NOTHING_TO_CHANGE = "바꿀 값을 하나 이상 보내야 합니다.";
     static final int Q_MAX = 50;
 
     private final PartRepository partRepository;
@@ -145,9 +146,15 @@ public class PartService {
         return PartResponse.from(saved);
     }
 
-    /** 78 부품 정보 수정 (사장). 보낸 칸만, 선택 칸 {@code ""} = 비움(빈칸 확정 8). 사용 안 함 부품도 고칠 수 있다(빈칸 확정 17). */
+    /**
+     * 78 부품 정보 수정 (사장). 보낸 칸만, 선택 칸 {@code ""} = 비움(빈칸 확정 8). 사용 안 함 부품도 고칠 수 있다(빈칸 확정 17).
+     * 바꿀 칸이 하나도 없으면 400 {@code body}(27 선례). 값이 모두 지금과 같으면 UPDATE가 없어 {@code version}이 오르지 않는다(chagok-docs#352 ❓1).
+     */
     @Transactional
     public PartResponse update(long shopId, long partId, PartUpdateRequest request) {
+        if (request.isEmpty()) {
+            throw BusinessException.invalidField("body", NOTHING_TO_CHANGE);
+        }
         Optional<Part> found = partRepository.findByIdAndShopId(partId, shopId);
         PartUnit checkUnit = found.map(Part::getUnit).orElse(PartUnit.L);
         Errors errors = new Errors();

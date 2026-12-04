@@ -287,7 +287,7 @@ class PartHttpDbTest {
     }
 
     @Test
-    @DisplayName("78: 선택 칸 \"\"는 비움, 단위는 바꿀 수 없어 400 unit, 품번 중복은 대소문자 무시 409 CONFLICT(77·78 모두)")
+    @DisplayName("78: 선택 칸 \"\"는 비움, 단위는 바꿀 수 없어 400 unit, 품번 중복은 대소문자 무시 409 CONFLICT(77·78 모두), 빈 수정 400 body·같은 값 200 version 그대로")
     void updateAndDuplicatePartNo() throws Exception {
         long first = create(ownerA, "dup-1", "첫 부품", "ETC", "EA", "1", "0");
         long second = create(ownerA, "DUP-2", "둘째 부품", "ETC", "EA", "1", "0");
@@ -313,7 +313,18 @@ class PartHttpDbTest {
         // 자기 품번을 대소문자만 바꿔 저장하는 것은 중복이 아니다
         mvc.perform(patch("/api/parts/" + first).header("Authorization", ownerA).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"partNo\":\"DUP-1\",\"version\":2}"))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.data.partNo").value("DUP-1"));
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.partNo").value("DUP-1"))
+            .andExpect(jsonPath("$.data.version").value(3));
+
+        // chagok-docs#352 ❓1: 바꿀 칸이 하나도 없으면(version만) 400 body(27 선례), 값이 모두 지금과 같으면 200이고 version 그대로
+        mvc.perform(patch("/api/parts/" + first).header("Authorization", ownerA).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":3}"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+            .andExpect(jsonPath("$.error.fieldErrors[0].field").value("body"))
+            .andExpect(jsonPath("$.error.fieldErrors[0].reason").value("바꿀 값을 하나 이상 보내야 합니다."));
+        mvc.perform(patch("/api/parts/" + first).header("Authorization", ownerA).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"partNo\":\"DUP-1\",\"name\":\"첫 부품\",\"version\":3}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(3));
     }
 
     @Test

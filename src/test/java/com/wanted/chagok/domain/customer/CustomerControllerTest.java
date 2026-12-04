@@ -53,6 +53,7 @@ class CustomerControllerTest {
     @MockitoBean
     private CustomerService customerService;
 
+
     private String token(long shopId, String role) {
         return "Bearer " + TestJwts.sign(SECRET, TestJwts.staff(7, shopId, role, Instant.now().plusSeconds(3_600)));
     }
@@ -76,7 +77,7 @@ class CustomerControllerTest {
     @Test
     @DisplayName("06 등록: 사장·정비사 모두 가능, 차량번호 공백 제거, 토큰의 shopId로 저장, 응답 {customerId, vehicleId}")
     void register_success() throws Exception {
-        when(customerService.register(anyLong(), any(CustomerCreateRequest.class)))
+        when(customerService.register(anyLong(), anyLong(), any(CustomerCreateRequest.class)))
             .thenReturn(new CustomerCreateResponse(5, 5));
 
         register(VALID_BODY)
@@ -87,7 +88,7 @@ class CustomerControllerTest {
             .andExpect(jsonPath("$.error").isEmpty());
 
         ArgumentCaptor<CustomerCreateRequest> captor = ArgumentCaptor.forClass(CustomerCreateRequest.class);
-        verify(customerService).register(eq(1L), captor.capture());
+        verify(customerService).register(eq(1L), eq(7L), captor.capture());
         org.assertj.core.api.Assertions.assertThat(captor.getValue().vehicle().plateNumber()).isEqualTo("90마0005");
 
         mvc.perform(post("/api/customers").header("Authorization", token(1, "MECHANIC"))
@@ -98,7 +99,7 @@ class CustomerControllerTest {
     @Test
     @DisplayName("X8 요청 본문의 shopId=2는 무시하고 토큰의 shopId(1)로 저장")
     void x8_bodyShopIdIsIgnored() throws Exception {
-        when(customerService.register(anyLong(), any(CustomerCreateRequest.class)))
+        when(customerService.register(anyLong(), anyLong(), any(CustomerCreateRequest.class)))
             .thenReturn(new CustomerCreateResponse(5, 5));
         String body = """
             {"shopId":2,"name":"정우성","phone":"010-0000-0005","consent":true,
@@ -106,7 +107,7 @@ class CustomerControllerTest {
 
         register(body).andExpect(status().isOk());
 
-        verify(customerService).register(eq(1L), any(CustomerCreateRequest.class));
+        verify(customerService).register(eq(1L), eq(7L), any(CustomerCreateRequest.class));
     }
 
     @Test
@@ -140,7 +141,7 @@ class CustomerControllerTest {
         register(tpl.formatted("abc-1234-5678")).andExpect(status().isBadRequest());
         register(tpl.formatted("12345678")).andExpect(status().isBadRequest());
         register(tpl.formatted("1".repeat(21))).andExpect(status().isBadRequest());
-        when(customerService.register(anyLong(), any(CustomerCreateRequest.class)))
+        when(customerService.register(anyLong(), anyLong(), any(CustomerCreateRequest.class)))
             .thenReturn(new CustomerCreateResponse(1, 1));
         register(tpl.formatted("123456789")).andExpect(status().isOk());
         register(tpl.formatted("1".repeat(20))).andExpect(status().isOk());
@@ -149,7 +150,7 @@ class CustomerControllerTest {
     @Test
     @DisplayName("길이 상한: 이름 50자, 차량번호 20자(공백 제거 후), 차종 50자")
     void register_lengthLimits() throws Exception {
-        when(customerService.register(anyLong(), any(CustomerCreateRequest.class)))
+        when(customerService.register(anyLong(), anyLong(), any(CustomerCreateRequest.class)))
             .thenReturn(new CustomerCreateResponse(1, 1));
         String tpl = "{\"name\":\"%s\",\"phone\":\"010-0000-0005\",\"consent\":true,\"vehicle\":{\"plateNumber\":\"%s\",\"model\":\"%s\"}}";
         register(tpl.formatted("가".repeat(51), "1가1111", "A")).andExpect(status().isBadRequest());
@@ -163,7 +164,7 @@ class CustomerControllerTest {
     @Test
     @DisplayName("주행거리 경계: -1 · 2,000,001 → 400, 0 · 2,000,000 → 통과")
     void register_mileageBoundary() throws Exception {
-        when(customerService.register(anyLong(), any(CustomerCreateRequest.class)))
+        when(customerService.register(anyLong(), anyLong(), any(CustomerCreateRequest.class)))
             .thenReturn(new CustomerCreateResponse(1, 1));
         String tpl = "{\"plateNumber\":\"1가1111\",\"model\":\"A\",\"mileage\":%s}";
         register(bodyWithVehicle(tpl.formatted("-1"))).andExpect(status().isBadRequest())
@@ -179,7 +180,7 @@ class CustomerControllerTest {
     @Test
     @DisplayName("연식 하한: 1979 → 400, 1980 → 통과 (상한 현재 연도+1은 서비스, ServiceDbTest)")
     void register_modelYearLowerBound() throws Exception {
-        when(customerService.register(anyLong(), any(CustomerCreateRequest.class)))
+        when(customerService.register(anyLong(), anyLong(), any(CustomerCreateRequest.class)))
             .thenReturn(new CustomerCreateResponse(1, 1));
         String tpl = "{\"plateNumber\":\"1가1111\",\"model\":\"A\",\"modelYear\":%s}";
         register(bodyWithVehicle(tpl.formatted("1979"))).andExpect(status().isBadRequest())
@@ -191,7 +192,7 @@ class CustomerControllerTest {
     @Test
     @DisplayName("서비스가 던진 400(연식 상한 초과)도 08 오류 모양으로 응답")
     void register_serviceInvalidFieldIsMapped() throws Exception {
-        when(customerService.register(anyLong(), any(CustomerCreateRequest.class)))
+        when(customerService.register(anyLong(), anyLong(), any(CustomerCreateRequest.class)))
             .thenThrow(BusinessException.invalidField("vehicle.modelYear", "범위 밖"));
 
         register(VALID_BODY).andExpect(status().isBadRequest())

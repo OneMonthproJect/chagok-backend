@@ -35,6 +35,6 @@ public class RetentionController {
 
     @PostMapping("/api/customers/{customerId}/anonymize")
     public ApiResponse<AnonymizeResponse> anonymize(@CurrentStaff LoginStaff staff, @PathVariable long customerId) {
-        return ApiResponse.ok(retentionService.anonymize(staff.shopId(), customerId));
+        return ApiResponse.ok(retentionService.anonymize(staff.shopId(), staff.staffId(), customerId));
     }
 }

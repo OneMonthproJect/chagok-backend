@@ -89,9 +89,9 @@ public interface CustomerWriter {
     /**
      * 잠근 고객을 익명화하고 그 고객의 차량 번호를 {@code 익명-{vehicleId}}로 바꾼다 (D-82). 둘은 같은 트랜잭션이다. 이름·연락처·동의·
      * 상태·{@code anonymized_at}은 한 번의 저장으로 바뀐다. 되돌릴 수 없다. 5년 경과·유효 예약 확인은 호출한 쪽이 이미 했다.
-     * 익명화 시각(초 단위, DB {@code DATETIME}과 같은 값)을 돌려준다.
+     * 익명화 시각(초 단위, DB {@code DATETIME}과 같은 값)을 돌려준다. 동의가 켜져 있었으면 {@code staffId}(토큰)로 동의 이력을 1행 남긴다(P2-B5).
      */
-    LocalDateTime anonymizeCustomer(long shopId, long customerId);
+    LocalDateTime anonymizeCustomer(long shopId, long staffId, long customerId);
 
     /** 잠근 고객을 {@code INACTIVE}로 바꾼다. 차량의 {@code active}는 바꾸지 않는다. 바뀐 상태를 돌려준다. */
     CustomerStatus deactivateCustomer(long shopId, long customerId);

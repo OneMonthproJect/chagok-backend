@@ -32,6 +32,12 @@ public interface CustomerReader {
     CustomerRef getOwnedCustomer(long shopId, long customerId);
 
     /**
+     * 고객 한 명의 안내 수신 동의 이력을 최신순으로 돌려준다 (P2-B5, API 66). 없거나 다른 정비소 고객이면 404 {@code NOT_FOUND}(D-12).
+     * 익명화된 고객도 조회한다(이력은 보존). 기록 시작 전의 기존 고객은 빈 목록일 수 있다.
+     */
+    List<ConsentHistoryEntry> findConsentHistory(long shopId, long customerId);
+
+    /**
      * 안내 수신에 동의한({@code consent = true}) 활성 고객({@code ACTIVE})의 활성 차량({@code active = true}) 전체를 한 번에 돌려준다
      * (API 14 재점검 대상 목록, 04 F-TGT-01·F-CUS-10 K4). 비활성·익명화 고객과 비활성 차량은 나오지 않는다.
      * 미동의 고객의 차량은 나오지 않고, 동의 여부 판단은 이 메서드 한 곳이다(호출하는 쪽이 {@code consent}를 다시 걸러내지 않는다).

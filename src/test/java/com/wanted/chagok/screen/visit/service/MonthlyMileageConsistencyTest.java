@@ -109,6 +109,10 @@ class MonthlyMileageConsistencyTest {
         // API 07: 10을 주행거리 없이 부른 결과와 같은 기준
         assertThat(itemStatusService().countStatuses(SHOP, List.of(VEHICLE)).get(VEHICLE))
             .usingRecursiveComparison().ignoringFields("nextDueDate").isEqualTo(new ItemStatusService.StatusCount(1, 1));
+        // 05·차량 목록의 nextDueDate(P2-E5) = API 10 항목 nextDueDate 중 가장 이른 날
+        assertThat(itemStatusService().countStatuses(SHOP, List.of(VEHICLE)).get(VEHICLE).nextDueDate())
+            .isEqualTo(status.items().stream().map(ItemStatusResponse.Item::nextDueDate).filter(java.util.Objects::nonNull)
+                .min(java.util.Comparator.naturalOrder()).orElseThrow());
 
         // API 14
         TargetListResponse targets = new TargetService(customerReader, maintenanceReader, itemReader, reservationReader,

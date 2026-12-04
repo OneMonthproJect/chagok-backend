@@ -74,11 +74,6 @@ public class RetentionService {
     private static final RetentionDueResponse.Criteria CRITERIA =
         new RetentionDueResponse.Criteria(RETENTION_YEARS, RetentionDueResponse.BASIS);
 
-    @Transactional(readOnly = true)
-    public RetentionDueResponse list(long shopId, PageLimit limit) {
-        return list(shopId, null, limit, SortSpec.parse(null, SORTS, DEFAULT_SORT));
-    }
-
     /**
      * API 48. 기준일 + 5년 ≤ 오늘(서버 Clock, 서울 날짜)인 고객만. {@code q}(P2-E5)는 이름·연락처 일부(공백·하이픈 무시)이고, 검색·정렬은
      * 경과 고객 전체에 한 뒤 쪽을 자른다. 같은 값은 고객 id 오름차순(08 8.4 기존 순서), 값 없음(최근 방문 없음)은 맨 뒤.

@@ -67,15 +67,8 @@ public class CustomerService implements CustomerReader, CustomerWriter {
     }
 
     /**
-     * API 05. 비어 있는 {@code q}는 전체(최근 등록순). 검색어의 공백·하이픈은 무시한다. 검색은 저장된 전체 번호로 하고,
+     * API 05. 비어 있는 {@code q}는 전체. 검색어의 공백·하이픈은 무시한다. 검색은 저장된 전체 번호로 하고,
      * 응답의 {@code phone}만 마스킹한다(08 0.5, F-CUS-07).
-     */
-    @Override
-    public CustomerPage search(long shopId, String q, PageLimit limit, boolean includeInactive) {
-        return search(shopId, q, limit, includeInactive, true);
-    }
-
-    /**
      * 쪽 나누기는 DB가 한다(등록순 = id). 요청 쪽이 마지막 쪽보다 크면 마지막 쪽을 다시 읽어 돌려준다(P2-E5 규약, 응답 {@code page}가 실제 쪽).
      */
     @Override

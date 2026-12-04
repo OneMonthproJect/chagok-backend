@@ -54,7 +54,7 @@ class CustomerListServiceTest {
         when(itemStatusService.countStatuses(eq(SHOP), anyCollection())).thenReturn(Map.of(
             11L, new StatusCount(0, 0), 12L, new StatusCount(1, 0), 21L, new StatusCount(0, 0), 31L, new StatusCount(0, 0)));
 
-        CustomerListResponse r = service.search(SHOP, null, limit, false);
+        CustomerListResponse r = service.search(SHOP, null, limit, false, sort(null));
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<java.util.Collection<Long>> ids = ArgumentCaptor.forClass(java.util.Collection.class);
@@ -78,7 +78,7 @@ class CustomerListServiceTest {
             new CustomerPage.Item(2, "이영희", "010-****-0002", false, List.of(),
                 com.wanted.chagok.domain.customer.api.CustomerStatus.INACTIVE)), 0, 20, 1, 1));
 
-        CustomerListResponse r = service.search(SHOP, null, limit, true);
+        CustomerListResponse r = service.search(SHOP, null, limit, true, sort(null));
 
         assertThat(r.items()).extracting(CustomerListResponse.Item::status)
             .containsExactly(com.wanted.chagok.domain.customer.api.CustomerStatus.INACTIVE);
@@ -91,7 +91,7 @@ class CustomerListServiceTest {
         PageLimit limit = PageLimit.of(0, 20);
         when(customerReader.search(SHOP, "없음", limit, false, true)).thenReturn(new CustomerPage(List.of(), 0, 20, 0, 0));
 
-        assertThat(service.search(SHOP, "없음", limit, false).items()).isEmpty();
+        assertThat(service.search(SHOP, "없음", limit, false, sort(null)).items()).isEmpty();
         verify(maintenanceReader, never()).findVisitDates(anyLong(), anyCollection());
     }
 

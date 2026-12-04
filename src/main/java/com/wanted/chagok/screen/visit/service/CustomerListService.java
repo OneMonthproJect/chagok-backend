@@ -45,10 +45,6 @@ public class CustomerListService {
         this.itemStatusService = itemStatusService;
     }
 
-    public CustomerListResponse search(long shopId, String q, PageLimit limit, boolean includeInactive) {
-        return search(shopId, q, limit, includeInactive, SortSpec.parse(null, SORTS, DEFAULT_SORT));
-    }
-
     public CustomerListResponse search(long shopId, String q, PageLimit limit, boolean includeInactive, SortSpec sort) {
         boolean hasKeyword = q != null && !q.isBlank();
         if (DEFAULT_SORT.equals(sort.field())) {

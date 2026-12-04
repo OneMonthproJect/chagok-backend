@@ -20,11 +20,6 @@ public record CustomerListResponse(
     long totalAll
 ) {
 
-    /** 검색어가 없을 때처럼 {@code totalAll = totalElements}. */
-    public CustomerListResponse(List<Item> items, int page, int size, long totalElements, int totalPages) {
-        this(items, page, size, totalElements, totalPages, totalElements);
-    }
-
     /**
      * @param vehicles         차량이 없으면 빈 목록
      * @param lastVisitDate    방문이 없으면 null

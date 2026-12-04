@@ -111,7 +111,7 @@ class RetentionServiceTest {
             20L, List.of(TODAY.minusDays(10)),
             30L, List.of(TODAY.minusYears(5))));
 
-        RetentionDueResponse response = service.list(1L, PageLimit.of(null, null));
+        RetentionDueResponse response = service.list(1L, null, PageLimit.of(null, null), sort(null));
 
         assertThat(response.items()).extracting(RetentionDueResponse.Item::customerId).containsExactly(1L, 4L, 3L);
         assertThat(response.items().get(0).lastVisitDate()).isNull();
@@ -128,12 +128,12 @@ class RetentionServiceTest {
             candidate(1, TODAY.minusYears(8)), candidate(2, TODAY.minusYears(7)), candidate(3, TODAY.minusYears(6))));
         when(maintenanceReader.findVisitDates(anyLong(), anyCollection())).thenReturn(Map.of());
 
-        RetentionDueResponse second = service.list(1L, PageLimit.of(1, 2));
+        RetentionDueResponse second = service.list(1L, null, PageLimit.of(1, 2), sort(null));
         assertThat(second.items()).extracting(RetentionDueResponse.Item::customerId).containsExactly(3L);
         assertThat(second.totalElements()).isEqualTo(3);
         assertThat(second.totalPages()).isEqualTo(2);
 
-        RetentionDueResponse beyond = service.list(1L, PageLimit.of(5, 2));
+        RetentionDueResponse beyond = service.list(1L, null, PageLimit.of(5, 2), sort(null));
         assertThat(beyond.page()).isEqualTo(1);
         assertThat(beyond.items()).extracting(RetentionDueResponse.Item::customerId).containsExactly(3L);
         assertThat(beyond.totalElements()).isEqualTo(3);
@@ -145,7 +145,7 @@ class RetentionServiceTest {
         when(customerReader.findRetentionCandidates(1L)).thenReturn(List.of());
         when(maintenanceReader.findVisitDates(anyLong(), anyCollection())).thenReturn(Map.of());
 
-        RetentionDueResponse response = service.list(1L, PageLimit.of(null, null));
+        RetentionDueResponse response = service.list(1L, null, PageLimit.of(null, null), sort(null));
 
         assertThat(response.items()).isEmpty();
         assertThat(response.totalElements()).isZero();
@@ -274,7 +274,7 @@ class RetentionServiceTest {
     @DisplayName("48 선정 기준을 응답에 싣는다: 5년, 마지막 방문일(없으면 등록일)")
     void criteria() {
         fourCandidates();
-        RetentionDueResponse r = service.list(1L, PageLimit.of(null, null));
+        RetentionDueResponse r = service.list(1L, null, PageLimit.of(null, null), sort(null));
         assertThat(r.criteria()).isEqualTo(new RetentionDueResponse.Criteria(5, "LAST_VISIT_OR_REGISTERED"));
     }
 }

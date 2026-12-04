@@ -46,6 +46,8 @@ class VehicleServiceDbTest {
 
     private long shopA;
     private long shopB;
+    private long staffA;
+    private long staffB;
     private long customerA;
     private long customerB;
     private long vehicleB;
@@ -54,8 +56,11 @@ class VehicleServiceDbTest {
     void data() {
         shopA = insertShop("A정비소", "02-000-0001");
         shopB = insertShop("B정비소", "02-000-0002");
-        customerA = service.register(shopA, request("김민수", "010-0000-0001", "12가0001")).customerId();
-        var b = service.register(shopB, request("박지성", "010-0000-0002", "34나0002"));
+        // 동의 이력(P2-B5)의 변경 직원은 그 정비소 직원이어야 한다 (복합 FK)
+        staffA = insertStaff(shopA, "vsdb-a-mech");
+        staffB = insertStaff(shopB, "vsdb-b-mech");
+        customerA = service.register(shopA, staffA, request("김민수", "010-0000-0001", "12가0001")).customerId();
+        var b = service.register(shopB, staffB, request("박지성", "010-0000-0002", "34나0002"));
         customerB = b.customerId();
         vehicleB = b.vehicleId();
     }
@@ -147,6 +152,12 @@ class VehicleServiceDbTest {
 
     private long insertShop(String name, String phone) {
         jdbc.update("INSERT INTO shop (name, phone, status, created_at) VALUES (?, ?, 'ACTIVE', NOW())", name, phone);
+        return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    }
+
+    private long insertStaff(long shopId, String loginId) {
+        jdbc.update("INSERT INTO staff (shop_id, login_id, password_hash, name, role, created_at) VALUES (?, ?, 'x', '김정비', 'MECHANIC', NOW())",
+            shopId, loginId);
         return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
     }
 }

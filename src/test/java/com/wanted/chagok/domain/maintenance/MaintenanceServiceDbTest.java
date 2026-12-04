@@ -171,7 +171,7 @@ class MaintenanceServiceDbTest {
         long vehicle = insertVehicle(shopA, customer, "56다0003");
         String key = "00000000-0000-4000-8000-0000000000a5";
         insertRecord(shopA, vehicle, oil, key, "2020-03-02", 30_000, "REPLACE", "SHOP", staffA, "2020-03-02 10:00:00", null);
-        customerWriter.anonymizeCustomer(shopA, customer);
+        customerWriter.anonymizeCustomer(shopA, staffA, customer);
         assertThat(jdbc.queryForObject("SELECT status FROM customer WHERE id = ?", String.class, customer)).isEqualTo("ANONYMIZED");
 
         VisitListResponse list = service.listVisits(shopA, vehicle, PageLimit.of(null, null));

@@ -57,6 +57,8 @@ class CustomerLifecycleDbTest {
 
     private long shopA;
     private long shopB;
+    private long staffA;
+    private long staffB;
 
     @BeforeEach
     void shops() {
@@ -64,10 +66,19 @@ class CustomerLifecycleDbTest {
         shopA = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
         jdbc.update("INSERT INTO shop (name, phone, status, created_at) VALUES ('B정비소', '02-000-0002', 'ACTIVE', NOW())");
         shopB = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        // 동의 이력(P2-B5)의 변경 직원은 그 정비소 직원이어야 한다 (복합 FK)
+        staffA = insertStaff(shopA, "clc-a-mech");
+        staffB = insertStaff(shopB, "clc-b-mech");
+    }
+
+    private long insertStaff(long shopId, String loginId) {
+        jdbc.update("INSERT INTO staff (shop_id, login_id, password_hash, name, role, created_at) VALUES (?, ?, 'x', '김정비', 'MECHANIC', NOW())",
+            shopId, loginId);
+        return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
     }
 
     private CustomerCreateResponse register(long shopId, String name, String plate) {
-        return service.register(shopId, new CustomerCreateRequest(name, "010-0000-0001", true,
+        return service.register(shopId, shopId == shopA ? staffA : staffB, new CustomerCreateRequest(name, "010-0000-0001", true,
             new VehicleInput(plate, "아반떼", 2019, 10_000)));
     }
 
@@ -250,6 +261,9 @@ class CustomerLifecycleDbTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM customer WHERE id = ?", Integer.class, c.customerId())).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM vehicle WHERE customer_id = ?", Integer.class, c.customerId()))
             .isZero();
+        // 동의 이력은 고객과 함께 지워진다(P2-B5, 계약 chagok-docs#323). register가 이력 1행을 만들었으므로 삭제 코드가 빠지면 여기서 잡힌다
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM customer_consent_history WHERE customer_id = ?", Integer.class,
+            c.customerId())).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM customer WHERE id = ?", Integer.class, other)).isEqualTo(1);
     }
 

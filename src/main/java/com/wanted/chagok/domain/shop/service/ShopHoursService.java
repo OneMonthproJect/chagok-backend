@@ -106,8 +106,8 @@ public class ShopHoursService implements ShopHoursEditor {
     }
 
     /**
-     * 67 {@code today}: 서버가 오늘(서울) 요일·임시 휴무로 판정한다. 미설정이면 null. 임시 휴무면 사유(없으면 null), 정기 휴무면 사유 null
-     * (제안 기본값 6 — 화면이 「정기 휴무」를 표시).
+     * 67 {@code today}: 서버가 오늘(서울) 요일·임시 휴무로 판정한다. 미설정이면 null. 휴무 종류는 {@code closedType}(임시 휴무가 정기 휴무보다
+     * 먼저), 임시 휴무면 사유(없으면 null), 정기 휴무면 사유 null.
      */
     ShopTodayResponse today(long shopId) {
         Optional<BusinessCalendar> calendar = calendar(shopId);
@@ -116,10 +116,11 @@ public class ShopHoursService implements ShopHoursEditor {
         }
         LocalDate date = today();
         if (calendar.get().closures().containsKey(date)) {
-            return new ShopTodayResponse(date, true, calendar.get().closures().get(date), null, null, null, null);
+            return new ShopTodayResponse(date, true, ShopTodayResponse.CLOSURE, calendar.get().closures().get(date), null, null, null, null);
         }
         BusinessCalendar.Day day = calendar.get().weekdays().get(date.getDayOfWeek());
-        return new ShopTodayResponse(date, day.closed(), null, format(day.openTime()), format(day.closeTime()),
+        return new ShopTodayResponse(date, day.closed(), day.closed() ? ShopTodayResponse.REGULAR : null, null, format(day.openTime()),
+            format(day.closeTime()),
             format(day.breakStart()), format(day.breakEnd()));
     }
 

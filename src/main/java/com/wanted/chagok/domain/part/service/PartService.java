@@ -23,6 +23,8 @@ import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.global.response.ApiResponse.FieldErrorDetail;
 import com.wanted.chagok.global.validation.QueryDateRange;
 import com.wanted.chagok.global.web.PageLimit;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -62,13 +64,15 @@ public class PartService {
     private final StockMovementRepository movementRepository;
     private final StaffReader staffReader;
     private final Clock clock;
+    private final EntityManager entityManager;
 
     public PartService(PartRepository partRepository, StockMovementRepository movementRepository, StaffReader staffReader,
-                       Clock clock) {
+                       Clock clock, EntityManager entityManager) {
         this.partRepository = partRepository;
         this.movementRepository = movementRepository;
         this.staffReader = staffReader;
         this.clock = clock;
+        this.entityManager = entityManager;
     }
 
     /** 75 부품 목록 (사장·정비사). 이름 → id 오름차순. 범위 밖 쪽은 빈 {@code items}(1단계, E5 규약 미적용). */
@@ -217,6 +221,11 @@ public class PartService {
         part.requireVersion(request.version());
 
         BigDecimal before = part.move(type, request.quantity(), LocalDateTime.now(clock));
+        if (before.compareTo(part.getCurrentQuantity()) == 0) {
+            // 현재고와 같은 실사 조정(증감 0)도 사람이 남긴 변경이라 version을 올린다(빈칸 확정 14 — 같은 요청을 두 번 보내면 409).
+            // 값이 그대로면 Hibernate가 UPDATE를 하지 않아 @Version이 오르지 않으므로, version 확인 뒤 여기서 직접 올린다
+            entityManager.lock(part, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
+        }
         partRepository.flush();
         StockMovement movement = movementRepository.save(StockMovement.manual(shopId, partId, type, before,
             part.getCurrentQuantity(), staffId, memo));

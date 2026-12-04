@@ -95,7 +95,7 @@ class PartMoveConcurrencyDbTest {
     }
 
     @Test
-    @DisplayName("잠금 뒤 최신 version으로 다시 보낸 출고가 재고보다 많으면 409 INSUFFICIENT_STOCK이고 현재고는 0 아래로 가지 않는다")
+    @DisplayName("같은 version의 출고(재고 초과)·반품을 동시에 보내도 결과는 순서와 무관하게 현재고 0 — 한쪽만 반영, 다른 쪽은 재고 부족 또는 version 409")
     void retryAfterConflict_insufficientStock() throws Exception {
         partService.move(shop, staff, part, new MovementCreateRequest("DISPOSE", new BigDecimal("3"), null, 0));
 
@@ -111,6 +111,9 @@ class PartMoveConcurrencyDbTest {
         assertThat(jdbc.queryForObject("SELECT current_quantity FROM part WHERE id = ?", BigDecimal.class, part))
             .isEqualByComparingTo("0");
     }
+
+    // LIMIT: 81은 version이 순서를 세우므로 이 시험만으로는 「행 잠금이 음수를 막는다」를 따로 증명하지 못한다.
+    // version 없이 차감하는 정비 사용(2차 12·84)의 동시 차감 시험은 2차 PR의 필수 항목이다
 
     /** 두 호출을 같은 순간에 시작한다. 각 결과는 성공이면 null, 실패면 던져진 예외. */
     private static List<Throwable> runTogether(Runnable first, Runnable second) throws Exception {

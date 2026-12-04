@@ -110,6 +110,7 @@ class PartHttpDbTest {
         long filter = create(ownerA, "of-2", "오일필터", "FILTER", "EA", "2", "2");
         long pad = create(ownerA, "BP-3", "브레이크 패드", "BRAKE", "EA", "9", "2");
         long retired = create(ownerA, "BP-9", "폐기할 패드", "BRAKE", "EA", "1", "0");
+        long noSafety = create(ownerA, "WS-1", "워셔액", "CONSUMABLE", "L", "1", "0"); // 안전재고 0 + 현재고 > 0 → OK (StockStatus.of와 같은 경계)
         postJson("/api/parts/" + retired + "/deactivate", ownerA, "{\"version\":0}").andExpect(status().isOk());
 
         listIds("q=OF-", ownerA).andExpect(jsonPath("$.data.items", hasSize(1)))
@@ -119,7 +120,9 @@ class PartHttpDbTest {
         listIds("stock=LOW", ownerA).andExpect(jsonPath("$.data.items[*].partId").value(org.hamcrest.Matchers.contains(
             (int) filter)));
         listIds("stock=OK", ownerA).andExpect(jsonPath("$.data.items[*].partId").value(org.hamcrest.Matchers.contains(
-            (int) pad)));
+            (int) pad, (int) noSafety)));
+        mvc.perform(get("/api/parts/" + noSafety).header("Authorization", ownerA))
+            .andExpect(jsonPath("$.data.stockStatus").value("OK"));
         listIds("category=BRAKE", ownerA).andExpect(jsonPath("$.data.items", hasSize(1)));
         listIds("active=false", ownerA).andExpect(jsonPath("$.data.items[*].partId").value(org.hamcrest.Matchers.contains(
             (int) retired)));
@@ -240,6 +243,24 @@ class PartHttpDbTest {
             .andExpect(jsonPath("$.data.totalElements").value(4))
             .andExpect(jsonPath("$.data.items[0].type").value("PURCHASE_IN"))
             .andExpect(jsonPath("$.data.items[3].type").value("INITIAL"));
+    }
+
+    @Test
+    @DisplayName("81 현재고와 같은 실사 조정: 증감 0 이력을 남기고 version을 올린다 — 같은 요청을 다시 보내면 409(빈칸 확정 14)")
+    void stocktakeWithoutChangeBumpsVersion() throws Exception {
+        long part = create(ownerA, "ST-0", "실사 부품", "ETC", "EA", "5", "0");
+
+        postJson("/api/parts/" + part + "/movements", ownerA, "{\"type\":\"STOCKTAKE\",\"quantity\":5,\"version\":0}")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.part.currentQuantity").value(5))
+            .andExpect(jsonPath("$.data.part.version").value(1))
+            .andExpect(jsonPath("$.data.movement.delta").value(0));
+        postJson("/api/parts/" + part + "/movements", ownerA, "{\"type\":\"STOCKTAKE\",\"quantity\":5,\"version\":0}")
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("CONCURRENT_MODIFICATION"));
+        mvc.perform(get("/api/parts/" + part).header("Authorization", ownerA))
+            .andExpect(jsonPath("$.data.version").value(1));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stock_movement WHERE part_id = ? AND type = 'STOCKTAKE'",
+            Integer.class, part)).isEqualTo(1);
     }
 
     // ------------------------------------------------------------------ 사용 안 함·수정·품번 중복

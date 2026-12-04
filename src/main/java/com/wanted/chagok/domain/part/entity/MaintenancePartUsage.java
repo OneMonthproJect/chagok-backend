@@ -23,6 +23,7 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
  * 83·84(2차, dyk816)가 {@code part.api}를 거쳐 쓴다. 출처가 {@code STOCK}인 줄의 수량 차이만 {@link StockMovement}
  * ({@code MAINTENANCE_OUT}·{@code MAINTENANCE_CORRECTION})로 남긴다.
  */
+// LIMIT: 1차에서는 부르는 곳이 없다 — 2차(chagok-backend#235 dyk816, 12 parts·83·84)가 쓴다. 매핑은 ddl-auto validate로 지금 검증된다
 @Entity
 @Table(name = "maintenance_part_usage")
 @EntityListeners(AuditingEntityListener.class)

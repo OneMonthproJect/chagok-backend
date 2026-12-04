@@ -27,6 +27,7 @@ public interface PartRepository extends JpaRepository<Part, Long> {
      * 정비 사용 차감·보정(2차 12·84) — 여러 부품 행을 <b>id 오름차순으로</b> 잠가 읽는다. 두 방문이 같은 부품들을 다른 순서로 보내도
      * 잠그는 순서가 같아 교착이 생기지 않는다. 다른 정비소 id는 빠진다(호출한 쪽이 개수로 404를 판정).
      */
+    // LIMIT: 1차에서는 부르는 곳이 없다 — 2차가 쓰고, 정비소 거르기·잠금 순서 시험도 2차 PR에서 더한다
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     List<Part> findByShopIdAndIdInOrderByIdAsc(Long shopId, Collection<Long> ids);
 

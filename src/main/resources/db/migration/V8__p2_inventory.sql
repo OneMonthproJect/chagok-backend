@@ -19,7 +19,7 @@
 --   - current_quantity ≥ 0 은 마지막 방어선이다. 서버가 먼저 행을 잠그고 409 INSUFFICIENT_STOCK 으로 막는다(확정값 1).
 --   - UNIQUE(shop_id, part_no) 는 utf8mb4 기본 정렬(대소문자 무시)로 비교한다 — 품번 중복은 대소문자 무시(빈칸 확정 16).
 --     서비스가 먼저 409 CONFLICT 로 막고, 동시에 같은 품번이 들어오면 이 이름의 제약 위반을 409 로 바꾼다.
---   - stock_movement 는 after = before + delta 를 CHECK 로 지킨다. vehicle_id·visit_key 는 정비 사용(MAINTENANCE_*)일 때만 채운다.
+--   - stock_movement 는 after = before + delta 를 CHECK 로 지킨다. vehicle_id·visit_key 는 정비 사용(MAINTENANCE_*)일 때만 채운다(이 조건은 서버가 지킨다 — CHECK 없음).
 --   - created_at·updated_at 은 DATETIME NOT NULL, DEFAULT 없음(서버가 넣는다). version 만 기본 0.
 --   - 이 파일은 develop 머지 후 고치지 않는다. 바꿀 것은 새 버전 파일로.
 -- =====================================================================

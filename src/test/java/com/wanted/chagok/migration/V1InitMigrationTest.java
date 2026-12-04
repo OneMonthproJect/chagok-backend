@@ -74,7 +74,9 @@ class V1InitMigrationTest {
         "platform_admin", "shop", "staff", "customer", "service_item",
         "vehicle", "maintenance_record", "reservation", "reservation_item",
         "maintenance_record_revision", "reservation_revision",
-        "contact_log", "terms_agreement", "message_template");
+        "contact_log", "terms_agreement", "message_template",
+        // V8 재고 (P2-E4, chagok-backend#235 — 번호는 softy20 승인 뒤 확정)
+        "part", "stock_movement", "maintenance_part_usage");
 
     private static final String VEHICLE_SQL =
         "INSERT INTO vehicle (shop_id, customer_id, plate_number, created_at, updated_at) VALUES (?, ?, ?, ?, ?)";
@@ -137,10 +139,10 @@ class V1InitMigrationTest {
     }
 
     @Test
-    @DisplayName("V1-1 빈 DB에 V1→V6 적용·앱 기동(validate) 성공, 테이블 14개")
+    @DisplayName("V1-1 빈 DB에 V1→V8 적용·앱 기동(validate) 성공, 테이블 17개")
     void v1_1_appliedAndFourteenTables() {
         // 이 테스트가 실행된다는 것 자체가 Spring 컨텍스트(Flyway 적용 + ddl-auto: validate) 기동 성공이다
-        for (String version : List.of("1", "2", "3", "4", "5", "6")) {
+        for (String version : List.of("1", "2", "3", "4", "5", "6", "8")) {
             Map<String, Object> history = jdbc.queryForMap(
                 "SELECT version, success FROM flyway_schema_history WHERE version = ?", version);
             assertThat(history.get("success")).as("flyway V%s success", version).isIn(true, 1, (byte) 1);
@@ -154,7 +156,7 @@ class V1InitMigrationTest {
     }
 
     @Test
-    @DisplayName("V1-2 FK: 복합 11개 + 단일 19개(shop_id 12, 계정 6, admin 1)의 이름·칼럼 조합, 모두 RESTRICT")
+    @DisplayName("V1-2 FK: 복합 15개 + 단일 23개(shop_id 15, 계정 7, admin 1)의 이름·칼럼 조합, 모두 RESTRICT")
     void v1_2_foreignKeys() {
         List<Map<String, Object>> rows = jdbc.queryForList(
             "SELECT rc.constraint_name AS name, rc.table_name AS child, rc.referenced_table_name AS parent,"
@@ -195,7 +197,13 @@ class V1InitMigrationTest {
                 "maintenance_record_revision(shop_id,record_id)->maintenance_record(shop_id,id)"),
             Map.entry("fk_reservation_revision_reservation",
                 "reservation_revision(shop_id,reservation_id)->reservation(shop_id,id)"),
-            Map.entry("fk_contact_log_customer", "contact_log(shop_id,customer_id)->customer(shop_id,id)")));
+            Map.entry("fk_contact_log_customer", "contact_log(shop_id,customer_id)->customer(shop_id,id)"),
+            // V8 재고: 같은 정비소의 부품·차량만 (07 5.1, I-3)
+            Map.entry("fk_stock_movement_part", "stock_movement(shop_id,part_id)->part(shop_id,id)"),
+            Map.entry("fk_stock_movement_vehicle", "stock_movement(shop_id,vehicle_id)->vehicle(shop_id,id)"),
+            Map.entry("fk_maintenance_part_usage_part", "maintenance_part_usage(shop_id,part_id)->part(shop_id,id)"),
+            Map.entry("fk_maintenance_part_usage_vehicle",
+                "maintenance_part_usage(shop_id,vehicle_id)->vehicle(shop_id,id)")));
 
         Map<String, String> expectedSingle = new TreeMap<>(Map.ofEntries(
             // 단일 FK: shop_id 11개 (이력 표 2개 + V3 표 2개 포함)
@@ -211,6 +219,9 @@ class V1InitMigrationTest {
             Map.entry("fk_contact_log_shop", "contact_log(shop_id)->shop(id)"),
             Map.entry("fk_terms_agreement_shop", "terms_agreement(shop_id)->shop(id)"),
             Map.entry("fk_message_template_shop", "message_template(shop_id)->shop(id)"),
+            Map.entry("fk_part_shop", "part(shop_id)->shop(id)"),
+            Map.entry("fk_stock_movement_shop", "stock_movement(shop_id)->shop(id)"),
+            Map.entry("fk_maintenance_part_usage_shop", "maintenance_part_usage(shop_id)->shop(id)"),
             // 단일 FK: 계정(토큰 값) 5개 — 예약 등록자, 이력 수정자 2개, 연락 기록자, 약관 동의자. platform_admin 1개
             Map.entry("fk_reservation_staff", "reservation(created_by_staff_id)->staff(id)"),
             Map.entry("fk_maintenance_record_revision_staff",
@@ -219,10 +230,11 @@ class V1InitMigrationTest {
             Map.entry("fk_contact_log_staff", "contact_log(staff_id)->staff(id)"),
             Map.entry("fk_terms_agreement_staff", "terms_agreement(staff_id)->staff(id)"),
             Map.entry("fk_message_template_staff", "message_template(updated_by_staff_id)->staff(id)"),
+            Map.entry("fk_stock_movement_staff", "stock_movement(staff_id)->staff(id)"),
             Map.entry("fk_shop_platform_admin", "shop(created_by_admin_id)->platform_admin(id)")));
 
-        assertThat(expectedComposite).hasSize(11);
-        assertThat(expectedSingle).hasSize(19);
+        assertThat(expectedComposite).hasSize(15);
+        assertThat(expectedSingle).hasSize(23);
         Map<String, String> expected = new TreeMap<>(expectedComposite);
         expected.putAll(expectedSingle);
         assertThat(actual).isEqualTo(expected);
@@ -256,11 +268,15 @@ class V1InitMigrationTest {
             Map.entry("uk_reservation_shop_id_id", "reservation(shop_id,id)"),
             Map.entry("uk_terms_agreement_shop_id_terms_version", "terms_agreement(shop_id,terms_version)"),
             Map.entry("uk_message_template_shop_id_type", "message_template(shop_id,type)"),
+            Map.entry("uk_part_shop_id_id", "part(shop_id,id)"),
+            Map.entry("uk_part_shop_id_part_no", "part(shop_id,part_no)"),
+            Map.entry("uk_maintenance_part_usage_shop_id_visit_key_part_id",
+                "maintenance_part_usage(shop_id,visit_key,part_id)"),
             Map.entry("uk_reservation_item_reservation_id_service_item_id",
                 "reservation_item(reservation_id,service_item_id)"))));
         assertThat(actualUniques.values().stream().filter(v -> v.endsWith("(shop_id,id)")))
             .containsExactlyInAnyOrder("staff(shop_id,id)", "customer(shop_id,id)", "service_item(shop_id,id)",
-                "vehicle(shop_id,id)", "maintenance_record(shop_id,id)", "reservation(shop_id,id)");
+                "vehicle(shop_id,id)", "maintenance_record(shop_id,id)", "reservation(shop_id,id)", "part(shop_id,id)");
 
         // 담당 정비사 복합 FK를 받치는 인덱스 (07 3.7·3.8, 6.1)
         assertThat(indexColumns("maintenance_record", "idx_maintenance_record_shop_id_staff_id"))
@@ -292,6 +308,17 @@ class V1InitMigrationTest {
         assertThat(indexColumns("message_template", "uk_message_template_shop_id_type")).isEqualTo("shop_id,type");
         assertThat(indexColumns("message_template", "idx_message_template_updated_by_staff_id"))
             .isEqualTo("updated_by_staff_id");
+
+        // V8 인덱스 (#235). part의 shop_id FK 인덱스는 UNIQUE(shop_id, id)가 겸한다
+        assertThat(indexColumns("part", "idx_part_shop_id_name")).isEqualTo("shop_id,name");
+        assertThat(indexColumns("stock_movement", "idx_stock_movement_shop_id_part_id_created_at"))
+            .isEqualTo("shop_id,part_id,created_at");
+        assertThat(indexColumns("stock_movement", "idx_stock_movement_shop_id_vehicle_id")).isEqualTo("shop_id,vehicle_id");
+        assertThat(indexColumns("stock_movement", "idx_stock_movement_staff_id")).isEqualTo("staff_id");
+        assertThat(indexColumns("maintenance_part_usage", "idx_maintenance_part_usage_shop_id_part_id"))
+            .isEqualTo("shop_id,part_id");
+        assertThat(indexColumns("maintenance_part_usage", "idx_maintenance_part_usage_shop_id_vehicle_id"))
+            .isEqualTo("shop_id,vehicle_id");
     }
 
     @Test
@@ -879,6 +906,56 @@ class V1InitMigrationTest {
         // 유형 값은 지금 CYCLE 하나
         assertRejectedBy(CHECK_VIOLATION, "ck_message_template_type", MESSAGE_TEMPLATE_SQL,
             shopA, "OTHER", "본문", staffA, NOW, NOW);
+    }
+
+    private static final String PART_SQL =
+        "INSERT INTO part (shop_id, part_no, name, category, unit, current_quantity, safety_quantity, created_at, updated_at)"
+            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+    private static final String STOCK_MOVEMENT_SQL =
+        "INSERT INTO stock_movement (shop_id, part_id, type, delta, before_quantity, after_quantity, staff_id, created_at)"
+            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+    private static final String USAGE_SQL =
+        "INSERT INTO maintenance_part_usage (shop_id, vehicle_id, visit_key, part_id, quantity, source, created_at, updated_at)"
+            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+
+    @Test
+    @DisplayName("V8 재고: 다른 정비소 부품·차량을 가리키는 이동·사용 → 1452, 현재고 음수·후 ≠ 전 + 증감·목록 밖 값 → 3819, 품번 대소문자 무시 중복 → 1062")
+    void v8_inventoryRules() {
+        // 양성 대조: A 정비소 부품, version 기본 0, 같은 정비소 이동·사용은 저장된다
+        long partA = insert(PART_SQL, shopA, "EO-1", "엔진오일", "OIL", "L", 5, 1, NOW, NOW);
+        long partB = insert(PART_SQL, shopB, "EO-1", "엔진오일", "OIL", "L", 5, 1, NOW, NOW);
+        assertThat(jdbc.queryForObject("SELECT version FROM part WHERE id = ?", Integer.class, partA)).isZero();
+        insert(STOCK_MOVEMENT_SQL, shopA, partA, "DISPOSE", -1, 5, 4, staffA, NOW);
+        insert(USAGE_SQL, shopA, vehicleA, VISIT_KEY, partA, 1, "STOCK", NOW, NOW);
+
+        // 정비소 격리 (I-3): 다른 정비소 부품·차량
+        assertRejectedBy(FK_VIOLATION, "fk_stock_movement_part", STOCK_MOVEMENT_SQL,
+            shopA, partB, "DISPOSE", -1, 5, 4, staffA, NOW);
+        assertRejectedBy(FK_VIOLATION, "fk_maintenance_part_usage_part", USAGE_SQL,
+            shopA, vehicleA, VISIT_KEY, partB, 1, "STOCK", NOW, NOW);
+        assertRejectedBy(FK_VIOLATION, "fk_maintenance_part_usage_vehicle", USAGE_SQL,
+            shopA, vehicleB, VISIT_KEY, partA, 1, "STOCK", NOW, NOW);
+
+        // 수량 규칙: 현재고 음수, 후 = 전 + 증감, 이동 후 음수
+        assertRejectedBy(CHECK_VIOLATION, "ck_part_current_quantity", PART_SQL,
+            shopA, "NEG-1", "음수", "ETC", "EA", -1, 0, NOW, NOW);
+        assertRejectedBy(CHECK_VIOLATION, "ck_stock_movement_after", STOCK_MOVEMENT_SQL,
+            shopA, partA, "DISPOSE", -1, 5, 3, staffA, NOW);
+        assertRejectedBy(CHECK_VIOLATION, "ck_stock_movement_quantity", STOCK_MOVEMENT_SQL,
+            shopA, partA, "DISPOSE", -5, 4, -1, staffA, NOW);
+        // 목록 밖 값
+        assertRejectedBy(CHECK_VIOLATION, "ck_part_category", PART_SQL,
+            shopA, "CAT-1", "분류", "WHEEL", "EA", 0, 0, NOW, NOW);
+        assertRejectedBy(CHECK_VIOLATION, "ck_part_unit", PART_SQL, shopA, "UNIT-1", "단위", "ETC", "BOX", 0, 0, NOW, NOW);
+        assertRejectedBy(CHECK_VIOLATION, "ck_stock_movement_type", STOCK_MOVEMENT_SQL,
+            shopA, partA, "STEAL", -1, 4, 3, staffA, NOW);
+        assertRejectedBy(CHECK_VIOLATION, "ck_maintenance_part_usage_source", USAGE_SQL,
+            shopA, vehicleA, "00000000-0000-0000-0000-000000000009", partA, 1, "GIFT", NOW, NOW);
+        // 품번은 정비소 안에서 대소문자 무시로 하나(빈칸 확정 16), 같은 방문·같은 부품은 한 줄
+        assertRejectedBy(DUPLICATE_KEY, "uk_part_shop_id_part_no", PART_SQL,
+            shopA, "eo-1", "소문자 품번", "OIL", "L", 0, 0, NOW, NOW);
+        assertRejectedBy(DUPLICATE_KEY, "uk_maintenance_part_usage_shop_id_visit_key_part_id", USAGE_SQL,
+            shopA, vehicleA, VISIT_KEY, partA, 2, "EXTERNAL", NOW, NOW);
     }
 
     @Test

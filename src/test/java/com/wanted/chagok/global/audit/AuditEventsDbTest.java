@@ -108,6 +108,7 @@ class AuditEventsDbTest {
         List<Long> shops = jdbc.queryForList("SELECT id FROM shop WHERE name LIKE ?", Long.class, "%" + suffix);
         for (long shop : shops) {
             jdbc.update("DELETE FROM vehicle WHERE shop_id = ?", shop);
+            jdbc.update("DELETE FROM customer_consent_history WHERE shop_id = ?", shop); // customer보다 먼저 (P2-B5 FK)
             jdbc.update("DELETE FROM customer WHERE shop_id = ?", shop);
             jdbc.update("DELETE FROM service_item WHERE shop_id = ?", shop);
             jdbc.update("DELETE FROM terms_agreement WHERE shop_id = ?", shop);

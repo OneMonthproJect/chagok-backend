@@ -105,6 +105,7 @@ class ReservationConcurrencyDbTest {
         jdbc.update("DELETE FROM reservation_item WHERE shop_id = ?", shopId);
         jdbc.update("DELETE FROM reservation WHERE shop_id = ?", shopId);
         jdbc.update("DELETE FROM vehicle WHERE shop_id = ?", shopId);
+        jdbc.update("DELETE FROM customer_consent_history WHERE shop_id = ?", shopId); // customer보다 먼저 (P2-B5 FK)
         jdbc.update("DELETE FROM customer WHERE shop_id = ?", shopId);
         jdbc.update("DELETE FROM service_item WHERE shop_id = ?", shopId);
         jdbc.update("DELETE FROM terms_agreement WHERE shop_id = ?", shopId);

@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.BeanUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 
-/** 계정 상태 판정 (08 0.6의 1·1b·2·3·4번, D-60·D-61). 순서: 행 없음 → 정비소 정지 → 비활성 → 임시 비밀번호 → 약관 동의 전 사장. */
+/** 계정 상태 판정 (08 0.6의 1·1b·2·3·4·5번, D-60·D-61, P2-E1). 순서: 행 없음 → 정비소 정지 → 비활성 → 임시 비밀번호 → 약관 동의 전 사장 → 사업장정보 미완료 사장. */
 class AccountStatusServiceTest {
 
     private static final String VERSION = "2026-11-23";
@@ -148,5 +148,47 @@ class AccountStatusServiceTest {
         when(staffRepository.findById(7L)).thenReturn(Optional.empty());
         assertThat(service.read(7)).isEqualTo(AccountStatus.NOT_FOUND);
         verifyNoInteractions(shopReader);
+    }
+
+    // ---- P2-E1 08 0.6 새 5번: 사업장 필수정보 미완료 사장 ----
+
+    private void shopIncomplete() {
+        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "정비소", "02-000-0000", false, false)));
+    }
+
+    @Test
+    void 사업장정보가_미완료인_사장은_SHOP_PROFILE_REQUIRED() {
+        shopIncomplete();
+        staff(StaffRole.OWNER, false);
+        when(terms.existsByShopIdAndTermsVersion(1L, VERSION)).thenReturn(true);
+        assertThat(service.read(7)).isEqualTo(AccountStatus.SHOP_PROFILE_REQUIRED);
+    }
+
+    @Test
+    void 사업장정보_미완료여도_정비사는_OK() {
+        shopIncomplete();
+        staff(StaffRole.MECHANIC, false);
+        assertThat(service.read(7)).isEqualTo(AccountStatus.OK);
+    }
+
+    @Test
+    void 임시_비밀번호와_약관이_사업장정보보다_먼저다() {
+        shopIncomplete();
+        staff(StaffRole.OWNER, true);
+        when(terms.existsByShopIdAndTermsVersion(1L, VERSION)).thenReturn(false);
+        assertThat(service.read(7)).isEqualTo(AccountStatus.PASSWORD_CHANGE_REQUIRED);
+        staff(StaffRole.OWNER, false);
+        assertThat(service.read(7)).isEqualTo(AccountStatus.TERMS_AGREEMENT_REQUIRED);
+    }
+
+    @Test
+    void 정지와_비활성도_사업장정보보다_먼저다() {
+        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "정비소", "02-000-0000", true, false)));
+        staff(StaffRole.OWNER, false);
+        assertThat(service.read(7)).isEqualTo(AccountStatus.SHOP_SUSPENDED);
+        shopIncomplete();
+        Staff inactive = staff(StaffRole.OWNER, false);
+        ReflectionTestUtils.setField(inactive, "active", false);
+        assertThat(service.read(7)).isEqualTo(AccountStatus.INACTIVE);
     }
 }

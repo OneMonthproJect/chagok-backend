@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.wanted.chagok.global.auth.TestShopProfile;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import com.wanted.chagok.global.config.ClockConfig;
 import java.nio.charset.StandardCharsets;
@@ -66,6 +67,7 @@ class DemoSeedBoostTest {
         Connection connection = DataSourceUtils.getConnection(dataSource);
         ScriptUtils.executeSqlScript(connection, new EncodedResource(SEED, StandardCharsets.UTF_8));
         TestTermsAgreement.agreeAllOwners(jdbc);
+        TestShopProfile.completeAll(jdbc);
         today = LocalDate.now(ClockConfig.SEOUL);
         assertThat(LocalDate.parse(jdbc.queryForObject("SELECT DATE_FORMAT(@today, '%Y-%m-%d')", String.class)))
             .as("시드의 오늘(@today)과 앱의 오늘(Asia/Seoul)").isEqualTo(today);

@@ -10,6 +10,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.wanted.chagok.domain.reservation.entity.Reservation;
 import com.wanted.chagok.domain.reservation.repository.ReservationRepository;
 import com.wanted.chagok.global.auth.TestJwts;
+import com.wanted.chagok.global.auth.TestShopProfile;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import com.wanted.chagok.global.config.ClockConfig;
 import jakarta.persistence.EntityManager;
@@ -92,6 +93,7 @@ class StaffDeactivateDbTest {
             shopA, customer, "12가" + suffix.substring(0, 4), LocalDateTime.now(), LocalDateTime.now());
         vehicleA = lastInsertId();
         TestTermsAgreement.agreeAllOwners(jdbc);
+        TestShopProfile.completeAll(jdbc);
     }
 
     @Test

@@ -13,6 +13,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.wanted.chagok.domain.account.entity.Staff;
 import com.wanted.chagok.domain.account.repository.StaffRepository;
 import com.wanted.chagok.global.auth.TestJwts;
+import com.wanted.chagok.global.auth.TestShopProfile;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -84,6 +85,7 @@ class StaffAccountDbTest {
         ownerB = insertStaff(shopB, "ob" + suffix, "최사장", "OWNER", false);
         mechanicB = insertStaff(shopB, "mb" + suffix, "타정비소사람", "MECHANIC", false);
         TestTermsAgreement.agreeAllOwners(jdbc);
+        TestShopProfile.completeAll(jdbc);
     }
 
     @Test

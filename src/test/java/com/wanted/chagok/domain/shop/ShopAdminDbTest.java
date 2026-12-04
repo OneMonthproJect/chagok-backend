@@ -12,6 +12,7 @@ import com.wanted.chagok.domain.shop.api.ShopReader;
 import com.wanted.chagok.domain.shop.api.ShopRef;
 import com.wanted.chagok.domain.shop.entity.Shop;
 import com.wanted.chagok.domain.shop.repository.ShopRepository;
+import com.wanted.chagok.global.auth.TestShopProfile;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -81,6 +82,7 @@ class ShopAdminDbTest {
         insertStaff(shopB, ownerBLogin, "OWNER");
         // 시드 사장 외에 이 테스트가 넣은 사장도 약관 확인에 걸리지 않게 한다(정비소 API를 부르는 흐름이 있어서)
         TestTermsAgreement.agreeAllOwners(jdbc);
+        TestShopProfile.completeAll(jdbc);
     }
 
     @Test

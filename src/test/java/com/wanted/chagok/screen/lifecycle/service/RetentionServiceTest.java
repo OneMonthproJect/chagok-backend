@@ -161,11 +161,11 @@ class RetentionServiceTest {
             .thenReturn(candidate(7, TODAY.minusYears(5).plusDays(1), vehicle(70, 7)));
         when(maintenanceReader.findVisitDates(anyLong(), anyCollection())).thenReturn(Map.of());
 
-        assertThatThrownBy(() -> service.anonymize(1L, 7L))
+        assertThatThrownBy(() -> service.anonymize(1L, 9L, 7L))
             .isInstanceOfSatisfying(BusinessException.class,
                 e -> assertThat(e.code()).isEqualTo(ErrorCode.RETENTION_NOT_REACHED));
         verify(reservationReader, never()).findActiveByVehicleIds(anyLong(), anyCollection());
-        verify(customerWriter, never()).anonymizeCustomer(anyLong(), anyLong());
+        verify(customerWriter, never()).anonymizeCustomer(anyLong(), anyLong(), anyLong());
         verify(contactWriter, never()).clearMemosForAnonymization(anyLong(), anyLong());
     }
 
@@ -178,10 +178,10 @@ class RetentionServiceTest {
         when(reservationReader.findActiveByVehicleIds(anyLong(), anyCollection()))
             .thenReturn(Map.of(70L, new ReservationRef(1L, 70L, TODAY.plusDays(3).atTime(10, 0))));
 
-        assertThatThrownBy(() -> service.anonymize(1L, 7L))
+        assertThatThrownBy(() -> service.anonymize(1L, 9L, 7L))
             .isInstanceOfSatisfying(BusinessException.class,
                 e -> assertThat(e.code()).isEqualTo(ErrorCode.HAS_ACTIVE_RESERVATION));
-        verify(customerWriter, never()).anonymizeCustomer(anyLong(), anyLong());
+        verify(customerWriter, never()).anonymizeCustomer(anyLong(), anyLong(), anyLong());
         verify(contactWriter, never()).clearMemosForAnonymization(anyLong(), anyLong());
     }
 
@@ -193,14 +193,14 @@ class RetentionServiceTest {
             .thenReturn(candidate(7, TODAY.minusYears(6), vehicle(70, 7)));
         when(maintenanceReader.findVisitDates(anyLong(), anyCollection())).thenReturn(Map.of());
         when(reservationReader.findActiveByVehicleIds(anyLong(), anyCollection())).thenReturn(Map.of());
-        when(customerWriter.anonymizeCustomer(1L, 7L)).thenReturn(at);
+        when(customerWriter.anonymizeCustomer(1L, 9L, 7L)).thenReturn(at);
 
-        var response = service.anonymize(1L, 7L);
+        var response = service.anonymize(1L, 9L, 7L);
 
         assertThat(response.customerId()).isEqualTo(7L);
         assertThat(response.anonymizedAt()).isEqualTo(at);
         InOrder order = inOrder(customerWriter, contactWriter);
-        order.verify(customerWriter).anonymizeCustomer(1L, 7L);
+        order.verify(customerWriter).anonymizeCustomer(1L, 9L, 7L);
         order.verify(contactWriter).clearMemosForAnonymization(1L, 7L);
     }
 
@@ -210,11 +210,11 @@ class RetentionServiceTest {
         when(customerWriter.lockCustomerForAnonymize(1L, 7L))
             .thenThrow(new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION));
 
-        assertThatThrownBy(() -> service.anonymize(1L, 7L))
+        assertThatThrownBy(() -> service.anonymize(1L, 9L, 7L))
             .isInstanceOfSatisfying(BusinessException.class,
                 e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_STATUS_TRANSITION));
         verify(maintenanceReader, never()).findVisitDates(anyLong(), any());
-        verify(customerWriter, never()).anonymizeCustomer(anyLong(), anyLong());
+        verify(customerWriter, never()).anonymizeCustomer(anyLong(), anyLong(), anyLong());
     }
 
     // ---------------------------------------------------------------- P2-E5 검색·정렬·기준 (chagok-docs#335)

@@ -1,6 +1,7 @@
 package com.wanted.chagok.domain.shop.service;
 
 import com.wanted.chagok.domain.shop.api.BusinessCalendar;
+import com.wanted.chagok.domain.shop.api.HoursConflictReason;
 import com.wanted.chagok.domain.shop.api.ShopReader;
 import com.wanted.chagok.domain.shop.api.ShopRef;
 import com.wanted.chagok.domain.shop.api.ShopRegistrar;
@@ -14,9 +15,11 @@ import com.wanted.chagok.global.audit.AuditLog;
 import com.wanted.chagok.global.audit.AuditLog.Event;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** {@link ShopReader}·{@link ShopRegistrar} 구현. 다른 도메인은 이 클래스가 아니라 {@code shop.api}만 본다. */
@@ -42,6 +45,18 @@ public class ShopService implements ShopReader, ShopRegistrar {
     @Override
     public Optional<BusinessCalendar> findCalendar(long shopId) {
         return hoursService.calendar(shopId);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<HoursConflictReason> findHoursConflict(long shopId, LocalDateTime at) {
+        return hoursService.calendar(shopId).flatMap(calendar -> calendar.conflictAt(at));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockHoursForBooking(long shopId) {
+        shopRepository.lockForShare(shopId);
     }
 
     /** API 32: 정비소 한 행만 만든다. 사장 계정·기본 기준표는 호출하는 쪽이 각 도메인 api로 같은 트랜잭션에서 만든다. */

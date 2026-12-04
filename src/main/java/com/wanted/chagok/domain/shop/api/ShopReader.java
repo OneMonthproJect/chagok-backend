@@ -1,5 +1,6 @@
 package com.wanted.chagok.domain.shop.api;
 
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 /**
@@ -16,4 +17,17 @@ public interface ShopReader {
      * 임시 휴무는 오늘(서울) 이후만 담는다.
      */
     Optional<BusinessCalendar> findCalendar(long shopId);
+
+    /**
+     * 예약 일시가 운영시간에 걸리는 이유 (P2-E1 16·19). 운영시간 미설정이면 빈 값(제한 없음). 판정은 {@link BusinessCalendar#conflictAt} 한 곳이다.
+     * 호출한 쪽 트랜잭션의 일반 조회라 다른 저장을 잠그지 않는다.
+     */
+    Optional<HoursConflictReason> findHoursConflict(long shopId, LocalDateTime at);
+
+    /**
+     * 예약 등록·변경이 운영시간 저장(70)·임시 휴무 추가(71)와 겹치지 않게 정비소 행을 공유 잠금한다(트랜잭션 끝까지). 70·71은 같은 행을 배타 잠금하므로,
+     * 잠근 뒤 {@link #findHoursConflict}로 다시 보면 커밋된 최신 운영시간이고, 반대로 70·71이 기다렸다가 읽는 걸린 예약에는 이 예약이 들어 있다.
+     * 잠금 순서는 차량 → 정비소 → 직원이다(호출하는 쪽이 지킨다).
+     */
+    void lockHoursForBooking(long shopId);
 }

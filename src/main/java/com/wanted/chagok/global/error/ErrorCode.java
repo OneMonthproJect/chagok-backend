@@ -54,7 +54,9 @@ public enum ErrorCode {
 
     // P2-E1 (chagok-docs#335 E1 계약 3장 — 08 0.6 새 5번, 08 0.3 반영은 동결 뒤 문서 PR)
     /** 사업장 필수정보(6칸 + 7개 요일)를 아직 채우지 않은 정비소의 사장이 08 0.6 허용 API(03·67·68·69·70·73) 밖 호출. */
-    SHOP_PROFILE_REQUIRED(HttpStatus.FORBIDDEN, "사업장 기본 정보와 운영시간을 먼저 입력해 주세요.");
+    SHOP_PROFILE_REQUIRED(HttpStatus.FORBIDDEN, "사업장 기본 정보와 운영시간을 먼저 입력해 주세요."),
+    /** P2-E1 16·19: 운영시간이 설정된 정비소에서 영업시간 밖·정기 휴무·임시 휴무·휴게에 걸린 예약 일시. {@code details.reason}에 이유 4종. */
+    OUTSIDE_BUSINESS_HOURS(HttpStatus.BAD_REQUEST, "운영시간이 아닌 일시입니다. 영업시간·휴무일을 확인해 주세요.");
 
     private final HttpStatus status;
     private final String message;

@@ -31,6 +31,7 @@ import com.wanted.chagok.global.auth.StaffRole;
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
+import com.wanted.chagok.domain.shop.api.ShopReader;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -67,7 +68,7 @@ class ReservationReassignServiceTest {
     private final ReservationRevisionRepository revisions = mock(ReservationRevisionRepository.class);
     private final StaffReader staffReader = mock(StaffReader.class);
     private final ReservationService service = new ReservationService(repository, mock(ReservationItemRepository.class),
-        revisions, mock(CustomerReader.class), mock(CustomerWriter.class), mock(ItemReader.class), staffReader, clock);
+        revisions, mock(CustomerReader.class), mock(CustomerWriter.class), mock(ItemReader.class), staffReader, mock(ShopReader.class), clock);
 
     private Reservation existing(LocalDateTime at, ReservationStatus status) {
         Reservation r = Reservation.register(SHOP, VEHICLE, at, false, "기존 메모", OWNER_ID, OWNER_ID);

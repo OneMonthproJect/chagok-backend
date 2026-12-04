@@ -58,7 +58,7 @@ class ApiResponseJsonTest {
     }
 
     @Test
-    @DisplayName("ErrorCode = 08 0.3 P0-핵심 11개 + P0-나머지 3개 + P1 7개(#142) + D-97 1개(chagok-docs#319) + P2-E1 1개(chagok-docs#335), HTTP 상태 1:1")
+    @DisplayName("ErrorCode = 08 0.3 P0-핵심 11개 + P0-나머지 3개 + P1 7개(#142) + D-97 1개(chagok-docs#319) + P2-E1 2개(chagok-docs#335), HTTP 상태 1:1")
     void errorCodesMatchSpec() {
         assertThat(ErrorCode.values()).extracting(c -> c.name() + ":" + c.status().value()).containsExactly(
             "AUTH_REQUIRED:401", "LOGIN_FAILED:401", "FORBIDDEN:403", "NOT_FOUND:404", "INVALID_INPUT:400",
@@ -67,7 +67,7 @@ class ApiResponseJsonTest {
             "MECHANIC_SLOT_CONFLICT:409", "ASSIGNEE_CHANGE_CLOSED:409", "EDIT_PERIOD_EXPIRED:403",
             "SHOP_SUSPENDED:403", "PASSWORD_CHANGE_REQUIRED:403", "TERMS_AGREEMENT_REQUIRED:403",
             "HAS_ACTIVE_RESERVATION:409", "HAS_HISTORY:409", "RETENTION_NOT_REACHED:409", "ACCOUNT_INACTIVE:403",
-            "LOGIN_TOO_MANY_ATTEMPTS:429", "SHOP_PROFILE_REQUIRED:403");
+            "LOGIN_TOO_MANY_ATTEMPTS:429", "SHOP_PROFILE_REQUIRED:403", "OUTSIDE_BUSINESS_HOURS:400");
     }
 
     @Test

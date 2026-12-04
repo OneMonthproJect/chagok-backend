@@ -1,5 +1,6 @@
 package com.wanted.chagok.domain.contact.api;
 
+import java.util.Optional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -31,6 +32,12 @@ public interface ContactReader {
      * 메모는 싣지 않는다. 기간 상한은 호출하는 쪽이 정한다.
      */
     List<ContactRef> findContactsInPeriod(long shopId, LocalDateTime from, LocalDateTime toExclusive);
+
+    /** 그 정비소의 연락 기록 한 건(예약 연결 확인용, P2-E2 3단계). 없거나 다른 정비소 기록이면 빈 값. */
+    Optional<ContactLink> findOwnedContact(long shopId, long contactLogId);
+
+    /** 기간 안 결과가 「예약함」(RESERVED)인 그 정비소 연락 기록 id (P2-E2 3단계, API 58 {@code contactReservations}) */
+    List<Long> findReservedContactIds(long shopId, LocalDateTime from, LocalDateTime toExclusive);
 
     /**
      * 「연락 후 미예약」의 연락 쪽 후보 한 곳 (P1-보완 04 — 57 {@code CONTACTED_NO_RESERVATION}과 58 제안 R3가 같은 판정을 쓴다,

@@ -71,7 +71,7 @@ final class ReportNarrator {
         result.add(visits(r, cmp.get("RETURNING_RATE"), days));
         result.add(contacts(r, cmp.get("RESERVED_RESULT_RATE"), days, suggestionIds.contains("R3")));
         result.add(canceledNotRebooked(r, suggestionIds.contains("R2")));
-        result.add(cancellations(r));
+        result.add(cancellations(r, suggestionIds.contains("R10")));
         result.add(items(r));
         result.add(assignees(r));
         result.add(noShows(r, suggestionIds.contains("R6"))); // 2단계 — 1단계 9개 순서는 그대로 두고 뒤에 붙인다
@@ -278,13 +278,15 @@ final class ReportNarrator {
             "같은 정비 목적의 재예약인지는 기록만으로 알 수 없어 차량별로 방문 일정을 확인해 보세요.", hasR2 ? List.of("R2") : List.of());
     }
 
-    private static ChartSummary cancellations(ReportResponse r) {
+    private static ChartSummary cancellations(ReportResponse r, boolean hasR10) {
         ReportResponse.Cancellations c = r.cancellations();
+        List<String> ids = hasR10 ? List.of("R10") : List.of();
         if (c.withTime() + c.withoutTime() == 0) {
             return one("CANCELLATIONS", "이 기간 취소된 예약이 없습니다.");
         }
         if (c.withTime() == 0) {
-            return one("CANCELLATIONS", "취소 시각이 기록되기 전의 취소만 있어 취소 시점과 재예약은 판단하지 않습니다.");
+            ReportResponse.ChartSummary only = one("CANCELLATIONS", "취소 시각이 기록되기 전의 취소만 있어 취소 시점과 재예약은 판단하지 않습니다.");
+            return new ReportResponse.ChartSummary(only.chart(), only.sentences(), ids);
         }
         String top = LEADS.get(0);
         for (String l : LEADS) {
@@ -297,7 +299,7 @@ final class ReportNarrator {
         String second = c.withTime() < MIN_BASE
             ? "시각이 기록된 취소가 " + c.withTime() + "건뿐이라 14일 안 재예약 비율은 참고만 해 주세요."
             : "취소 뒤 14일 안에 같은 차량이 다시 예약한 경우는 " + c.rebookedWithin14Days() + "건(" + pct(c.rebookedWithin14DaysRate()) + ")입니다.";
-        return two("CANCELLATIONS", first, second, List.of());
+        return two("CANCELLATIONS", first, second, ids);
     }
 
     private static ChartSummary items(ReportResponse r) {

@@ -81,6 +81,15 @@ public class Reservation {
     @Column(name = "canceled_at")
     private LocalDateTime canceledAt;
 
+    /** 취소 사유 (V10 후보, P2-E2 3단계). 취소일 때만 값이 있을 수 있고(DB CHECK) 고르지 않으면 NULL(「미입력」). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cancel_reason", length = 20)
+    private CancelReason cancelReason;
+
+    /** 이 예약을 만든 「예약함」 연락 기록 (V10 후보, API 16 {@code contactLogId}). 연락 하나에 예약 하나. 바꾸지 않는다. */
+    @Column(name = "contact_log_id", updatable = false)
+    private Long contactLogId;
+
     protected Reservation() {
     }
 
@@ -164,14 +173,28 @@ public class Reservation {
     /**
      * 취소 (08 20번, 04 F-RSV-07). {@code RESERVED}·{@code IN_PROGRESS}에서 시각 전·후 모두 가능하고, 끝난 예약(완료·취소·노쇼)은
      * 409 {@code INVALID_STATUS_TRANSITION}. 순서는 18과 같다: 상태 → {@code version}(409 {@code CONCURRENT_MODIFICATION}).
-     * 취소 사유는 받지 않는다 (POL-100). 취소 시각({@code canceledAt})을 남긴다(㉑).
+     * 취소 시각({@code canceledAt})을 남긴다(㉑). 취소 사유는 선택값이다(P2-E2 3단계, POL-100 개정 — 없으면 「미입력」).
      *
-     * @param now 호출하는 쪽이 {@code Clock}에서 꺼내 넘긴다(Entity는 시각을 직접 읽지 않는다)
+     * @param now    호출하는 쪽이 {@code Clock}에서 꺼내 넘긴다(Entity는 시각을 직접 읽지 않는다)
+     * @param reason 고른 사유. 없으면 null
      */
-    public void cancel(int expectedVersion, LocalDateTime now) {
+    public void cancel(int expectedVersion, LocalDateTime now, CancelReason reason) {
         assertCompletable(expectedVersion);
         this.status = ReservationStatus.CANCELED;
         this.canceledAt = now;
+        this.cancelReason = reason;
+    }
+
+    /** 사유 없이 취소(시험·기존 호출) */
+    public void cancel(int expectedVersion, LocalDateTime now) {
+        cancel(expectedVersion, now, null);
+    }
+
+    /** 「예약함」 연락 기록에서 등록한 예약이면 그 연락을 가리킨다(API 16, 등록 직후 한 번만). */
+    public void linkContact(long contactLogId) {
+        if (this.contactLogId == null) {
+            this.contactLogId = contactLogId;
+        }
     }
 
     /**
@@ -243,6 +266,8 @@ public class Reservation {
         }
         this.status = target;
         this.canceledAt = target == ReservationStatus.CANCELED ? now : null;
+        // 정정으로 취소가 되면 사유는 「미입력」, 취소에서 벗어나면 비운다(DB CHECK: 취소일 때만)
+        this.cancelReason = null;
     }
 
     /** 정정(API 40)의 대상이 될 수 있는 상태 (08 40번): 완료·취소·노쇼. 예약·진행중으로 정정하는 것은 허용표에 없다. service의 형식 검사와 {@link #correctStatus}가 같이 쓴다. */
@@ -319,6 +344,14 @@ public class Reservation {
     }
 
     /** 취소 처리 시각(㉑). 취소가 아니거나 V5 전 취소면 null */
+    public CancelReason getCancelReason() {
+        return cancelReason;
+    }
+
+    public Long getContactLogId() {
+        return contactLogId;
+    }
+
     public LocalDateTime getCanceledAt() {
         return canceledAt;
     }

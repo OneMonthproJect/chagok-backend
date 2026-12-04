@@ -17,8 +17,16 @@ public record ReservationStat(
     String status,
     long assigneeId,
     LocalDateTime createdAt,
-    LocalDateTime canceledAt
+    LocalDateTime canceledAt,
+    String cancelReason,
+    Long contactLogId
 ) {
+
+    /** 취소 사유·연락 연결 없이(P2-E2 3단계 전 호출·시험) */
+    public ReservationStat(long reservationId, long vehicleId, LocalDateTime reservedAt, String status, long assigneeId,
+                           LocalDateTime createdAt, LocalDateTime canceledAt) {
+        this(reservationId, vehicleId, reservedAt, status, assigneeId, createdAt, canceledAt, null, null);
+    }
 
     /** 시험 편의(취소 시각 없음). 운영 코드는 7개 인자 생성자만 쓴다(ReservationService.toStat) */
     public ReservationStat(long reservationId, long vehicleId, LocalDateTime reservedAt, String status, long assigneeId,

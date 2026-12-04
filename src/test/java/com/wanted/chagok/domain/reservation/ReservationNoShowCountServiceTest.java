@@ -16,7 +16,7 @@ import com.wanted.chagok.domain.reservation.repository.ReservationRepository;
 import com.wanted.chagok.domain.reservation.repository.ReservationRevisionRepository;
 import com.wanted.chagok.domain.reservation.service.ReservationService;
 import com.wanted.chagok.global.config.ClockConfig;
-import com.wanted.chagok.domain.shop.api.ShopReader;
+import com.wanted.chagok.domain.reservation.api.BusinessHoursForBooking;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -55,7 +55,7 @@ class ReservationNoShowCountServiceTest {
     private ReservationService service(String instant) {
         Clock clock = Clock.fixed(Instant.parse(instant), ClockConfig.SEOUL);
         return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter,
-            itemReader, staffReader, mock(ShopReader.class), clock);
+            itemReader, staffReader, mock(BusinessHoursForBooking.class), clock);
     }
 
     @Test

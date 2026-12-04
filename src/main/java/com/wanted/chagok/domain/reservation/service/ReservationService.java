@@ -8,6 +8,7 @@ import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
+import com.wanted.chagok.domain.reservation.api.BusinessHoursForBooking;
 import com.wanted.chagok.domain.reservation.api.CancellationSummary;
 import com.wanted.chagok.domain.reservation.api.ReservationAssignee;
 import com.wanted.chagok.domain.reservation.api.ReservationDay;
@@ -31,7 +32,6 @@ import com.wanted.chagok.domain.reservation.entity.ReservationStatus;
 import com.wanted.chagok.domain.reservation.repository.ReservationItemRepository;
 import com.wanted.chagok.domain.reservation.repository.ReservationRepository;
 import com.wanted.chagok.domain.reservation.repository.ReservationRevisionRepository;
-import com.wanted.chagok.domain.shop.api.ShopReader;
 import com.wanted.chagok.global.auth.LoginStaff;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
@@ -81,7 +81,7 @@ public class ReservationService implements ReservationReader {
     private final CustomerWriter customerWriter;
     private final ItemReader itemReader;
     private final StaffReader staffReader;
-    private final ShopReader shopReader;
+    private final BusinessHoursForBooking businessHours;
     private final Clock clock;
 
     public ReservationService(ReservationRepository reservationRepository,
@@ -91,7 +91,7 @@ public class ReservationService implements ReservationReader {
                               CustomerWriter customerWriter,
                               ItemReader itemReader,
                               StaffReader staffReader,
-                              ShopReader shopReader,
+                              BusinessHoursForBooking businessHours,
                               Clock clock) {
         this.reservationRepository = reservationRepository;
         this.reservationItemRepository = reservationItemRepository;
@@ -100,7 +100,7 @@ public class ReservationService implements ReservationReader {
         this.customerWriter = customerWriter;
         this.itemReader = itemReader;
         this.staffReader = staffReader;
-        this.shopReader = shopReader;
+        this.businessHours = businessHours;
         this.clock = clock;
     }
 
@@ -332,12 +332,12 @@ public class ReservationService implements ReservationReader {
 
     /**
      * API 16 예약 등록 (04 F-RSV-01, R1~R4·R15~R20·X4·X8·X11·X13). 08 16번의 순서: 차량 소유(404) → 입력 검증(30분 단위·항목·
-     * 담당, 400) → 날짜 ≥ 오늘(400) → 같은 차량 유효 예약 1건(409) → 같은 담당·같은 시작 시각 유효 예약(409
+     * 담당, 400) → 날짜 ≥ 오늘(400) → 운영시간(400 OUTSIDE_BUSINESS_HOURS, P2-E1) → 같은 차량 유효 예약 1건(409) → 같은 담당·같은 시작 시각 유효 예약(409
      * {@code MECHANIC_SLOT_CONFLICT}) → 저장. 예약 행과 예약 목적 행은 한 트랜잭션이다.
      * P0-나머지부터 담당은 요청의 {@code assigneeId}이고 등록한 계정({@code staffId})은 등록자로만 남는다(D-51).
      *
      * <p>동시 요청(D-88, 04 R30·R31): 차량 소유 확인을 차량 행 잠금 읽기로 하고, 담당 검증 뒤 담당·등록자 직원 행을 id 순으로 잠근다
-     * (항상 차량 → 직원 순서. 등록자도 잠그는 이유는 {@link #lockStaffRows}). 같은 차량·같은 담당의 요청은 줄을 서고, 늦게 온 요청은 앞 요청이 커밋한 예약을 보고 409가 된다.
+     * (항상 차량 → 정비소(공유, P2-E1 운영시간) → 직원 순서. 등록자도 잠그는 이유는 {@link #lockStaffRows}). 같은 차량·같은 담당의 요청은 줄을 서고, 늦게 온 요청은 앞 요청이 커밋한 예약을 보고 409가 된다.
      * 커밋된 예약을 보려면 잠금 뒤의 검사 조회가 최신 커밋을 읽어야 해서 이 트랜잭션은 READ COMMITTED다.
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -353,7 +353,7 @@ public class ReservationService implements ReservationReader {
         long assigneeId = assignee.staffId();
         requireNotPastDate(reservedAt);
         // P2-E1: 형식 검사 뒤·409 검사 전. 차량 행은 위에서 이미 잠갔으므로 순서는 차량 → 정비소(공유) → 직원
-        shopReader.lockHoursForBooking(shopId);
+        businessHours.lockForBooking(shopId);
         requireWithinBusinessHours(shopId, reservedAt);
         lockStaffRows(shopId, assigneeId, staffId);
         requireActiveAssigneeLocked(shopId, assigneeId);
@@ -450,6 +450,7 @@ public class ReservationService implements ReservationReader {
      *
      * <p>동시 요청(D-88, 04 R32): 일시를 바꾸면 같은 차량 유효 예약 검사 전에 차량 행을, 일시·담당이 바뀌면 담당 중복 검사 전에 담당
      * 직원 행을 잠근다(등록과 같은 차량 → 담당 순서). 등록(16)과 같은 이유로 READ COMMITTED다.
+     * 일시가 바뀌면(P2-E1) 날짜 400 뒤·재배정 마감 앞에서 운영시간 400을 보고, 차량 행 잠금 뒤 정비소를 공유 잠금하고 한 번 더 본다(차량 → 정비소 → 직원).
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationResponse update(LoginStaff staff, long reservationId, ReservationUpdateRequest request) {
@@ -498,7 +499,7 @@ public class ReservationService implements ReservationReader {
         customerWriter.getOwnedVehicleForVisit(shopId, reservation.getVehicleId());
         if (hoursCheck) {
             // 차량 행 잠금 뒤 정비소를 공유 잠금하고 다시 본다(등록과 같은 차량 → 정비소 → 직원 순서). 위 검사와 이 사이에 70·71이 커밋했을 때만 결과가 다르다
-            shopReader.lockHoursForBooking(shopId);
+            businessHours.lockForBooking(shopId);
             requireWithinBusinessHours(shopId, reservedAt);
         }
         // 담당 활성 확인은 assigneeId를 보내 재배정할 때만 한다(08 8.1 50 「막지 않는다」, chagok-docs#216 PM 답).
@@ -610,20 +611,20 @@ public class ReservationService implements ReservationReader {
     }
 
     /**
+     * P2-E1 16·19: 운영시간이 설정된 정비소에서 영업시간 밖·정기 휴무·임시 휴무·휴게면 400 {@code OUTSIDE_BUSINESS_HOURS} + {@code details.reason}.
+     * 미설정이면 지금처럼 제한 없음. 판정은 shop이 한 곳에서 하고, 예약 쪽은 {@link BusinessHoursForBooking} 창구(구현은 screen)로만 본다.
+     */
+    private void requireWithinBusinessHours(long shopId, LocalDateTime reservedAt) {
+        businessHours.findConflict(shopId, reservedAt).ifPresent(reason -> {
+            throw new BusinessException(ErrorCode.OUTSIDE_BUSINESS_HOURS, Map.of("reason", reason));
+        });
+    }
+
+    /**
      * 08 16·19번 R3 (D-22·D-52): 같은 차량에 유효 예약({@link #activeCandidates})이 이미 있으면 409
      * {@code RESERVATION_ACTIVE_EXISTS}와 가장 이른 유효 예약의 번호. 등록과 변경이 이 한 곳을 쓴다.
      * {@code excludeReservationId}는 변경할 때 자기 자신을 빼려는 값이다(등록은 null). 담당 중복({@link #requireNoSlotConflict})과 짝이다.
      */
-    /**
-     * P2-E1 16·19: 운영시간이 설정된 정비소에서 영업시간 밖·정기 휴무·임시 휴무·휴게면 400 {@code OUTSIDE_BUSINESS_HOURS} + {@code details.reason}.
-     * 미설정이면 지금처럼 제한 없음. 판정은 {@code shop.api}가 한 곳에서 한다.
-     */
-    private void requireWithinBusinessHours(long shopId, LocalDateTime reservedAt) {
-        shopReader.findHoursConflict(shopId, reservedAt).ifPresent(reason -> {
-            throw new BusinessException(ErrorCode.OUTSIDE_BUSINESS_HOURS, Map.of("reason", reason.name()));
-        });
-    }
-
     private void requireNoActiveReservation(long shopId, long vehicleId, Long excludeReservationId) {
         activeCandidates(shopId, List.of(vehicleId)).stream()
             .filter(r -> !r.getId().equals(excludeReservationId))

@@ -45,7 +45,7 @@ class ArchitectureTest {
         "customer", new String[] {},
         "item", new String[] {},
         "maintenance", new String[] {"customer", "item", "account"},
-        "reservation", new String[] {"customer", "item", "account", "shop"}, // account.api: 담당 정비사 검증 (CONVENTIONS 3장, D-51, #35), shop.api: 운영시간 검사 (P2-E1 16·19, chagok-docs#335)
+        "reservation", new String[] {"customer", "item", "account"}, // account.api: 담당 정비사 검증 (CONVENTIONS 3장, D-51, #35)
         "contact", new String[] {"customer"}, // customer.api: 고객 소속 확인 (chagok-docs#263 결정 (a), #138)
         "cycle", new String[] {}
     );

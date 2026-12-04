@@ -24,8 +24,8 @@ public interface ShopRepository extends JpaRepository<Shop, Long> {
 
     /** 정비소 행 공유 잠금(P2-E1 16·19): 예약끼리는 서로 막지 않고, 운영시간 저장(70)·임시 휴무 추가(71)의 배타 잠금과는 차례로 처리된다. */
     @Lock(LockModeType.PESSIMISTIC_READ)
-    @Query("select s.id from Shop s where s.id = :id")
-    Optional<Long> lockForShare(@Param("id") Long id);
+    @Query("select s from Shop s where s.id = :id")
+    Optional<Shop> lockForShare(@Param("id") Long id);
 
     /**
      * 사업자등록번호 중복(chagok-docs#349, 사용자 결정 2026-12-04): 자기 정비소를 뺀 다른 정비소에 같은 번호가 있는가. 비교 값은 저장 형식과 같은

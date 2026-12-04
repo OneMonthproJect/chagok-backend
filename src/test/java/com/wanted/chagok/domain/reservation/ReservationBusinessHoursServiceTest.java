@@ -24,8 +24,7 @@ import com.wanted.chagok.domain.reservation.repository.ReservationItemRepository
 import com.wanted.chagok.domain.reservation.repository.ReservationRepository;
 import com.wanted.chagok.domain.reservation.repository.ReservationRevisionRepository;
 import com.wanted.chagok.domain.reservation.service.ReservationService;
-import com.wanted.chagok.domain.shop.api.HoursConflictReason;
-import com.wanted.chagok.domain.shop.api.ShopReader;
+import com.wanted.chagok.domain.reservation.api.BusinessHoursForBooking;
 import com.wanted.chagok.global.auth.StaffRole;
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.error.BusinessException;
@@ -47,7 +46,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 /**
  * P2-E1 16·19 운영시간 검사(chagok-docs#335 계약 2장, 기본값 2) — shop·customer·account 계약과 Repository는 가짜(DB 없음).
  * 판정 자체(영업시간 밖·정기 휴무·임시 휴무·휴게)는 {@code BusinessCalendarTest}가 보고, 여기서는 400 모양·순서·잠금 순서·19의 검사 조건을 본다.
- * 실제 공유 잠금(FOR SHARE)과 70·71과의 경합은 DB가 있어야 해 {@code ReservationBusinessHoursDbTest}가 본다.
+ * 실제 공유 잠금(FOR SHARE)·1차 캐시를 거치지 않는 재확인은 DB가 있어야 해 {@code BusinessHoursLockDbTest}가 본다.
  */
 @ExtendWith(MockitoExtension.class)
 class ReservationBusinessHoursServiceTest {
@@ -76,14 +75,14 @@ class ReservationBusinessHoursServiceTest {
     @Mock
     private StaffReader staffReader;
     @Mock
-    private ShopReader shopReader;
+    private BusinessHoursForBooking hours;
 
     private ReservationService service() {
         lenient().when(staffReader.findAssignees(SHOP)).thenReturn(List.of(new AssigneeRef(STAFF, "박사장", StaffRole.OWNER, 0)));
         lenient().when(staffReader.findAssigneesIncludingInactive(SHOP))
             .thenReturn(List.of(new AssigneeRef(STAFF, "박사장", StaffRole.OWNER, 0)));
         return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader,
-            staffReader, shopReader, clock);
+            staffReader, hours, clock);
     }
 
     private static ReservationCreateRequest create(LocalDateTime at) {
@@ -114,7 +113,7 @@ class ReservationBusinessHoursServiceTest {
     @Test
     @DisplayName("16: 운영시간에 걸리면 400 OUTSIDE_BUSINESS_HOURS + details.reason, 담당 잠금·409 검사·저장 없음")
     void createOutsideHours() {
-        when(shopReader.findHoursConflict(SHOP, AT)).thenReturn(Optional.of(HoursConflictReason.OUTSIDE_HOURS));
+        when(hours.findConflict(SHOP, AT)).thenReturn(Optional.of("OUTSIDE_HOURS"));
 
         assertOutside(() -> service().create(SHOP, STAFF, create(AT)), "OUTSIDE_HOURS");
 
@@ -135,10 +134,10 @@ class ReservationBusinessHoursServiceTest {
 
         service().create(SHOP, STAFF, create(AT));
 
-        InOrder order = inOrder(customerWriter, shopReader, staffReader, repository);
+        InOrder order = inOrder(customerWriter, hours, staffReader, repository);
         order.verify(customerWriter).getOwnedVehicleForVisit(SHOP, VEHICLE);
-        order.verify(shopReader).lockHoursForBooking(SHOP);
-        order.verify(shopReader).findHoursConflict(SHOP, AT);
+        order.verify(hours).lockForBooking(SHOP);
+        order.verify(hours).findConflict(SHOP, AT);
         order.verify(staffReader).lockForAssignment(SHOP, STAFF);
         order.verify(repository).save(any(Reservation.class));
     }
@@ -150,15 +149,15 @@ class ReservationBusinessHoursServiceTest {
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT));
         assertThatThrownBy(() -> service().create(SHOP, STAFF, create(LocalDateTime.of(2026, 11, 20, 19, 0))))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.RESERVATION_PAST_DATE));
-        verify(shopReader, never()).findHoursConflict(anyLong(), any());
-        verify(shopReader, never()).lockHoursForBooking(anyLong());
+        verify(hours, never()).findConflict(anyLong(), any());
+        verify(hours, never()).lockForBooking(anyLong());
     }
 
     @Test
     @DisplayName("19: 일시를 바꿔 걸리면 400 + reason, 차량·직원 잠금 전(형식 검사 뒤)이고 아무것도 바뀌지 않는다")
     void updateOutsideHours() {
         Reservation r = existing();
-        when(shopReader.findHoursConflict(SHOP, AT)).thenReturn(Optional.of(HoursConflictReason.BREAK));
+        when(hours.findConflict(SHOP, AT)).thenReturn(Optional.of("BREAK"));
 
         assertOutside(() -> service().update(ReservationTestStaff.owner(SHOP), RES_ID, update(AT, null)), "BREAK");
 
@@ -176,11 +175,11 @@ class ReservationBusinessHoursServiceTest {
 
         service().update(ReservationTestStaff.owner(SHOP), RES_ID, update(AT, null));
 
-        InOrder order = inOrder(customerWriter, shopReader, staffReader);
-        order.verify(shopReader).findHoursConflict(SHOP, AT);
+        InOrder order = inOrder(customerWriter, hours, staffReader);
+        order.verify(hours).findConflict(SHOP, AT);
         order.verify(customerWriter).getOwnedVehicleForVisit(SHOP, VEHICLE);
-        order.verify(shopReader).lockHoursForBooking(SHOP);
-        order.verify(shopReader).findHoursConflict(SHOP, AT);
+        order.verify(hours).lockForBooking(SHOP);
+        order.verify(hours).findConflict(SHOP, AT);
         order.verify(staffReader).lockForAssignment(SHOP, STAFF);
     }
 
@@ -188,9 +187,9 @@ class ReservationBusinessHoursServiceTest {
     @DisplayName("19: 잠근 뒤 다시 보았을 때 걸리면(그사이 70·71 커밋) 400, 직원 잠금·변경 없음")
     void updateConflictAfterLock() {
         Reservation r = existing();
-        when(shopReader.findHoursConflict(SHOP, AT))
+        when(hours.findConflict(SHOP, AT))
             .thenReturn(Optional.empty())
-            .thenReturn(Optional.of(HoursConflictReason.CLOSURE));
+            .thenReturn(Optional.of("CLOSURE"));
 
         assertOutside(() -> service().update(ReservationTestStaff.owner(SHOP), RES_ID, update(AT, null)), "CLOSURE");
 
@@ -203,7 +202,7 @@ class ReservationBusinessHoursServiceTest {
     void updateWithoutTimeChange() {
         Reservation r = existing();
         lenient().when(repository.findByVehiclesAndStatusFrom(anyLong(), anyCollection(), any(), any())).thenReturn(List.of());
-        lenient().when(shopReader.findHoursConflict(anyLong(), any())).thenReturn(Optional.of(HoursConflictReason.CLOSED_DAY));
+        lenient().when(hours.findConflict(anyLong(), any())).thenReturn(Optional.of("CLOSED_DAY"));
 
         service().update(ReservationTestStaff.owner(SHOP), RES_ID, update(null, "메모만"));
         assertThat(r.getPurposeMemo()).isEqualTo("메모만");
@@ -213,7 +212,7 @@ class ReservationBusinessHoursServiceTest {
                 new ReservationCreateRequest.Purpose(null, null, "같은 일시"), null, null));
         assertThat(r.getPurposeMemo()).isEqualTo("같은 일시");
 
-        verify(shopReader, never()).findHoursConflict(anyLong(), any());
-        verify(shopReader, never()).lockHoursForBooking(anyLong());
+        verify(hours, never()).findConflict(anyLong(), any());
+        verify(hours, never()).lockForBooking(anyLong());
     }
 }

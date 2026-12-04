@@ -19,8 +19,8 @@ public interface ShopReader {
     Optional<BusinessCalendar> findCalendar(long shopId);
 
     /**
-     * 예약 일시가 운영시간에 걸리는 이유 (P2-E1 16·19). 운영시간 미설정이면 빈 값(제한 없음). 판정은 {@link BusinessCalendar#conflictAt} 한 곳이다.
-     * 호출한 쪽 트랜잭션의 일반 조회라 다른 저장을 잠그지 않는다.
+     * 예약 일시가 운영시간에 걸리는 이유 (P2-E1 16·19, screen이 예약 쪽 창구로 잇는다). 운영시간 미설정이면 빈 값(제한 없음). 판정은 {@link BusinessCalendar#conflictAt} 한 곳이다.
+     * 호출한 쪽 트랜잭션의 일반 조회라 다른 저장을 잠그지 않고, 운영시간은 관리 엔티티가 아니라 값으로 읽어 늘 커밋된 값이다.
      */
     Optional<HoursConflictReason> findHoursConflict(long shopId, LocalDateTime at);
 

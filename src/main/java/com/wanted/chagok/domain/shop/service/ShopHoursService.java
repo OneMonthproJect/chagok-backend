@@ -10,6 +10,7 @@ import com.wanted.chagok.domain.shop.dto.ShopTodayResponse;
 import com.wanted.chagok.domain.shop.entity.Shop;
 import com.wanted.chagok.domain.shop.entity.ShopBusinessHours;
 import com.wanted.chagok.domain.shop.entity.ShopClosure;
+import com.wanted.chagok.domain.shop.repository.HoursRow;
 import com.wanted.chagok.domain.shop.repository.ShopBusinessHoursRepository;
 import com.wanted.chagok.domain.shop.repository.ShopClosureRepository;
 import com.wanted.chagok.domain.shop.repository.ShopRepository;
@@ -89,14 +90,15 @@ public class ShopHoursService implements ShopHoursEditor {
 
     /** {@link com.wanted.chagok.domain.shop.api.ShopReader#findCalendar} 구현. 미설정이면 빈 값. */
     Optional<BusinessCalendar> calendar(long shopId) {
-        List<ShopBusinessHours> rows = sortedRows(shopId);
+        // 관리 엔티티가 아니라 값으로 읽는다(HoursRow) — 19가 공유 잠금 뒤 다시 볼 때 1차 캐시가 70의 새 값을 가리지 않게
+        List<HoursRow> rows = hoursRepository.findRowsByShopId(shopId);
         if (rows.size() != WEEK.length) {
             return Optional.empty();
         }
         Map<DayOfWeek, BusinessCalendar.Day> days = new EnumMap<>(DayOfWeek.class);
-        for (ShopBusinessHours row : rows) {
-            days.put(row.getWeekday(), new BusinessCalendar.Day(row.isClosed(), row.getOpenTime(), row.getCloseTime(),
-                row.getBreakStart(), row.getBreakEnd()));
+        for (HoursRow row : rows) {
+            days.put(row.weekday(), new BusinessCalendar.Day(row.closed(), row.openTime(), row.closeTime(), row.breakStart(),
+                row.breakEnd()));
         }
         Map<LocalDate, String> closures = new LinkedHashMap<>();
         for (ShopClosure c : closureRepository.findByShopIdAndClosureDateGreaterThanEqualOrderByClosureDateAsc(shopId, today())) {

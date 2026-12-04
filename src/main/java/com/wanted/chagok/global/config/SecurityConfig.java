@@ -163,6 +163,10 @@ public class SecurityConfig {
                 // 48 보관 기간 경과 고객 목록·49 익명화도 사장만(정비사 403 FORBIDDEN, 08 8.4·K8). /api/** 규칙보다 먼저 둔다
                 .requestMatchers(HttpMethod.GET, "/api/customers/retention-due").hasRole("OWNER")
                 .requestMatchers(HttpMethod.POST, "/api/customers/*/anonymize").hasRole("OWNER")
+                // 77~81 부품 등록·수정·사용 안 함·다시 쓰기·입출고는 사장만(정비사 403, chagok-docs#335 E4 계약 4장). 75·76·82 조회는 /api/** 규칙
+                .requestMatchers(HttpMethod.POST, "/api/parts", "/api/parts/*/deactivate", "/api/parts/*/activate",
+                    "/api/parts/*/movements").hasRole("OWNER")
+                .requestMatchers(HttpMethod.PATCH, "/api/parts/*").hasRole("OWNER")
                 // 62~65 문자 템플릿(조회·수정·되돌리기·미리보기)은 사장만(정비사 403 FORBIDDEN, P2-A2). 문자 초안 28은 둘 다. /api/** 규칙보다 먼저 둔다
                 .requestMatchers("/api/message-templates/**").hasRole("OWNER")
                 // P2-E1 68 사업장정보 저장·70 운영시간 저장·71·72 임시 휴무·73 주소 검색은 사장만(정비사 403, chagok-docs#335 E1 계약 2장).

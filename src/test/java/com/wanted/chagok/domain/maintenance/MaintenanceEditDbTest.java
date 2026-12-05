@@ -92,7 +92,7 @@ class MaintenanceEditDbTest {
     private long savedRecord() {
         service.saveVisit(shopA, mechanicA, vehicleA, new VisitSaveRequest(today.minusDays(1), 50_000, null, null,
             List.of(new RecordInput(oil, RecordType.REPLACE, null, null, null, null),
-                new RecordInput(filter, RecordType.INSPECT, null, null, null, null))));
+                new RecordInput(filter, RecordType.INSPECT, null, null, null, null)), null));
         em.flush();
         em.clear();
         return jdbc.queryForObject("SELECT id FROM maintenance_record WHERE vehicle_id = ? AND service_item_id = ?",

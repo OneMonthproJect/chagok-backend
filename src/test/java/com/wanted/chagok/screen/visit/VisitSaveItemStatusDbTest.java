@@ -82,7 +82,7 @@ class VisitSaveItemStatusDbTest {
 
         maintenance.saveVisit(shop, staff, vehicle, new VisitSaveRequest(today, 55_000, null, null, List.of(
             new RecordInput(oil, RecordType.REPLACE, null, null, null, null),
-            new RecordInput(filter, RecordType.INSPECT, "확인", null, null, null))));
+            new RecordInput(filter, RecordType.INSPECT, "확인", null, null, null)), null));
 
         assertThat(statusOf(oil)).isEqualTo(ItemStatus.AHEAD);
         assertThat(statusOf(filter)).isEqualTo(ItemStatus.UNKNOWN);

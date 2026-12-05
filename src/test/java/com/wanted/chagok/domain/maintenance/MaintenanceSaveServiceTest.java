@@ -76,7 +76,9 @@ class MaintenanceSaveServiceTest {
 
     private MaintenanceService service() {
         Clock clock = Clock.fixed(Instant.parse("2026-11-25T03:00:00Z"), ZoneId.of("Asia/Seoul"));
-        return new MaintenanceService(repository, revisions, customers, vehicleWriter, items, staff, clock);
+        return new MaintenanceService(repository, revisions, customers, vehicleWriter, items, staff,
+            org.mockito.Mockito.mock(com.wanted.chagok.domain.part.api.PartUsageWriter.class),
+            org.mockito.Mockito.mock(com.wanted.chagok.domain.part.api.PartUsageReader.class), clock);
     }
 
     private void ownedVehicle(Integer modelYear, Integer latestMileage) {
@@ -90,7 +92,7 @@ class MaintenanceSaveServiceTest {
 
     private static VisitSaveRequest request(LocalDate date, Integer mileage, Integer modelYear, RecordInput... rows) {
         return new VisitSaveRequest(date, mileage, modelYear == null ? null : new VehicleInput(modelYear), null,
-            List.of(rows));
+            List.of(rows), null);
     }
 
     private static void assertInvalid(Throwable e, String... fields) {
@@ -177,7 +179,7 @@ class MaintenanceSaveServiceTest {
     }
 
     private static VisitSaveRequest withMechanic(Long mechanicId, RecordInput... rows) {
-        return new VisitSaveRequest(TODAY, 55_000, null, mechanicId, List.of(rows));
+        return new VisitSaveRequest(TODAY, 55_000, null, mechanicId, List.of(rows), null);
     }
 
     @SuppressWarnings("unchecked")
@@ -222,7 +224,7 @@ class MaintenanceSaveServiceTest {
 
         service().saveVisit(SHOP, STAFF, VEHICLE, new VisitSaveRequest(TODAY, null, null, null, List.of(
             new RecordInput(3L, RecordType.EXTERNAL, null, LocalDate.parse("2026-10-01"), null, null),
-            record(4, RecordType.DECLINE, null))));
+            record(4, RecordType.DECLINE, null)), null));
 
         assertThat(savedRows().get(0).getMileage()).isNull();
     }

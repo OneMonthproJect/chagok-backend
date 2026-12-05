@@ -44,10 +44,10 @@ class ArchitectureTest {
         "account", new String[] {"shop"},
         "customer", new String[] {},
         "item", new String[] {},
-        "maintenance", new String[] {"customer", "item", "account"},
+        "maintenance", new String[] {"customer", "item", "account", "part"}, // part.api: 방문에 쓴 부품·재고 반영 (API 12 parts·83·84, chagok-docs#335 E4 2차, #235)
         "reservation", new String[] {"customer", "item", "account", "contact"}, // account.api: 담당 정비사 검증 (CONVENTIONS 3장, D-51, #35) · contact.api: 「예약함」 연락 → 예약 연결(P2-E2 3단계, FK reservation.contact_log_id 방향과 같음)
         "contact", new String[] {"customer"}, // customer.api: 고객 소속 확인 (chagok-docs#263 결정 (a), #138)
-        "part", new String[] {"account"}, // account.api: 재고 이력의 직원 이름(FK stock_movement.staff_id, chagok-docs#335 E4, #235)
+        "part", new String[] {"account", "customer"}, // account.api: 재고 이력의 직원 이름(FK stock_movement.staff_id), customer.api: 정비 사용 이력의 차량 번호(FK stock_movement.vehicle_id) (chagok-docs#335 E4, #235)
         "cycle", new String[] {}
     );
 

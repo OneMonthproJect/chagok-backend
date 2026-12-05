@@ -85,7 +85,7 @@ class MaintenanceSaveDbTest {
 
     private static VisitSaveRequest request(LocalDate date, Integer mileage, Integer modelYear, RecordInput... rows) {
         return new VisitSaveRequest(date, mileage, modelYear == null ? null : new VehicleInput(modelYear), null,
-            List.of(rows));
+            List.of(rows), null);
     }
 
     private long count(String table, long vehicleId) {
@@ -160,7 +160,7 @@ class MaintenanceSaveDbTest {
         service.saveVisit(shopA, staffA, vehicleA, new VisitSaveRequest(today, 55_000, null, mechanic, List.of(
             new RecordInput(oil, RecordType.EXTERNAL, "다른 곳에서 교체", externalDate, 48_000, null),
             rec(filter, RecordType.DECLINE, "다음에 하기로 함"),
-            new RecordInput(insertItem(shopA, "WIPER", "와이퍼", 3), RecordType.INSPECT, null, null, null, "CAUTION"))));
+            new RecordInput(insertItem(shopA, "WIPER", "와이퍼", 3), RecordType.INSPECT, null, null, null, "CAUTION")), null));
         em.flush();
 
         List<Map<String, Object>> rows = jdbc.queryForList(
@@ -192,7 +192,7 @@ class MaintenanceSaveDbTest {
         long staffOfB = jdbc.queryForObject("SELECT id FROM staff WHERE shop_id = ?", Long.class, shopB);
         for (long mechanic : new long[] {staffOfB, 999_999L}) {
             assertThatThrownBy(() -> service.saveVisit(shopA, staffA, vehicleA, new VisitSaveRequest(today, 55_000,
-                null, mechanic, List.of(rec(oil, RecordType.REPLACE, null)))))
+                null, mechanic, List.of(rec(oil, RecordType.REPLACE, null)), null)))
                 .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT));
         }
         em.flush();

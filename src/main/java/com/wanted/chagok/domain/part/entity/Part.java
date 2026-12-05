@@ -29,14 +29,13 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
  * <p>현재고는 입출고({@link #move})로만 바뀌고 그때마다 {@link StockMovement}가 한 줄 남는다(서비스가 함께 저장). 사람이 바꾸는 것
  * (78 정보 수정·79·80 사용 안 함/다시 쓰기·81 입출고)은 {@code @Version}을 올린다(확정값 4). 재고 상태는 저장하지 않고
  * {@link #stockStatus()}로 계산한다. 삭제는 없다 — 사용 안 함(79)만.
+ *
+ * <p>{@code @DynamicUpdate}: UPDATE에 바뀐 칼럼만 쓴다. 정비 사용 차감(2차)은 version을 올리지 않으므로, 78·79·80이 읽은 뒤 차감이 먼저
+ * 커밋돼도 옛 {@code current_quantity}로 덮어써 차감이 사라지지 않게 한다({@code Staff}·{@code Shop}과 같은 방식, chagok-backend#247 리뷰).
+ * 2차의 정비 차감·보정(12·84)은 벌크 갱신({@code PartRepository#applyUsage})이라 이 전제를 그대로 쓴다.
  */
-/**
- * {@code @DynamicUpdate}: UPDATE에 바뀐 칼럼만 쓴다. 정비 차감·보정(12·84)은 {@code version}을 올리지 않고 벌크 갱신으로 현재고를 바꾸므로,
- * 사장이 읽어 둔 뒤 저장하는 78·79·80이 전체 칼럼을 쓰면 그 사이 커밋된 정비 차감을 옛 값으로 덮어쓴다(version이 그대로라 WHERE를 통과).
- * 78·79·80은 현재고·마지막 사용 시각을 바꾸지 않으므로 이 어노테이션이 있으면 그 칼럼은 쓰지 않는다(Staff와 같은 유형, #229).
- */
-@DynamicUpdate
 @Entity
+@DynamicUpdate
 @Table(name = "part")
 @EntityListeners(AuditingEntityListener.class)
 public class Part {

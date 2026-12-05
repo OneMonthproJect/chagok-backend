@@ -64,7 +64,7 @@ class AuthControllerTest {
     @Test
     @DisplayName("01 성공 응답이 08 예시와 같은 모양 (accessToken·tokenType·expiresIn·staff)")
     void loginResponseShape() throws Exception {
-        MeResponse staff = new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터", false, false, null);
+        MeResponse staff = new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터", false, false, null, false);
         when(authService.login(eq(new LoginRequest("owner_a", "1234")), any()))
             .thenReturn(new LoginResponse("token-value", "Bearer", 43_200, staff));
 
@@ -185,7 +185,7 @@ class AuthControllerTest {
     void meResponseShape() throws Exception {
         LoginStaff login = new LoginStaff(1, 1, StaffRole.OWNER);
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(login, null, List.of()));
-        when(authService.me(login)).thenReturn(new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터", false, false, null));
+        when(authService.me(login)).thenReturn(new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터", false, false, null, false));
 
         mvc.perform(get("/api/me"))
             .andExpect(status().isOk())
@@ -204,7 +204,7 @@ class AuthControllerTest {
     void dtoToStringHidesSecrets() {
         LoginRequest request = new LoginRequest("owner_a", "super-secret-pw");
         LoginResponse login = new LoginResponse("staff-token-value", "Bearer", 43_200,
-            new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터", false, false, null));
+            new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터", false, false, null, false));
         AdminLoginResponse admin = new AdminLoginResponse("admin-token-value", "Bearer", 43_200, new AdminInfo(1, "운영관리자", "ADMIN"));
 
         assertThat(request.toString()).doesNotContain("super-secret-pw").contains("owner_a");

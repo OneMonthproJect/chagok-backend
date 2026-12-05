@@ -30,12 +30,12 @@ public class CustomerController {
     @PatchMapping("/{customerId}")
     public ApiResponse<CustomerUpdateResponse> update(@CurrentStaff LoginStaff staff, @PathVariable long customerId,
         @Valid @RequestBody CustomerUpdateRequest request) {
-        return ApiResponse.ok(customerService.updateCustomer(staff.shopId(), customerId, request));
+        return ApiResponse.ok(customerService.updateCustomer(staff.shopId(), staff.staffId(), customerId, request));
     }
 
     @PostMapping
     public ApiResponse<CustomerCreateResponse> register(@CurrentStaff LoginStaff staff,
         @Valid @RequestBody CustomerCreateRequest request) {
-        return ApiResponse.ok(customerService.register(staff.shopId(), request));
+        return ApiResponse.ok(customerService.register(staff.shopId(), staff.staffId(), request));
     }
 }

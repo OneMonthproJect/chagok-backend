@@ -79,7 +79,7 @@ class AuthServiceTest {
         service = new AuthService(staffRepository, adminRepository, shopReader, encoder, new JwtIssuer(secret, clock),
             accountStatusService, new TermsPolicy(TERMS_VERSION),
             new LoginAttemptLimiter(clock, 1_000_000, Duration.ofMinutes(5), Duration.ofMinutes(15), 1_000_000, Duration.ofMinutes(1), 10_000));
-        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", "02-000-0000", false)));
+        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", "02-000-0000", false, true)));
     }
 
     private Staff staff(long id, long shopId, String loginId, String rawPassword, String name, StaffRole role) {
@@ -123,7 +123,7 @@ class AuthServiceTest {
 
         assertThat(response.tokenType()).isEqualTo("Bearer");
         assertThat(response.expiresIn()).isEqualTo(43_200);
-        assertThat(response.staff()).isEqualTo(new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터", false, false, null));
+        assertThat(response.staff()).isEqualTo(new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터", false, false, null, false));
         Jwt jwt = decoder.decode(response.accessToken());
         assertThat(TokenClaims.principalOf(jwt)).contains(new LoginStaff(1, 1, StaffRole.OWNER));
         assertThat(jwt.getExpiresAt()).isEqualTo(NOW.plusSeconds(43_200));
@@ -133,7 +133,7 @@ class AuthServiceTest {
     @DisplayName("01 정지된 정비소: 비밀번호가 맞아도 403 SHOP_SUSPENDED, 비밀번호가 틀리면 LOGIN_FAILED (정지 여부를 알려 주지 않는다)")
     void suspendedShopBlocksLoginOnlyAfterPasswordCheck() {
         givenOwner();
-        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", "02-000-0000", true)));
+        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", "02-000-0000", true, true)));
 
         assertThatThrownBy(() -> service.login(new LoginRequest("owner_a", "1234"), IP))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.SHOP_SUSPENDED));
@@ -151,7 +151,7 @@ class AuthServiceTest {
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.ACCOUNT_INACTIVE));
         assertLoginFailed(() -> service.login(new LoginRequest("mech_a", "wrong"), IP));
 
-        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", "02-000-0000", true)));
+        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", "02-000-0000", true, true)));
         assertThatThrownBy(() -> service.login(new LoginRequest("mech_a", "1234"), IP))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.SHOP_SUSPENDED));
     }
@@ -276,7 +276,7 @@ class AuthServiceTest {
 
         MeResponse me = service.me(new LoginStaff(1, 1, StaffRole.OWNER));
 
-        assertThat(me).isEqualTo(new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터", false, false, null));
+        assertThat(me).isEqualTo(new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터", false, false, null, false));
         verify(staffRepository).findByIdAndShopId(1L, 1L);
         verify(staffRepository, never()).findById(org.mockito.ArgumentMatchers.anyLong());
     }
@@ -386,7 +386,7 @@ class AuthServiceTest {
     @DisplayName("D-97 01: 정지 정비소(비밀번호는 맞음)는 실패로 세지 않는다 — 6번 시도해도 429가 아니라 SHOP_SUSPENDED")
     void suspendedIsNotCounted() {
         givenOwner();
-        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", "02-000-0000", true)));
+        when(shopReader.findById(1L)).thenReturn(Optional.of(new ShopRef(1L, "차곡카센터", "02-000-0000", true, true)));
         AuthService limited = serviceWithDefaultLimits();
 
         for (int i = 0; i < 6; i++) {

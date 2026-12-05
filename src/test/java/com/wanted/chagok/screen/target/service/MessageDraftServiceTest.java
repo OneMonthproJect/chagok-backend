@@ -7,6 +7,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.wanted.chagok.domain.contact.api.MessageTemplateReader;
+import com.wanted.chagok.domain.contact.api.MessageTemplateVariables;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.customer.api.CustomerRef;
 import com.wanted.chagok.domain.cycle.api.ItemStatus;
@@ -34,7 +36,13 @@ class MessageDraftServiceTest {
     private final CustomerReader customerReader = mock(CustomerReader.class);
     private final ShopReader shopReader = mock(ShopReader.class);
     private final TargetService targetService = mock(TargetService.class);
-    private final MessageDraftService service = new MessageDraftService(customerReader, shopReader, targetService);
+    private final MessageTemplateReader templateReader = mock(MessageTemplateReader.class);
+    private final MessageDraftService service = new MessageDraftService(customerReader, shopReader, targetService,
+        templateReader);
+
+    {
+        when(templateReader.getCycleBodyOrDefault(SHOP)).thenReturn(MessageTemplateVariables.DEFAULT_CYCLE_BODY);
+    }
 
     private static CustomerRef customer(boolean consent) {
         return new CustomerRef(CUSTOMER, "김민수", "010-0000-0001", consent, List.of(), 0);
@@ -54,7 +62,7 @@ class MessageDraftServiceTest {
     @DisplayName("동의 고객: 응답은 {customerId, phone(전체), text}, 정비소명·연락처는 shop.api, 그 고객의 차량 줄만 문자에 들어간다")
     void builds() {
         when(customerReader.getOwnedCustomer(SHOP, CUSTOMER)).thenReturn(customer(true));
-        when(shopReader.findById(SHOP)).thenReturn(Optional.of(new ShopRef(SHOP, "차곡카센터", "02-1234-5678", false)));
+        when(shopReader.findById(SHOP)).thenReturn(Optional.of(new ShopRef(SHOP, "차곡카센터", "02-1234-5678", false, true)));
         targets(target(CUSTOMER, 1, "12가0001"), target(999, 2, "99나9999"));
 
         MessageDraftResponse response = service.draft(SHOP, CUSTOMER);
@@ -96,5 +104,19 @@ class MessageDraftServiceTest {
             e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
 
         verify(shopReader, never()).findById(SHOP);
+    }
+
+    @Test
+    @DisplayName("저장된 템플릿 본문이 있으면 그 본문으로 만들고(변수 치환), 수신거부 줄은 맨 끝에 서버가 붙인다 (P2-A2)")
+    void usesTheStoredBody() {
+        when(customerReader.getOwnedCustomer(SHOP, CUSTOMER)).thenReturn(customer(true));
+        when(shopReader.findById(SHOP)).thenReturn(Optional.of(new ShopRef(SHOP, "차곡카센터", "02-1234-5678", false, true)));
+        when(templateReader.getCycleBodyOrDefault(SHOP)).thenReturn("{고객명}님, {정비소명}입니다.\n{차량목록}");
+        targets(target(CUSTOMER, 1, "12가0001"));
+
+        String text = service.draft(SHOP, CUSTOMER).text();
+
+        assertThat(text).startsWith("김민수님, 차곡카센터입니다.\n\n12가0001")
+            .endsWith("\n\n수신을 원하지 않으시면 02-1234-5678로 알려 주세요");
     }
 }

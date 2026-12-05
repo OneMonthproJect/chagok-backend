@@ -1,5 +1,7 @@
 package com.wanted.chagok.domain.customer.service;
 
+import com.wanted.chagok.domain.customer.api.ConsentHistoryEntry;
+import com.wanted.chagok.domain.customer.api.ConsentSource;
 import com.wanted.chagok.domain.customer.api.CustomerPage;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.customer.api.CustomerRef;
@@ -19,7 +21,9 @@ import com.wanted.chagok.domain.customer.dto.VehicleModelListResponse;
 import com.wanted.chagok.domain.customer.dto.VehicleUpdateRequest;
 import com.wanted.chagok.domain.customer.dto.VehicleUpdateResponse;
 import com.wanted.chagok.domain.customer.entity.Customer;
+import com.wanted.chagok.domain.customer.entity.CustomerConsentHistory;
 import com.wanted.chagok.domain.customer.entity.Vehicle;
+import com.wanted.chagok.domain.customer.repository.CustomerConsentHistoryRepository;
 import com.wanted.chagok.domain.customer.repository.CustomerRepository;
 import com.wanted.chagok.domain.customer.repository.VehicleRepository;
 import com.wanted.chagok.global.error.BusinessException;
@@ -58,11 +62,14 @@ public class CustomerService implements CustomerReader, CustomerWriter {
 
     private final CustomerRepository customers;
     private final VehicleRepository vehicles;
+    private final CustomerConsentHistoryRepository consentHistories;
     private final Clock clock;
 
-    public CustomerService(CustomerRepository customers, VehicleRepository vehicles, Clock clock) {
+    public CustomerService(CustomerRepository customers, VehicleRepository vehicles,
+                           CustomerConsentHistoryRepository consentHistories, Clock clock) {
         this.customers = customers;
         this.vehicles = vehicles;
+        this.consentHistories = consentHistories;
         this.clock = clock;
     }
 
@@ -205,11 +212,12 @@ public class CustomerService implements CustomerReader, CustomerWriter {
 
     /** API 06. 고객과 첫 차량을 한 트랜잭션으로 저장한다. 차량번호 중복은 막지 않는다 (04 F-CUS-02). */
     @Transactional
-    public CustomerCreateResponse register(long shopId, CustomerCreateRequest request) {
+    public CustomerCreateResponse register(long shopId, long staffId, CustomerCreateRequest request) {
         CustomerCreateRequest.VehicleInput input = request.vehicle();
         checkModelYearUpperBound(input.modelYear(), "vehicle.modelYear");
         Customer customer = customers.save(
             Customer.register(shopId, request.name(), request.phone(), request.consent()));
+        recordConsent(customer, staffId, ConsentSource.REGISTER); // 등록 때 1행 (P2-B5)
         Vehicle vehicle = vehicles.save(Vehicle.register(shopId, customer.getId(), input.plateNumber(),
             input.model(), input.modelYear(), input.mileage()));
         return new CustomerCreateResponse(customer.getId(), vehicle.getId());
@@ -245,12 +253,16 @@ public class CustomerService implements CustomerReader, CustomerWriter {
      * 판정과 저장 사이에 상태가 바뀌지 않는다(차량을 잠그지 않아 49의 차량 → 고객 잠금 순서와 서로 기다리지 않는다).
      */
     @Transactional
-    public CustomerUpdateResponse updateCustomer(long shopId, long customerId, CustomerUpdateRequest request) {
+    public CustomerUpdateResponse updateCustomer(long shopId, long staffId, long customerId, CustomerUpdateRequest request) {
         Customer customer = lockOwnedCustomer(shopId, customerId);
         customer.requireEditable(); // 익명화된 고객은 고치지 못한다(지운 이름·연락처가 되살아나지 않게). version 비교보다 먼저
         customer.requireVersion(request.version());
+        boolean consentBefore = customer.isConsent();
         customer.update(request.name(), request.phone(), request.consent());
         customers.saveAndFlush(customer);
+        if (customer.isConsent() != consentBefore) { // 동의가 실제로 바뀔 때만 1행 (P2-B5)
+            recordConsent(customer, staffId, ConsentSource.UPDATE);
+        }
         return CustomerUpdateResponse.of(customer);
     }
 
@@ -297,10 +309,24 @@ public class CustomerService implements CustomerReader, CustomerWriter {
         return BusinessException.invalidField(field, MIN_MODEL_YEAR + "년부터 " + maxYear + "년까지 입력할 수 있습니다.");
     }
 
+    /** 동의 이력 1행. 고객 저장과 같은 트랜잭션이라 함께 롤백된다. 값은 저장한 고객의 지금 동의 값이다. */
+    private void recordConsent(Customer customer, long staffId, ConsentSource source) {
+        consentHistories.save(CustomerConsentHistory.of(customer.getShopId(), customer.getId(), customer.isConsent(),
+            LocalDateTime.now(clock), staffId, source));
+    }
+
     /** 고객이 우리 정비소 것인지 확인한다. 없거나 남의 정비소 것이면 같은 404 (D-12). 차량 추가(API 08)·차량 상세(API 09)와 읽기 계약 {@code getOwnedCustomer}가 쓴다. */
     public Customer getOwned(long shopId, long customerId) {
         return customers.findByIdAndShopId(customerId, shopId)
             .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+    }
+
+    @Override
+    public List<ConsentHistoryEntry> findConsentHistory(long shopId, long customerId) {
+        getOwned(shopId, customerId);
+        return consentHistories.findByShopIdAndCustomerIdOrderByChangedAtDescIdDesc(shopId, customerId).stream()
+            .map(h -> new ConsentHistoryEntry(h.isConsent(), h.getChangedAt(), h.getSource(), h.getChangedByStaffId()))
+            .toList();
     }
 
     @Override
@@ -344,6 +370,15 @@ public class CustomerService implements CustomerReader, CustomerWriter {
         }
         return new HashMap<>(vehicles.findWorkableSummaries(shopId, vehicleIds).stream()
             .collect(Collectors.toMap(VehicleSummary::vehicleId, Function.identity())));
+    }
+
+    @Override
+    public Map<Long, VehicleRef> findVehicleRefs(long shopId, Collection<Long> vehicleIds) {
+        if (vehicleIds == null || vehicleIds.isEmpty()) {
+            return Map.of();
+        }
+        return new HashMap<>(vehicles.findByShopIdAndIdIn(shopId, vehicleIds).stream()
+            .collect(Collectors.toMap(Vehicle::getId, CustomerService::toVehicleRef)));
     }
 
     @Override
@@ -425,8 +460,9 @@ public class CustomerService implements CustomerReader, CustomerWriter {
 
     @Override
     @Transactional
-    public LocalDateTime anonymizeCustomer(long shopId, long customerId) {
+    public LocalDateTime anonymizeCustomer(long shopId, long staffId, long customerId) {
         Customer customer = lockOwnedCustomer(shopId, customerId);
+        boolean consentBefore = customer.isConsent();
         // 앱 Clock(ClockConfig)이 초 단위로 틱하므로 DB DATETIME에 저장한 값과 응답 값이 같다
         LocalDateTime now = LocalDateTime.now(clock);
         customer.anonymize(now);
@@ -435,6 +471,9 @@ public class CustomerService implements CustomerReader, CustomerWriter {
         // 고객·차량은 한 트랜잭션이고, 한쪽이라도 실패하면 함께 취소된다 (D-82)
         customers.saveAndFlush(customer);
         vehicles.saveAllAndFlush(owned);
+        if (consentBefore) { // 동의가 켜져 있었을 때만 철회 1행 (P2-B5)
+            recordConsent(customer, staffId, ConsentSource.ANONYMIZE);
+        }
         return now;
     }
 
@@ -488,6 +527,9 @@ public class CustomerService implements CustomerReader, CustomerWriter {
         customer.requireDeletable();
         vehicles.deleteAll(vehicles.findByShopIdAndCustomerIdInOrderByIdAsc(shopId, List.of(customerId)));
         vehicles.flush(); // 차량 → 고객 순 (복합 FK RESTRICT)
+        // 동의 이력은 그 고객에 딸린 기록이라 고객과 함께 지운다(복합 FK RESTRICT, P2-B5). 이력은 삭제 가능 여부(45)를 막지 않는다
+        consentHistories.deleteAll(consentHistories.findByShopIdAndCustomerIdOrderByChangedAtDescIdDesc(shopId, customerId));
+        consentHistories.flush();
         customers.delete(customer);
         customers.flush();
     }

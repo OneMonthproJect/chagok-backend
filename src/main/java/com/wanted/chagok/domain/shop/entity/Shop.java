@@ -9,7 +9,10 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import org.hibernate.annotations.DynamicUpdate;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
@@ -57,6 +60,31 @@ public class Shop {
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    // ---- P2-E1 (V8 #254, chagok-docs#335 issuecomment-7382745373): 사장이 채우는 사업장정보·운영시간 상태 ----
+
+    // 대표자 성명·전화번호. V8 이전 정비소는 NULL이고 「누락」으로 보인다(값을 지어내지 않음)
+    @Column(name = "owner_name", length = 30)
+    private String ownerName;
+
+    @Column(name = "owner_phone", length = 20)
+    private String ownerPhone;
+
+    // 사업장정보(68·관리자 54) version. 행을 잠근 뒤 비교·증가한다(JPA @Version 아님 — 운영시간 version과 따로 센다)
+    @Column(name = "profile_version", nullable = false)
+    private int profileVersion;
+
+    // 운영시간(70) version
+    @Column(name = "hours_version", nullable = false)
+    private int hoursVersion;
+
+    // 운영시간을 처음 저장한 날(과거 소급 없음). 미설정이면 NULL
+    @Column(name = "hours_effective_from")
+    private LocalDate hoursEffectiveFrom;
+
+    // 필수정보(6칸 + 7개 요일) 완료 시각. 한 번 남으면 지우지 않는다(필수 칸은 비울 수 없다)
+    @Column(name = "profile_completed_at")
+    private LocalDateTime profileCompletedAt;
+
     protected Shop() {
     }
 
@@ -87,8 +115,92 @@ public class Shop {
         this.shopAddress = shopAddress;
     }
 
-    private static String digitsOnly(String brn) {
-        return brn.replace("-", "");
+    /**
+     * 사업장정보 저장 (API 68, 사장): 여섯 칸을 바꾸고 사업장정보 version을 올린다. 형식·version·중복 확인은 호출하는 쪽이 행을 잠근 뒤 먼저 했다.
+     * 사업자등록번호는 32·54와 같이 숫자만 저장한다.
+     */
+    public void changeProfile(String name, String phone, String ownerName, String ownerPhone, String brn, String shopAddress) {
+        this.name = name;
+        this.phone = phone;
+        this.ownerName = ownerName;
+        this.ownerPhone = ownerPhone;
+        this.brn = digitsOnly(brn);
+        this.shopAddress = shopAddress;
+        this.profileVersion++;
+    }
+
+    /**
+     * 운영시간이 설정되었는가: 70이 정비소 행을 잠근 채 7개 요일을 저장할 때만 적용 시작일을 채우고 지우지 않는다. 잠금 읽기로 다시 읽은 행만 보고
+     * 판단하므로 68이 일반 조회 스냅샷(REPEATABLE READ)에 갇혀 방금 커밋된 운영시간을 놓치지 않는다.
+     */
+    public boolean isHoursConfigured() {
+        return hoursEffectiveFrom != null;
+    }
+
+    /** 운영시간 저장 (API 70): version을 올리고, 처음 저장이면 그날을 적용 시작일로 남긴다(과거 소급 없음). */
+    public void markHoursSaved(LocalDate today) {
+        this.hoursVersion++;
+        if (hoursEffectiveFrom == null) {
+            hoursEffectiveFrom = today;
+        }
+    }
+
+    /** 필수정보가 모두 찼으면 완료 시각을 한 번 남긴다. 이미 있으면 그대로다. */
+    public void completeProfileIfReady(boolean hoursConfigured, LocalDateTime now) {
+        if (profileCompletedAt == null && hoursConfigured && missingProfileFields().isEmpty()) {
+            profileCompletedAt = now;
+        }
+    }
+
+    /** 비어 있는 필수 칸 이름(계약 1장 {@code missingFields}의 앞 네 개). 정비소 이름·연락처는 32에서 늘 채워진다. */
+    public List<String> missingProfileFields() {
+        List<String> missing = new ArrayList<>();
+        if (isBlank(ownerName)) {
+            missing.add("ownerName");
+        }
+        if (isBlank(ownerPhone)) {
+            missing.add("ownerPhone");
+        }
+        if (isBlank(brn)) {
+            missing.add("brn");
+        }
+        if (isBlank(shopAddress)) {
+            missing.add("shopAddress");
+        }
+        return missing;
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    /** 사업자등록번호 정규화: 하이픈·공백을 뺀 숫자(저장·중복 비교에 같은 값을 쓴다, chagok-docs#349). */
+    public static String digitsOnly(String brn) {
+        return brn.replaceAll("[-\\s]", "");
+    }
+
+    public String getOwnerName() {
+        return ownerName;
+    }
+
+    public String getOwnerPhone() {
+        return ownerPhone;
+    }
+
+    public int getProfileVersion() {
+        return profileVersion;
+    }
+
+    public int getHoursVersion() {
+        return hoursVersion;
+    }
+
+    public LocalDate getHoursEffectiveFrom() {
+        return hoursEffectiveFrom;
+    }
+
+    public boolean isProfileCompleted() {
+        return profileCompletedAt != null;
     }
 
     public Long getId() {

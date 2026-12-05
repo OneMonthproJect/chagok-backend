@@ -3,12 +3,13 @@
 -- 직접 실행하지 않는다. db/seed/run-demo-seed.sh 로만 실행한다 (DB 이름 _demo, Flyway 적용, shop 비어 있음 확인).
 -- 원본: chagok-docs docs/07_data_ERD_DB설계서.md 7장 (7.1 정비소·계정, 7.2 A 고객·차량, 7.3 A 예약, 7.4 B, 7.5 기대값, 7.6 A 연락 기록)
 --       파일 끝의 「서비스 사용 점검용 보강」(chagok-backend#191)은 공식 시나리오 A·B 밖에서 화면·API를 눌러 보는 점검용 데이터다
--- 구조: V1__init.sql (chagok-backend#5) + V2__p0_remaining.sql (chagok-backend#31) + V3__p1_schema.sql(staff.active·contact_log, chagok-backend#134) + V4__p1_d56_schema.sql(customer.status·anonymized_at, chagok-backend#153). 이 파일은 테이블·칼럼을 만들지 않는다.
+-- 구조: V1__init.sql (chagok-backend#5) + V2__p0_remaining.sql (chagok-backend#31) + V3__p1_schema.sql(staff.active·contact_log, chagok-backend#134) + V4__p1_d56_schema.sql(customer.status·anonymized_at, chagok-backend#153) + V8__p2_expansion_schema.sql(shop 사업장정보·shop_business_hours, chagok-backend#232). 이 파일은 테이블·칼럼을 만들지 않는다.
 -- 규칙: db/seed/README.md
 --   - DELETE·TRUNCATE·DROP·ALTER·CREATE·UPDATE 문장 없음. 다시 넣으려면 시연 DB를 새로 만든다
 --   - 날짜는 모두 오늘(@today, 서울 날짜) 기준 상대값. created_at·updated_at 은 DB 기본값이 없으므로 모든 행에 직접 넣는다
 --   - 시연 계정 비밀번호는 BCrypt 해시로만 넣는다 (평문 없음). password_change_required = FALSE
 --   - 상태(미확인/여유/임박/도래)는 저장하지 않는다. 기록 날짜로 결과가 나온다
+--   - E1(P2, chagok-backend#232): shop 대표자·운영시간 시작일·필수정보 완료 시각 + shop_business_hours 정비소별 7행(월~일 09:00~19:00, 휴게 없음). 가짜 값, 7.5 기대값은 그대로
 --   - V2 칼럼: maintenance_record.updated_at(created_at 과 같은 값), 33아0008 점검 결과 CAUTION + 메모, shop.brn·shop_address(가짜 값), 진행중 예약 1건 (07 7.1~7.3)
 --
 -- id 순서: 빈 DB에 이 순서로 넣으면 08 JSON 예시의 id와 같다
@@ -55,12 +56,32 @@ VALUES ('admin', @pw, '운영관리자', @created_shop);
 
 -- 시드 정비소는 created_by_admin_id 가 NULL (07 3.2)
 -- brn(사업자등록번호)·shop_address(주소)는 시연용 가짜 값이다. 실제 번호·주소를 쓰지 않는다 (V2, 07 3.2·7.1)
-INSERT INTO shop (name, phone, brn, shop_address, status, created_by_admin_id, created_at)
-VALUES ('차곡카센터', '02-0000-0001', '0000000001', '서울특별시 시연구 차곡로 1 (시연용)', 'ACTIVE', NULL, @created_shop);
+INSERT INTO shop (name, phone, brn, shop_address, status, created_by_admin_id, created_at,
+                  owner_name, owner_phone, hours_effective_from, profile_completed_at)
+VALUES ('차곡카센터', '02-0000-0001', '0000000001', '서울특별시 시연구 차곡로 1 (시연용)', 'ACTIVE', NULL, @created_shop,
+        '박사장', '010-0000-0001', DATE(@created_shop), @created_shop);
 SET @shop_a = LAST_INSERT_ID();
-INSERT INTO shop (name, phone, brn, shop_address, status, created_by_admin_id, created_at)
-VALUES ('바른카센터', '02-0000-0002', '0000000002', '서울특별시 시연구 바른로 2 (시연용)', 'ACTIVE', NULL, @created_shop);
+INSERT INTO shop_business_hours (shop_id, weekday, closed, open_time, close_time, break_start, break_end, created_at, updated_at)
+VALUES (@shop_a, 'MONDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_a, 'TUESDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_a, 'WEDNESDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_a, 'THURSDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_a, 'FRIDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_a, 'SATURDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_a, 'SUNDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop);
+INSERT INTO shop (name, phone, brn, shop_address, status, created_by_admin_id, created_at,
+                  owner_name, owner_phone, hours_effective_from, profile_completed_at)
+VALUES ('바른카센터', '02-0000-0002', '0000000002', '서울특별시 시연구 바른로 2 (시연용)', 'ACTIVE', NULL, @created_shop,
+        '최사장', '010-0000-0002', DATE(@created_shop), @created_shop);
 SET @shop_b = LAST_INSERT_ID();
+INSERT INTO shop_business_hours (shop_id, weekday, closed, open_time, close_time, break_start, break_end, created_at, updated_at)
+VALUES (@shop_b, 'MONDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_b, 'TUESDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_b, 'WEDNESDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_b, 'THURSDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_b, 'FRIDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_b, 'SATURDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_b, 'SUNDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop);
 
 INSERT INTO staff (shop_id, login_id, password_hash, name, role, password_change_required, created_at)
 VALUES (@shop_a, 'owner_a', @pw, '박사장', 'OWNER', FALSE, @created_shop);

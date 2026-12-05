@@ -89,6 +89,7 @@ class MaintenanceEditConcurrencyDbTest {
         jdbc.update("DELETE FROM maintenance_record WHERE shop_id = ?", shop);
         jdbc.update("DELETE FROM service_item WHERE shop_id = ?", shop);
         jdbc.update("DELETE FROM vehicle WHERE shop_id = ?", shop);
+        jdbc.update("DELETE FROM customer_consent_history WHERE shop_id = ?", shop); // customer보다 먼저 (P2-B5 FK)
         jdbc.update("DELETE FROM customer WHERE shop_id = ?", shop);
         jdbc.update("DELETE FROM staff WHERE shop_id = ?", shop);
         jdbc.update("DELETE FROM shop WHERE id = ?", shop);

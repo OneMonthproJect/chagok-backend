@@ -25,4 +25,7 @@ public interface ShopInfoRules {
     /** 정비소 주소 1~200자 (07 3.2 {@code VARCHAR(200)}) */
     int ADDRESS_MAX = 200;
     String ADDRESS_SIZE = "200자 이하로 입력해 주세요.";
+    /** 대표자 성명 1~30자 (P2-E1 68, V8 {@code shop.owner_name VARCHAR(30)}) */
+    int OWNER_NAME_MAX = 30;
+    String OWNER_NAME_SIZE = "대표자 성명은 30자 이하로 입력해 주세요.";
 }

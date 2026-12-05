@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.wanted.chagok.domain.part.dto.MovementCreateRequest;
 import com.wanted.chagok.domain.part.dto.PartCreateRequest;
+import com.wanted.chagok.domain.part.entity.Part;
 import com.wanted.chagok.domain.part.service.PartService;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
+import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +26,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -47,6 +51,12 @@ class PartMoveConcurrencyDbTest {
 
     @Autowired
     private TransactionTemplate tx;
+
+    @Autowired
+    private PlatformTransactionManager txManager;
+
+    @Autowired
+    private EntityManager em;
 
     private long shop;
     private long staff;
@@ -141,5 +151,23 @@ class PartMoveConcurrencyDbTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    @DisplayName("78 정보 수정이 읽은 뒤 version을 올리지 않는 수량 변경(2차 정비 차감 자리)이 먼저 커밋돼도 현재고를 옛 값으로 덮어쓰지 않는다 (@DynamicUpdate)")
+    void infoChange_doesNotOverwriteQuantityChangedMeanwhile() {
+        TransactionTemplate other = new TransactionTemplate(txManager);
+        other.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        tx.executeWithoutResult(status -> {
+            Part p = em.find(Part.class, part); // 현재고 5를 읽은 상태
+            other.executeWithoutResult(s -> jdbc.update("UPDATE part SET current_quantity = 2 WHERE id = ?", part));
+            p.changeInfo(new Part.PartInfo(p.getPartNo(), "이름 바꿈", p.getCategory(), p.getManufacturer(), p.getSpec(),
+                p.getSafetyQuantity(), p.getLocation(), p.getSupplierName()));
+        });
+
+        assertThat(jdbc.queryForObject("SELECT current_quantity FROM part WHERE id = ?", BigDecimal.class, part))
+            .isEqualByComparingTo("2");
+        assertThat(jdbc.queryForObject("SELECT name FROM part WHERE id = ?", String.class, part)).isEqualTo("이름 바꿈");
     }
 }

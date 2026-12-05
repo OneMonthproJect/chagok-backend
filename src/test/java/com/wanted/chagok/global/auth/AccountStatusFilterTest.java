@@ -141,6 +141,20 @@ class AccountStatusFilterTest {
     }
 
     @Test
+    void 인코딩한_api_경로도_정비소_API로_보고_확인한다() throws Exception {
+        // chagok-backend#258: 적용 여부는 디코딩한 경로(Security·MVC와 같음), 허용 목록은 원문과 정확히 비교
+        status(AccountStatus.INACTIVE);
+        for (String path : new String[] {"/%61pi/customers", "/%61%70%69/me", "/a%70i/items"}) {
+            Result r = run("GET", path);
+            assertThat(r.passed()).as(path).isFalse();
+            assertThat(r.body()).contains("ACCOUNT_INACTIVE");
+        }
+        status(AccountStatus.PASSWORD_CHANGE_REQUIRED);
+        assertThat(run("GET", "/%61pi/me").passed()).as("허용 목록은 원문 비교 — 인코딩한 03은 열지 않음").isFalse();
+        assertThat(run("GET", "/api/me").passed()).isTrue();
+    }
+
+    @Test
     void api_밖_경로는_건너뛴다() throws Exception {
         status(AccountStatus.INACTIVE);
         assertThat(run("GET", "/actuator/health").passed()).isTrue();

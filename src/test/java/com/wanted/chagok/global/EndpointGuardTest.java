@@ -1,5 +1,6 @@
 package com.wanted.chagok.global;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -266,7 +267,7 @@ class EndpointGuardTest {
             .contentType(MediaType.APPLICATION_JSON).content(body)), 403, "FORBIDDEN");
         expectError(mvc.perform(patch("/api/parts/999999").header("Authorization", ownerToken())
             .contentType(MediaType.APPLICATION_JSON).content(body)), 404, "NOT_FOUND");
-        // 75·76·82 조회는 정비사도 쓴다(확정값 2 — 정비사는 S-08·S-11 부품 선택 칸에서 현재고를 본다). 서비스 관리자는 403(X18)
+        // 75·76·82 조회는 정비사도 쓴다(확정값 2 — 정비사는 S-08·S-11 부품 선택 칸에서 현재고를 본다). 서비스 관리자는 403(X16)
         mvc.perform(get("/api/parts").header("Authorization", mechanicToken())).andExpect(status().isOk());
         expectError(mvc.perform(get("/api/parts/999999").header("Authorization", mechanicToken())), 404, "NOT_FOUND");
         expectError(mvc.perform(get("/api/parts/999999/movements").header("Authorization", mechanicToken())),
@@ -309,5 +310,64 @@ class EndpointGuardTest {
         }
         expectError(mvc.perform(get("/api/vehicle-models").header("Authorization", adminToken())), 403, "FORBIDDEN");
         expectError(mvc.perform(get("/api/vehicle-models")), 401, "AUTH_REQUIRED");
+    }
+
+    @Test
+    @DisplayName("62~65 문자 템플릿은 사장만: 정비사·서비스 관리자 403, 토큰 없음 401, 사장은 보안을 통과 (P2-A2)")
+    void messageTemplates_ownerOnly() throws Exception {
+        String body = "{\"body\":\"{차량목록}\",\"version\":0}";
+        // 토큰 없음 401
+        expectError(mvc.perform(get("/api/message-templates")), 401, "AUTH_REQUIRED");
+        expectError(mvc.perform(put("/api/message-templates/CYCLE").contentType(MediaType.APPLICATION_JSON).content(body)),
+            401, "AUTH_REQUIRED");
+        expectError(mvc.perform(delete("/api/message-templates/CYCLE")), 401, "AUTH_REQUIRED");
+        expectError(postJson("/api/message-templates/preview", "{\"type\":\"CYCLE\",\"body\":\"{차량목록}\"}", null), 401,
+            "AUTH_REQUIRED");
+        // 정비사·서비스 관리자 403
+        for (String token : new String[] {mechanicToken(), adminToken()}) {
+            expectError(mvc.perform(get("/api/message-templates").header("Authorization", token)), 403, "FORBIDDEN");
+            expectError(mvc.perform(put("/api/message-templates/CYCLE").header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON).content(body)), 403, "FORBIDDEN");
+            expectError(mvc.perform(delete("/api/message-templates/CYCLE").header("Authorization", token)), 403, "FORBIDDEN");
+            expectError(postJson("/api/message-templates/preview", "{\"type\":\"CYCLE\",\"body\":\"{차량목록}\"}", token), 403,
+                "FORBIDDEN");
+        }
+        // 사장은 보안을 통과한다
+        mvc.perform(get("/api/message-templates").header("Authorization", ownerToken())).andExpect(status().isOk());
+        expectValidationError(postJson("/api/message-templates/preview", "{}", ownerToken()));
+        // 문자 초안 28은 정비사도 그대로 쓴다(보안을 통과해 없는 고객 404)
+        expectError(mvc.perform(get("/api/targets/999999/message-draft").header("Authorization", mechanicToken())), 404,
+            "NOT_FOUND");
+    }
+
+    @Test
+    @DisplayName("P2-E1 68·70·71·72·73은 사장만(정비사·서비스 관리자 403, 토큰 없음 401), 67·69는 사장·정비사 200·서비스 관리자 403 (chagok-docs#335 E1 계약 2장)")
+    void shopProfileE1_roles() throws Exception {
+        String[][] ownerOnly = {
+            {"PUT", "/api/shop/profile"}, {"PUT", "/api/shop/business-hours"}, {"POST", "/api/shop/closures"},
+            {"DELETE", "/api/shop/closures/2099-01-01"}, {"GET", "/api/shop/address-search?keyword=%EC%84%B8%EC%A2%85"}};
+        for (String[] api : ownerOnly) {
+            expectError(e1(api[0], api[1], null), 401, "AUTH_REQUIRED");
+            expectError(e1(api[0], api[1], mechanicToken()), 403, "FORBIDDEN");
+            expectError(e1(api[0], api[1], adminToken()), 403, "FORBIDDEN");
+        }
+        // 사장은 보안을 통과한다: 빈 본문 68 → 400, 없는 휴무 72 → 404
+        expectValidationError(e1("PUT", "/api/shop/profile", ownerToken()));
+        expectError(e1("DELETE", "/api/shop/closures/2099-01-01", ownerToken()), 404, "NOT_FOUND");
+        for (String token : new String[] {ownerToken(), mechanicToken()}) {
+            mvc.perform(get("/api/shop/profile").header("Authorization", token)).andExpect(status().isOk());
+            mvc.perform(get("/api/shop/business-hours").header("Authorization", token)).andExpect(status().isOk());
+        }
+        expectError(mvc.perform(get("/api/shop/profile").header("Authorization", adminToken())), 403, "FORBIDDEN");
+    }
+
+    private ResultActions e1(String method, String path, String token) throws Exception {
+        var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+            .request(org.springframework.http.HttpMethod.valueOf(method), java.net.URI.create(path))
+            .contentType(MediaType.APPLICATION_JSON).content("{}");
+        if (token != null) {
+            request.header("Authorization", token);
+        }
+        return mvc.perform(request);
     }
 }

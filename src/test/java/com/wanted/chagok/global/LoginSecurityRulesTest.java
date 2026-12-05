@@ -130,7 +130,7 @@ class LoginSecurityRulesTest {
     @DisplayName("03 /api/me: 토큰 없이 401(X10), 서비스 관리자 토큰은 403(X9), 사장 토큰이면 토큰의 계정으로 서비스를 부른다")
     void meRequiresShopAccountToken() throws Exception {
         when(authService.me(new LoginStaff(1, 1, StaffRole.OWNER)))
-            .thenReturn(new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터", false, false, null));
+            .thenReturn(new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터", false, false, null, false));
 
         expectError(mvc.perform(get("/api/me")), 401, "AUTH_REQUIRED");
         expectError(mvc.perform(get("/api/me").header("Authorization", adminToken())), 403, "FORBIDDEN");

@@ -4,7 +4,7 @@
 
 | 파일 | 내용 |
 |---|---|
-| `demo_seed.sql` | 시연 데이터. 07 7장 시드 구성대로 채움 (chagok-backend#9 V1, chagok-backend#94 V2 반영). 07이 바뀌면 DB 담당자가 같이 고친다. 적용 확인은 CI db-test의 `DemoSeedTest`·`DemoSeedBoostTest`(트랜잭션 롤백) |
+| `demo_seed.sql` | 시연 데이터. 07 7장 시드 구성대로 채움 (chagok-backend#9 V1, chagok-backend#94 V2 반영). E1 사업장 필수정보·운영시간 7행 포함(chagok-backend#232). 07이 바뀌면 DB 담당자가 같이 고친다. 적용 확인은 CI db-test의 `DemoSeedTest`·`DemoSeedBoostTest`(트랜잭션 롤백) |
 | `run-demo-seed.sh` | 안전 검사 후 `demo_seed.sql`을 실행하는 스크립트 |
 
 ## 규칙

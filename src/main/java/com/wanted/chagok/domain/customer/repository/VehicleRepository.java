@@ -19,6 +19,9 @@ public interface VehicleRepository extends JpaRepository<Vehicle, Long> {
     /** 재방문 집계(F-STAT-01)용: 그 정비소 차량 전부. */
     List<Vehicle> findByShopId(long shopId);
 
+    /** 운영 분석 차량 지표(P2-E3): 그 정비소의 그 차량들(다른 정비소 id는 빠진다 — shop_id 조건). */
+    List<Vehicle> findByShopIdAndIdIn(long shopId, Collection<Long> ids);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Vehicle> findForUpdateByIdAndShopId(Long id, long shopId);
 

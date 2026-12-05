@@ -82,7 +82,9 @@ class MaintenanceEditServiceTest {
 
     private MaintenanceService service() {
         Clock clock = Clock.fixed(Instant.parse("2026-11-25T03:00:00Z"), ZoneId.of("Asia/Seoul"));
-        return new MaintenanceService(repository, revisions, customers, vehicleWriter, items, staff, clock);
+        return new MaintenanceService(repository, revisions, customers, vehicleWriter, items, staff,
+            org.mockito.Mockito.mock(com.wanted.chagok.domain.part.api.PartUsageWriter.class),
+            org.mockito.Mockito.mock(com.wanted.chagok.domain.part.api.PartUsageReader.class), clock);
     }
 
     /** 담당 {@code MECHANIC_ID}가 저장한 기록 16. 항목 1(엔진오일), 방문 키는 고정. */

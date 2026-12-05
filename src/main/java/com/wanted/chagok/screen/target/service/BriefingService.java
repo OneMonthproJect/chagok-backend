@@ -6,8 +6,12 @@ import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.cycle.api.ItemStatus;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
+import com.wanted.chagok.domain.part.api.PartStockReader;
 import com.wanted.chagok.domain.reservation.api.ReservationReader;
 import com.wanted.chagok.domain.reservation.api.ReservationStat;
+import com.wanted.chagok.domain.shop.api.BusinessCalendar;
+import com.wanted.chagok.domain.shop.api.HoursConflictReason;
+import com.wanted.chagok.domain.shop.api.ShopReader;
 import com.wanted.chagok.screen.target.dto.BriefingResponse;
 import com.wanted.chagok.screen.target.dto.BriefingResponse.Task;
 import com.wanted.chagok.screen.target.dto.BriefingResponse.TaskItem;
@@ -19,9 +23,11 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
@@ -34,6 +40,9 @@ import org.springframework.transaction.annotation.Transactional;
  * 재점검·연락함은 14, 처리 필요는 reservation({@code findNeedsAction}, D-23), 유효 예약은 reservation({@code findActiveByVehicleIds}, D-22),
  * 방문은 maintenance({@code findVisitDates}), 취소 후 미재예약은 reservation({@code findCanceledNotRebooked}) 한 곳(58과 같은 규칙).
  * 업무 목록에는 활성 고객·활성 차량만 싣는다(비활성·익명화는 연락·예약할 수 없음). 연락처는 싣지 않는다.
+ *
+ * <p>P2-E2 확장(chagok-docs#335 issuecomment-7406155741, 더하기만): 노쇼 후 미예약은 같은 판정(reservation {@code findNoShowNotRebooked})
+ * + 연락 기록 제외, 재고 요약은 part({@code PartStockReader}, 75와 같은 경계), 7일 휴무는 shop({@code BusinessCalendar.conflictAt}, 16·19와 같은 판정).
  */
 @Service
 @Transactional(readOnly = true)
@@ -43,6 +52,9 @@ public class BriefingService {
     static final int RECENT_DAYS = 30;
     static final int LIST_LIMIT = 20;
     static final int SLOT_DAYS = 7;
+    /** 58 {@code reservations.byStatus}와 같은 5개 상태(08 0.4), 0이어도 싣는다 */
+    static final List<String> STATUSES = List.of("RESERVED", "IN_PROGRESS", "COMPLETED", "CANCELED", "NO_SHOW");
+    static final String TODAY_KEY = "TODAY_RESERVATIONS";
     static final String SLOT_HINT = "등록 예약이 적은 날에 재점검 방문을 제안해 볼 수 있습니다. 예약 가능 여부는 정비소 일정으로 확인하세요.";
 
     private final TargetService targetService;
@@ -50,15 +62,20 @@ public class BriefingService {
     private final ContactReader contactReader;
     private final CustomerReader customerReader;
     private final MaintenanceReader maintenanceReader;
+    private final PartStockReader partStockReader;
+    private final ShopReader shopReader;
     private final Clock clock;
 
     public BriefingService(TargetService targetService, ReservationReader reservationReader, ContactReader contactReader,
-                           CustomerReader customerReader, MaintenanceReader maintenanceReader, Clock clock) {
+                           CustomerReader customerReader, MaintenanceReader maintenanceReader, PartStockReader partStockReader,
+                           ShopReader shopReader, Clock clock) {
         this.targetService = targetService;
         this.reservationReader = reservationReader;
         this.contactReader = contactReader;
         this.customerReader = customerReader;
         this.maintenanceReader = maintenanceReader;
+        this.partStockReader = partStockReader;
+        this.shopReader = shopReader;
         this.clock = clock;
     }
 
@@ -68,6 +85,17 @@ public class BriefingService {
         LocalDateTime recentFrom = today.minusDays(RECENT_DAYS - 1L).atStartOfDay();
         LocalDateTime tomorrow = today.plusDays(1).atStartOfDay();
         Set<Long> customers = new HashSet<>();
+        // 최근 30일(오늘 포함) 예약·연락을 한 번씩 읽어 취소·노쇼 후속과 오늘 요약에 같이 쓴다
+        List<ReservationStat> recent = reservationReader.findStatsInPeriod(shopId, recentFrom, tomorrow);
+        List<ContactRef> recentContacts = contactReader.findContactsInPeriod(shopId, recentFrom, tomorrow);
+        List<ReservationStat> canceled = recent.stream().filter(ReservationStat::canceled).toList();
+        List<ReservationStat> noShows = recent.stream().filter(ReservationStat::noShow).toList();
+        Set<Long> followUpVehicles = new HashSet<>();
+        canceled.forEach(r -> followUpVehicles.add(r.vehicleId()));
+        noShows.forEach(r -> followUpVehicles.add(r.vehicleId()));
+        Map<Long, List<LocalDate>> visits = followUpVehicles.isEmpty() ? Map.of()
+            : maintenanceReader.findVisitDates(shopId, followUpVehicles);
+        BriefingResponse.Today todaySummary = today(today, recent, recentContacts);
 
         TargetListResponse targets = targetService.getTargets(shopId);
         Task due = notContacted(targets, ItemStatus.DUE, customers);
@@ -76,10 +104,29 @@ public class BriefingService {
             due,
             notContacted(targets, ItemStatus.SOON, customers),
             contactedNoReservation(shopId, customers),
-            canceledNotRebooked(shopId, recentFrom, tomorrow, customers),
-            new Task("TODAY_RESERVATIONS", reservationReader.findByDate(shopId, today).countExcludingCancelled(), 0,
-                "RESERVATION", "오늘 예약(취소 제외)", List.of()));
-        return new BriefingResponse(today, tasks, customers.size(), slots(shopId, today, due.count() > 0));
+            canceledNotRebooked(shopId, canceled, visits, customers),
+            noShowNotFollowed(shopId, noShows, visits, recentContacts, customers),
+            // 계약 1장: 오늘 예약 건수 = today.byStatus 합계 − CANCELED (같은 재료에서 센다)
+            new Task(TODAY_KEY, todaySummary.byStatus().values().stream().mapToInt(Integer::intValue).sum()
+                - todaySummary.byStatus().get("CANCELED"), 0, "RESERVATION", "오늘 예약(취소 제외)", List.of()));
+        PartStockReader.StockSummary stock = partStockReader.summarize(shopId);
+        return new BriefingResponse(today, todaySummary, tasks, topTask(tasks), customers.size(),
+            new BriefingResponse.Inventory(stock.total(), stock.out(), stock.low()), slots(shopId, today, due.count() > 0));
+    }
+
+    /** 예약 시각이 오늘인 예약의 상태별 건수(5개, 0 포함 — 58 {@code byStatus}와 같은 방식)와 연락 시각이 오늘인 연락 수(결과 무관) */
+    private static BriefingResponse.Today today(LocalDate today, List<ReservationStat> recent, List<ContactRef> recentContacts) {
+        Map<String, Integer> byStatus = new LinkedHashMap<>();
+        STATUSES.forEach(s -> byStatus.put(s, 0));
+        recent.stream().filter(r -> r.reservedAt().toLocalDate().equals(today))
+            .forEach(r -> byStatus.merge(r.status(), 1, Integer::sum));
+        int contacts = (int) recentContacts.stream().filter(c -> c.contactedAt().toLocalDate().equals(today)).count();
+        return new BriefingResponse.Today(byStatus, contacts);
+    }
+
+    /** 계약 3장: 업무 순서대로 건수가 0보다 큰 첫 업무(오늘 예약 제외), 모두 0이면 null */
+    private static String topTask(List<Task> tasks) {
+        return tasks.stream().filter(t -> !TODAY_KEY.equals(t.key()) && t.count() > 0).map(Task::key).findFirst().orElse(null);
     }
 
     private Task pastDue(long shopId) {
@@ -177,12 +224,10 @@ public class BriefingService {
     private static final String CONTACTED_REASON = "최근 30일 안 마지막 연락이 부재·연락함인데 그 뒤 예약이 생기지 않은 고객";
 
     /** 최근 30일 안 예약 시각의 취소 예약 차량 중 그 뒤 취소 아닌 예약·방문이 확인되지 않는 활성 차량(취소 처리 시각 미사용, ㉑ 전) */
-    private Task canceledNotRebooked(long shopId, LocalDateTime from, LocalDateTime toExclusive, Set<Long> customers) {
-        List<ReservationStat> canceled = reservationReader.findStatsInPeriod(shopId, from, toExclusive).stream()
-            .filter(ReservationStat::canceled).toList();
-        Set<Long> vehicleIds = canceled.stream().map(ReservationStat::vehicleId).collect(Collectors.toSet());
-        Map<Long, ReservationStat> notRebooked = vehicleIds.isEmpty() ? Map.of()
-            : reservationReader.findCanceledNotRebooked(shopId, canceled, maintenanceReader.findVisitDates(shopId, vehicleIds));
+    private Task canceledNotRebooked(long shopId, List<ReservationStat> canceled, Map<Long, List<LocalDate>> visits,
+                                     Set<Long> customers) {
+        Map<Long, ReservationStat> notRebooked = canceled.isEmpty() ? Map.of()
+            : reservationReader.findCanceledNotRebooked(shopId, canceled, visits);
         Map<Long, VehicleSummary> workable = customerReader.findWorkableVehicleSummaries(shopId, notRebooked.keySet());
         List<TaskItem> matched = notRebooked.values().stream()
             .filter(r -> workable.containsKey(r.vehicleId()))
@@ -197,7 +242,38 @@ public class BriefingService {
             matched.stream().limit(LIST_LIMIT).toList());
     }
 
-    /** 내일부터 7일의 날짜별 등록 예약 수(취소 제외). 영업시간·수용량이 없어 「예약 가능」이 아니라 「등록 예약이 적은 날」만 알린다 */
+    /**
+     * 노쇼 후 미예약 (P2-E2 확장 2장): 최근 30일 안 예약 시각의 노쇼 차량 중 그 뒤 예약·방문이 없고(reservation 판정 한 곳) 활성 고객의 활성 차량이며,
+     * 그 고객의 연락 기록 가운데 기준 노쇼 예약 시각과 같거나 늦은 것이 없는 차량. 연락 기록은 최근 30일 것으로 충분하다(기준 노쇼가 그 안에 있음).
+     * 목록은 기준 노쇼 예약 시각이 늦은 순(reservation 반환 순서 그대로).
+     */
+    private Task noShowNotFollowed(long shopId, List<ReservationStat> noShows, Map<Long, List<LocalDate>> visits,
+                                   List<ContactRef> recentContacts, Set<Long> customers) {
+        Map<Long, ReservationStat> notRebooked = noShows.isEmpty() ? Map.of()
+            : reservationReader.findNoShowNotRebooked(shopId, noShows, visits);
+        Map<Long, VehicleSummary> workable = customerReader.findWorkableVehicleSummaries(shopId, notRebooked.keySet());
+        Map<Long, LocalDateTime> lastContact = new HashMap<>();
+        recentContacts.forEach(c -> lastContact.merge(c.customerId(), c.contactedAt(), (a, b) -> a.isAfter(b) ? a : b));
+        List<TaskItem> matched = notRebooked.values().stream()
+            .filter(r -> workable.containsKey(r.vehicleId()))
+            .filter(r -> {
+                LocalDateTime contacted = lastContact.get(workable.get(r.vehicleId()).customerId());
+                return contacted == null || contacted.isBefore(r.reservedAt());
+            })
+            .map(r -> {
+                VehicleSummary v = workable.get(r.vehicleId());
+                return new TaskItem(null, v.customerId(), v.customerName(), v.vehicleId(), v.plateNumber(), r.reservedAt().toLocalDate());
+            })
+            .toList();
+        matched.forEach(item -> customers.add(item.customerId()));
+        return new Task("NO_SHOW_NOT_FOLLOWED", matched.size(), matched.size(), "VEHICLE",
+            "최근 30일 안 노쇼였는데 그 뒤 예약·방문·연락이 확인되지 않은 차량", matched.stream().limit(LIST_LIMIT).toList());
+    }
+
+    /**
+     * 내일부터 7일의 날짜별 등록 예약 수(취소 제외). 수용량이 없어 「예약 가능」이 아니라 「등록 예약이 적은 날」만 알린다.
+     * 운영시간을 설정한 정비소면 정기 휴무 요일·임시 휴무 날짜를 {@code closed}로 표시하고 「적은 날」에서 뺀다(확장 5장, 판정은 shop 한 곳).
+     */
     private BriefingResponse.Slots slots(long shopId, LocalDate today, boolean hasDue) {
         LocalDate first = today.plusDays(1);
         Map<LocalDate, Integer> counts = new TreeMap<>();
@@ -207,10 +283,19 @@ public class BriefingService {
         reservationReader.findStatsInPeriod(shopId, first.atStartOfDay(), first.plusDays(SLOT_DAYS).atStartOfDay()).stream()
             .filter(r -> !r.canceled())
             .forEach(r -> counts.merge(r.reservedAt().toLocalDate(), 1, Integer::sum));
-        int min = counts.values().stream().mapToInt(Integer::intValue).min().orElse(0);
-        List<LocalDate> lowest = counts.entrySet().stream().filter(e -> e.getValue() == min).map(Map.Entry::getKey).toList();
+        Optional<BusinessCalendar> calendar = shopReader.findCalendar(shopId);
         List<BriefingResponse.Day> days = counts.entrySet().stream()
-            .map(e -> new BriefingResponse.Day(e.getKey(), e.getValue())).toList();
+            .map(e -> new BriefingResponse.Day(e.getKey(), e.getValue(), closed(calendar, e.getKey()))).toList();
+        List<BriefingResponse.Day> open = days.stream().filter(d -> !d.closed()).toList();
+        int min = open.stream().mapToInt(BriefingResponse.Day::count).min().orElse(0);
+        List<LocalDate> lowest = open.stream().filter(d -> d.count() == min).map(BriefingResponse.Day::date).toList();
         return new BriefingResponse.Slots(days, lowest, hasDue ? SLOT_HINT : null);
+    }
+
+    /** 그날 하루가 쉬는 날인지 — 00:00 시각의 판정이 임시 휴무·정기 휴무면 그날 전체가 쉰다. 운영시간 미설정이면 false */
+    private static boolean closed(Optional<BusinessCalendar> calendar, LocalDate date) {
+        return calendar.flatMap(c -> c.conflictAt(date.atStartOfDay()))
+            .filter(reason -> reason == HoursConflictReason.CLOSURE || reason == HoursConflictReason.CLOSED_DAY)
+            .isPresent();
     }
 }

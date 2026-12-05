@@ -1,5 +1,6 @@
 package com.wanted.chagok.domain.shop.api;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
@@ -17,6 +18,12 @@ public interface ShopReader {
      * 임시 휴무는 오늘(서울) 이후만 담는다.
      */
     Optional<BusinessCalendar> findCalendar(long shopId);
+
+    /**
+     * 기간(양 끝 포함)의 날짜별 그날 적용된 운영시간 (API 58 영업시간 기준, chagok-backend#233). 지금 운영시간으로 지난 날짜를 판정하지 않는다 —
+     * 규칙은 {@link BusinessHoursHistory}. 운영시간 미설정이면 모든 날짜가 「모름」. 읽기만 하고 잠그지 않는다.
+     */
+    BusinessHoursHistory findHoursHistory(long shopId, LocalDate from, LocalDate to);
 
     /**
      * 예약 일시가 운영시간에 걸리는 이유 (P2-E1 16·19, screen이 예약 쪽 창구로 잇는다). 운영시간 미설정이면 빈 값(제한 없음). 판정은 {@link BusinessCalendar#conflictAt} 한 곳이다.

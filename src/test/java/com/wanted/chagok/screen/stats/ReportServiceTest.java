@@ -34,6 +34,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import com.wanted.chagok.domain.shop.api.BusinessHoursHistory;
+import com.wanted.chagok.domain.shop.api.ShopReader;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,12 +57,14 @@ class ReportServiceTest {
     private final MaintenanceReader maintenance = mock(MaintenanceReader.class);
     private final ItemReader items = mock(ItemReader.class);
     private final StaffReader staff = mock(StaffReader.class);
+    private final ShopReader shops = mock(ShopReader.class);
     private ReportService service;
 
     @BeforeEach
     void setUp() {
         service = new ReportService(reservations, contacts, customers, maintenance, items, staff,
-            new CustomerStatsService(customers, maintenance), clock);
+            new CustomerStatsService(customers, maintenance), shops, clock);
+        when(shops.findHoursHistory(anyLong(), any(), any())).thenReturn(BusinessHoursHistory.NONE);
         when(customers.findVehicleCustomerIds(SHOP)).thenReturn(Map.of());
         when(contacts.findContactsInPeriod(anyLong(), any(), any())).thenReturn(List.of());
         when(maintenance.countRecordsByItemAndType(anyLong(), any(), any())).thenReturn(List.of());
@@ -333,7 +337,7 @@ class ReportServiceTest {
         assertThat(c.get("CONTACTS").direction()).isEqualTo("SAME");
         assertThat(report.summaries()).extracting(ReportResponse.ChartSummary::chart).containsExactly(
             "TREND", "STATUS", "WEEKDAY_HOUR", "VISITS", "CONTACTS", "CANCELED_NOT_REBOOKED", "CANCELLATIONS", "ITEMS", "ASSIGNEES",
-            "NO_SHOWS", "MAINTENANCE", "VEHICLE_MODELS", "VEHICLE_BANDS"); // 2단계 노쇼·E3 요약은 뒤에 붙는다
+            "NO_SHOWS", "MAINTENANCE", "VEHICLE_MODELS", "VEHICLE_BANDS", "BUSINESS_HOURS"); // 2단계 노쇼·E3·E1 연동 요약은 뒤에 붙는다
         assertThat(report.summaries().get(0).sentences()).containsExactly(
             "이 기간 예약은 8건이고, 취소를 뺀 예약이 가장 많았던 날은 11월 24일(1건)입니다.", "직전 7일보다 예약이 3건 늘었습니다.");
     }

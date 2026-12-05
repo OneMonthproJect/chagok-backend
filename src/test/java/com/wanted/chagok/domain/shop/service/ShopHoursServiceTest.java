@@ -43,7 +43,7 @@ class ShopHoursServiceTest {
     // 2026-12-04 10:00 서울
     private final Clock clock = Clock.fixed(Instant.parse("2026-12-04T01:00:00Z"), ZoneId.of("Asia/Seoul"));
     private final ShopHoursService service = new ShopHoursService(shopRepository, hoursRepository, closureRepository,
-        mock(ShopChangeRecorder.class), clock);
+        mock(ShopChangeRecorder.class), mock(com.wanted.chagok.domain.shop.repository.ShopChangeLogRepository.class), clock);
 
     private static WeekdayHoursInput open(DayOfWeek day, String open, String close, String breakStart, String breakEnd) {
         return new WeekdayHoursInput(day.name(), false, open, close, breakStart, breakEnd);

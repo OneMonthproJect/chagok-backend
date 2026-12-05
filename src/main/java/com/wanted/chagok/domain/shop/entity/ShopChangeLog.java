@@ -83,4 +83,8 @@ public class ShopChangeLog {
     public String getAfterValue() {
         return afterValue;
     }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
 }

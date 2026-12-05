@@ -15,4 +15,7 @@ public interface ShopClosureRepository extends JpaRepository<ShopClosure, Long> 
     Optional<ShopClosure> findByShopIdAndClosureDate(Long shopId, LocalDate date);
 
     boolean existsByShopIdAndClosureDate(Long shopId, LocalDate date);
+
+    /** 기간 안(양 끝 포함) 임시 휴무 — 지난 날짜도 지울 수 없어 그대로 이력이다 (API 58) */
+    List<ShopClosure> findByShopIdAndClosureDateBetween(Long shopId, LocalDate from, LocalDate to);
 }

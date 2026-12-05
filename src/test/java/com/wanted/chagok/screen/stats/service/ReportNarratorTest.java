@@ -64,7 +64,7 @@ class ReportNarratorTest {
     void emptyReportOneSentenceEach() {
         List<ChartSummary> s = ReportNarrator.summarize(report(empty(), 0, List.of(), List.of(), List.of(), List.of(), false, 0, 0));
 
-        assertThat(s).hasSize(13).allSatisfy(x -> {
+        assertThat(s).hasSize(14).allSatisfy(x -> { // E1 연동 BUSINESS_HOURS가 14번째(미설정 → 한 문장)
             assertThat(x.sentences()).hasSize(1);
             assertThat(x.suggestionIds()).isEmpty();
         });
@@ -225,6 +225,65 @@ class ReportNarratorTest {
         return build(empty(), List.of(), List.of(), List.of(), List.of(), false,
             new ReportResponse.Cancellations(0, 0, 0, null, Map.of("SAME_DAY", 0L, "D1_2", 0L, "D3_7", 0L, "D8_PLUS", 0L), null, 0),
             contacts, suggestions, List.of());
+    }
+
+    /** 같은 응답에 영업시간 기준만 바꿔 끼운다(E1 연동) */
+    private static ReportResponse withHours(ReportResponse r, ReportResponse.BusinessHours b) {
+        return new ReportResponse(r.period(), r.previousPeriod(), r.reservations(), r.byDay(), r.byWeekday(), r.byHour(), r.byWeekdayHour(),
+            r.visits(), r.contacts(), r.canceledNotRebooked(), r.cancellations(), r.byAssignee(), r.byItem(), r.suggestions(), r.includesToday(),
+            r.comparison(), r.summaries(), r.byWeekdayHourOutcome(), r.noShows(), r.maintenance(), r.assigneeLoads(), r.vehicles(),
+            r.cancelReasons(), r.contactReservations(), b);
+    }
+
+    private static ReportResponse.BusinessHours hours(int known, int unknown, int open, long[] counts, Double[] averages, long outside,
+                                                      long rest, long closed) {
+        Map<String, Long> slots = ReportResponse.BusinessHours.zeroSlots();
+        slots.put("OUTSIDE_HOURS", outside);
+        slots.put("BREAK", rest);
+        slots.put("CLOSED_DAY", closed);
+        String[] names = {"MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"};
+        List<ReportResponse.BusinessWeekday> wd = new java.util.ArrayList<>();
+        for (int i = 0; i < 7; i++) {
+            wd.add(new ReportResponse.BusinessWeekday(names[i], averages[i] == null ? 0 : 1, counts[i], averages[i]));
+        }
+        return new ReportResponse.BusinessHours(true, LocalDate.of(2026, 11, 26), known, unknown, open, known - open, 0, slots, wd, List.of());
+    }
+
+    private static ChartSummary businessSummary(ReportResponse.BusinessHours b) {
+        ReportResponse base = report(empty(), 0, List.of(), List.of(), List.of(), List.of(), false, 0, 0);
+        List<ChartSummary> all = ReportNarrator.summarize(withHours(base, b));
+        assertThat(all.get(13).chart()).isEqualTo("BUSINESS_HOURS");
+        return all.get(13);
+    }
+
+    @Test
+    @DisplayName("E1 연동 BUSINESS_HOURS: 미설정·저장 전 기간이면 영업일 기준으로 보지 않았다는 한 문장")
+    void businessHoursNotApplied() {
+        assertThat(businessSummary(ReportResponse.BusinessHours.NOT_CONFIGURED).sentences())
+            .containsExactly("운영시간이 아직 설정되지 않아 영업일 기준으로 보지 않았습니다.");
+        ReportResponse.BusinessHours before = new ReportResponse.BusinessHours(true, LocalDate.of(2026, 12, 4), 0, 7, 0, 0, 0,
+            ReportResponse.BusinessHours.zeroSlots(), List.of(), List.of());
+        assertThat(businessSummary(before).sentences()).containsExactly("운영시간을 저장한 12월 4일 전 기간이라 영업일 기준으로 보지 않았습니다.");
+    }
+
+    @Test
+    @DisplayName("E1 연동 BUSINESS_HOURS: 영업일 평균이 가장 높은 요일(같으면 앞 요일) + 운영시간 밖 예약 → 없으면 저장 전 뺀 날 → 둘 다 없으면 한 문장")
+    void businessHoursSentences() {
+        Double[] avg = {1.5, 2.5, 2.5, null, 1.0, 0.0, null};
+        long[] cnt = {3, 5, 5, 0, 2, 0, 0};
+        assertThat(businessSummary(hours(7, 0, 5, cnt, avg, 1, 2, 1)).sentences()).containsExactly(
+            "영업일 5일 기준 하루 평균 예약은 화요일이 2.5건으로 가장 많습니다.",
+            "그날 운영시간 밖에 잡힌 예약이 4건 있습니다(영업시간 밖 1건 · 휴게 2건 · 휴무일 1건).");
+        assertThat(businessSummary(hours(5, 2, 5, cnt, avg, 0, 0, 0)).sentences()).containsExactly(
+            "영업일 5일 기준 하루 평균 예약은 화요일이 2.5건으로 가장 많습니다.",
+            "운영시간을 저장한 11월 26일 전 2일은 영업일 기준에서 뺐습니다.");
+        assertThat(businessSummary(hours(7, 0, 5, cnt, avg, 0, 0, 0)).sentences()).hasSize(1);
+        long[] few = {1, 1, 0, 0, 0, 0, 0};
+        assertThat(businessSummary(hours(7, 0, 5, few, avg, 0, 0, 0)).sentences())
+            .containsExactly("영업일 5일 동안 예약이 2건뿐이라 요일 쏠림은 판단하지 않습니다.");
+        assertThat(businessSummary(hours(7, 0, 5, new long[7], avg, 0, 0, 0)).sentences()).containsExactly("영업일 5일 동안 취소를 뺀 예약이 없습니다.");
+        assertThat(businessSummary(hours(2, 0, 0, new long[7], new Double[7], 0, 0, 0)).sentences())
+            .containsExactly("이 기간 운영시간을 아는 날은 모두 휴무일입니다.");
     }
 
     private static ReportResponse build(ReportResponse.Reservations res, List<ReportResponse.DayCount> days,

@@ -140,6 +140,84 @@ class InsightsDbTest {
     }
 
     @Test
+    @DisplayName("P2-E2 57 확장: 오늘 상태 5개·오늘 연락·노쇼 후 미예약(재예약·연락·31일 전 제외)·재고 요약(사용 안 함 제외, OUT·LOW 경계)·"
+        + "7일 휴무(정기·임시)가 실제 쿼리로 나오고 B 정비소 것은 섞이지 않는다")
+    void briefingExtensionOnlyOwnShop() {
+        Shop a = existingShop(shopA);
+        Shop b = existingShop(shopB);
+        // 오늘: A 완료 1·취소 1, 오늘 연락 1 / B 오늘 예약·노쇼·연락은 A에 섞이면 안 된다
+        reservation(a, a.vehicle1, today.atTime(0, 30), "COMPLETED");
+        reservation(a, a.vehicle2, today.atTime(23, 0), "CANCELED");
+        contact(shopA, a.customer, today.atTime(0, 5), a.staff);
+        reservation(b, b.vehicle2, today.atTime(10, 0), "RESERVED");
+        reservation(b, b.vehicle1, today.minusDays(1).atTime(10, 0), "NO_SHOW");
+        contact(shopB, customerOf(vehicleOfNewCustomer(shopB, "b-other")), today.atTime(0, 5), b.staff); // 노쇼 고객이 아닌 B 고객
+
+        // A 노쇼: 그대로 남음 / 뒤에 연락 / 뒤에 예약 등록 / 31일 전(범위 밖)
+        long kept = vehicleOfNewCustomer(shopA, "ns-keep");
+        reservation(a, kept, today.minusDays(5).atTime(10, 0), "NO_SHOW");
+        long contactedVehicle = vehicleOfNewCustomer(shopA, "ns-contact");
+        reservation(a, contactedVehicle, today.minusDays(4).atTime(10, 0), "NO_SHOW");
+        contact(shopA, customerOf(contactedVehicle), today.minusDays(3).atTime(10, 0), a.staff);
+        long rebookedVehicle = vehicleOfNewCustomer(shopA, "ns-rebook");
+        reservation(a, rebookedVehicle, today.minusDays(6).atTime(10, 0), "NO_SHOW");
+        jdbc.update("INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, assignee_staff_id, created_by_staff_id, created_at, updated_at) "
+            + "VALUES (?, ?, ?, 'RESERVED', ?, ?, NOW(), NOW())", shopA, rebookedVehicle, today.plusDays(3).atTime(10, 0), a.staff, a.staff);
+        long oldVehicle = vehicleOfNewCustomer(shopA, "ns-old");
+        reservation(a, oldVehicle, today.minusDays(30).atTime(10, 0), "NO_SHOW");
+        // 경계(자가 점검): 29일 전(범위 안 끝)은 남음 / 노쇼 날짜 뒤 방문이 있으면 빠짐 / 비활성 고객의 노쇼는 빠짐
+        long edgeVehicle = vehicleOfNewCustomer(shopA, "ns-edge");
+        reservation(a, edgeVehicle, today.minusDays(29).atTime(10, 0), "NO_SHOW");
+        long visitedVehicle = vehicleOfNewCustomer(shopA, "ns-visit");
+        reservation(a, visitedVehicle, today.minusDays(7).atTime(10, 0), "NO_SHOW");
+        record(a, visitedVehicle, today.minusDays(2), "REPLACE");
+        long inactiveVehicle = vehicleOfNewCustomer(shopA, "ns-inactive");
+        reservation(a, inactiveVehicle, today.minusDays(3).atTime(10, 0), "NO_SHOW");
+        jdbc.update("UPDATE customer SET status = 'INACTIVE' WHERE id = ?", customerOf(inactiveVehicle));
+
+        // 재고: A 품절 1·부족 2(현재고 = 안전재고 포함)·정상 1(안전재고 0이면 부족 없음)·사용 안 함 품절 1 / B 품절 1
+        part(shopA, "P-1", 0, 2, true);
+        part(shopA, "P-2", 1, 2, true);
+        part(shopA, "P-3", 2, 2, true);
+        part(shopA, "P-4", 1, 0, true);
+        part(shopA, "P-5", 0, 2, false);
+        part(shopB, "P-1", 0, 1, true);
+
+        // 운영시간: A만 일요일 정기 휴무 + 모레 임시 휴무. B는 미설정
+        for (java.time.DayOfWeek d : java.time.DayOfWeek.values()) {
+            boolean closed = d == java.time.DayOfWeek.SUNDAY;
+            jdbc.update("INSERT INTO shop_business_hours (shop_id, weekday, closed, open_time, close_time, break_start, break_end, created_at, updated_at) "
+                + "VALUES (?, ?, ?, ?, ?, NULL, NULL, NOW(), NOW())", shopA, d.name(), closed,
+                closed ? null : java.sql.Time.valueOf("09:00:00"), closed ? null : java.sql.Time.valueOf("18:00:00"));
+        }
+        jdbc.update("INSERT INTO shop_closure (shop_id, closure_date, reason, created_at) VALUES (?, ?, '공사', NOW())", shopA, today.plusDays(2));
+
+        BriefingResponse briefing = briefingService.getBriefing(shopA);
+        Map<String, BriefingResponse.Task> tasks = briefing.tasks().stream()
+            .collect(Collectors.toMap(BriefingResponse.Task::key, t -> t));
+
+        assertThat(briefing.today().byStatus()).containsEntry("COMPLETED", 1).containsEntry("CANCELED", 1)
+            .containsEntry("RESERVED", 0).containsEntry("IN_PROGRESS", 0).containsEntry("NO_SHOW", 0);
+        assertThat(briefing.today().contacts()).isEqualTo(1);
+        assertThat(tasks.get("TODAY_RESERVATIONS").count()).isEqualTo(1);
+        assertThat(tasks.get("NO_SHOW_NOT_FOLLOWED").items()).extracting(BriefingResponse.TaskItem::vehicleId).containsExactly(kept, edgeVehicle);
+        assertThat(tasks.get("NO_SHOW_NOT_FOLLOWED").items().get(0).date()).isEqualTo(today.minusDays(5));
+        assertThat(briefing.inventory()).isEqualTo(new BriefingResponse.Inventory(4, 1, 2));
+        java.time.LocalDate sunday = today.plusDays(1).with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SUNDAY));
+        assertThat(briefing.slots().days()).filteredOn(BriefingResponse.Day::closed).extracting(BriefingResponse.Day::date)
+            .containsExactlyInAnyOrder(java.util.stream.Stream.of(today.plusDays(2), sunday).distinct().toArray(java.time.LocalDate[]::new));
+        assertThat(briefing.slots().lowest()).doesNotContain(today.plusDays(2), sunday);
+
+        BriefingResponse other = briefingService.getBriefing(shopB);
+        assertThat(other.today().byStatus()).containsEntry("RESERVED", 1).containsEntry("COMPLETED", 0).containsEntry("CANCELED", 0);
+        assertThat(other.today().contacts()).isEqualTo(1);
+        assertThat(other.inventory()).isEqualTo(new BriefingResponse.Inventory(1, 1, 0));
+        assertThat(other.slots().days()).noneMatch(BriefingResponse.Day::closed);
+        assertThat(other.tasks().stream().filter(t -> t.key().equals("NO_SHOW_NOT_FOLLOWED")).findFirst().orElseThrow().items())
+            .extracting(BriefingResponse.TaskItem::vehicleId).containsExactly(b.vehicle1);
+    }
+
+    @Test
     @DisplayName("PM #315 ③: 58 제안 R3 고객 수 = 57 CONTACTED_NO_RESERVATION 건수, 가장 최근 연락이 거부(REFUSED)인 고객은 둘 다에서 빠진다(D3 재현)")
     void suggestionR3EqualsBriefingList() {
         long refused = insert("INSERT INTO customer (shop_id, name, phone, consent, status, created_at, updated_at) VALUES ("
@@ -240,6 +318,37 @@ class InsightsDbTest {
         jdbc.update("INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, record_type, source, staff_id, created_at, updated_at) "
             + "SELECT shop_id, ?, ?, ?, ?, ?, 'SHOP', ?, NOW(), NOW() FROM staff WHERE id = ?",
             vehicle, shop.item, UUID.randomUUID().toString(), date, type, shop.staff, shop.staff);
+    }
+
+    /** @BeforeEach가 만든 정비소의 직원·고객·차량 둘 (data()의 지역 변수를 다시 읽는다) */
+    private Shop existingShop(long shopId) {
+        return new Shop(jdbc.queryForObject("SELECT id FROM staff WHERE shop_id = ? LIMIT 1", Long.class, shopId),
+            jdbc.queryForObject("SELECT MIN(id) FROM customer WHERE shop_id = ? AND status = 'ACTIVE'", Long.class, shopId),
+            jdbc.queryForObject("SELECT MIN(id) FROM vehicle WHERE shop_id = ?", Long.class, shopId),
+            jdbc.queryForObject("SELECT MIN(id) FROM vehicle WHERE shop_id = ? AND id > (SELECT MIN(id) FROM vehicle WHERE shop_id = ?)",
+                Long.class, shopId, shopId),
+            jdbc.queryForObject("SELECT id FROM service_item WHERE shop_id = ? LIMIT 1", Long.class, shopId));
+    }
+
+    private long vehicleOfNewCustomer(long shopId, String plate) {
+        long customer = insert("INSERT INTO customer (shop_id, name, phone, consent, status, created_at, updated_at) VALUES ("
+            + shopId + ", '노쇼고객', '010-0000-0577', TRUE, 'ACTIVE', NOW(), NOW())");
+        return insert("INSERT INTO vehicle (shop_id, customer_id, plate_number, model, created_at, updated_at) VALUES ("
+            + shopId + ", " + customer + ", '" + plate + "', '아반떼', NOW(), NOW())");
+    }
+
+    private long customerOf(long vehicleId) {
+        return jdbc.queryForObject("SELECT customer_id FROM vehicle WHERE id = ?", Long.class, vehicleId);
+    }
+
+    private void contact(long shopId, long customerId, LocalDateTime at, long staff) {
+        jdbc.update("INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at) VALUES (?, ?, 'ABSENT', NULL, ?, ?, NOW())",
+            shopId, customerId, at, staff);
+    }
+
+    private void part(long shopId, String partNo, int current, int safety, boolean active) {
+        jdbc.update("INSERT INTO part (shop_id, part_no, name, category, unit, current_quantity, safety_quantity, active, created_at, updated_at) "
+            + "VALUES (?, ?, '엔진오일', 'OIL', 'L', ?, ?, ?, NOW(), NOW())", shopId, partNo, current, safety, active);
     }
 
     private long insert(String sql) {

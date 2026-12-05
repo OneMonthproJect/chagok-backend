@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.wanted.chagok.domain.shop.entity.ShopChangeLog;
 import com.wanted.chagok.domain.shop.repository.ShopChangeLogRepository;
+import com.wanted.chagok.global.auth.TestShopProfile;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -118,7 +119,7 @@ class ShopProfileDbTest {
     }
 
     @Test
-    @DisplayName("68 → 70 저장하면 완료(profileCompleted true·missingFields 빈 목록·03 false, 같은 토큰). BRN 상태조회 실패는 저장 + UNCHECKED, 이력에 칸마다 한 행")
+    @DisplayName("68 → 70 저장하면 완료(profileCompleted true·missingFields 빈 목록·03 false, 미완료 동안 업무 API·71은 403 SHOP_PROFILE_REQUIRED·정비사는 통과, 완료 뒤 같은 토큰 200). BRN 상태조회 실패는 저장 + UNCHECKED, 이력에 칸마다 한 행")
     void completeFlow() throws Exception {
         saveProfile(ownerA, profileBody("123-45-67890", 0, ", \"shopId\": " + shopB))
             .andExpect(status().isOk())
@@ -132,6 +133,14 @@ class ShopProfileDbTest {
             .andExpect(jsonPath("$.data.profileCompleted").value(false));
         // 본문 shopId는 무시한다(X8): B 정비소는 그대로
         assertThat(jdbc.queryForObject("SELECT owner_name FROM shop WHERE id = ?", String.class, shopB)).isNull();
+        // 08 0.6 새 5번(P2-E1): 아직 운영시간이 없어 미완료 — 업무 API·임시 휴무는 막히고, 정비사는 그대로 쓴다
+        mvc.perform(get("/api/items").header("Authorization", ownerA))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("SHOP_PROFILE_REQUIRED"));
+        addClosure(ownerA, "{\"date\":\"" + today().plusDays(1) + "\"}")
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("SHOP_PROFILE_REQUIRED"));
+        mvc.perform(get("/api/items").header("Authorization", mechanicA)).andExpect(status().isOk());
 
         saveHours(ownerA, weekBody("\"09:00\"", "\"18:00\"", "\"12:00\"", "\"13:00\"", 0))
             .andExpect(status().isOk())
@@ -151,6 +160,8 @@ class ShopProfileDbTest {
             .andExpect(jsonPath("$.data.today.date").value(today().toString()));
         mvc.perform(get("/api/me").header("Authorization", ownerA))
             .andExpect(jsonPath("$.data.shopProfileRequired").value(false));
+        // 같은 토큰으로 다음 요청부터 업무 API가 열린다
+        mvc.perform(get("/api/items").header("Authorization", ownerA)).andExpect(status().isOk());
 
         em.flush();
         List<ShopChangeLog> logs = changeLogRepository.findByShopIdOrderByIdAsc(shopA);
@@ -231,6 +242,8 @@ class ShopProfileDbTest {
     @Test
     @DisplayName("70 걸리는 예약: 오늘 이후 RESERVED만, 이유 4종(밖·정기 휴무·휴게·임시 휴무), 시각순, 차량·고객·담당 이름. 취소·다른 정비소 예약은 없다. 예약은 그대로")
     void hoursConflicts() throws Exception {
+        // 71·72는 완료 뒤에 쓴다(08 0.6 새 5번) — 입력 흐름은 completeFlow가 보고, 여기서는 완료 상태로 둔다
+        completeAllShops();
         LocalDate monday = today().plusWeeks(1).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         long vehicleA = insertVehicle(shopA, insertCustomer(shopA, "김민수"), "12가0001");
         long vehicleB = insertVehicle(shopB, insertCustomer(shopB, "이영희"), "34나0002");
@@ -279,6 +292,8 @@ class ShopProfileDbTest {
     @Test
     @DisplayName("71 운영시간 미설정이면 걸리는 예약 없음, 어제 400 date. 69 closures 날짜순. 72 지우면 { date }, 없는 날짜·다른 정비소 날짜 404")
     void closures() throws Exception {
+        // 71·72는 완료 뒤에 쓴다(08 0.6 새 5번) — 입력 흐름은 completeFlow가 보고, 여기서는 완료 상태로 둔다
+        completeAllShops();
         LocalDate later = today().plusDays(10);
         addClosure(ownerA, "{\"date\":\"" + later + "\"}").andExpect(status().isOk())
             .andExpect(jsonPath("$.data.reason").isEmpty())
@@ -330,6 +345,13 @@ class ShopProfileDbTest {
     }
 
     // ---------- helpers ----------
+
+    /** 로그인 때 읽어 둔 정비소 Entity가 JDBC로 바꾼 완료 시각을 가리지 않게 비운다(요청이 시험 트랜잭션에 합류한다) */
+    private void completeAllShops() {
+        TestShopProfile.completeAll(jdbc);
+        em.flush();
+        em.clear();
+    }
 
     private LocalDate today() {
         return LocalDate.now(clock);

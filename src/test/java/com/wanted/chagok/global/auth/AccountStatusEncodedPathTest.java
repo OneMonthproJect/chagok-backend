@@ -55,13 +55,14 @@ class AccountStatusEncodedPathTest {
     /** 인코딩 표기 — 모두 디코딩하면 {@code /api/items}(13) */
     private static final List<String> ENCODED = List.of("/%61pi/items", "/%61%70%69/items", "/a%70i/items", "/api/%69tems");
 
-    /** 막힌 상태 → 코드 (1번 행 없음은 401, 나머지 403). P2-E1 5번(SHOP_PROFILE_REQUIRED)은 #250이 이 표에 더한다 */
+    /** 막힌 상태 → 코드 (1번 행 없음은 401, 나머지 403). P2-E1 5번(SHOP_PROFILE_REQUIRED, #250) 포함 */
     private static final Map<AccountStatus, String> BLOCKED = Map.of(
         AccountStatus.NOT_FOUND, "AUTH_REQUIRED",
         AccountStatus.INACTIVE, "ACCOUNT_INACTIVE",
         AccountStatus.SHOP_SUSPENDED, "SHOP_SUSPENDED",
         AccountStatus.PASSWORD_CHANGE_REQUIRED, "PASSWORD_CHANGE_REQUIRED",
-        AccountStatus.TERMS_AGREEMENT_REQUIRED, "TERMS_AGREEMENT_REQUIRED");
+        AccountStatus.TERMS_AGREEMENT_REQUIRED, "TERMS_AGREEMENT_REQUIRED",
+        AccountStatus.SHOP_PROFILE_REQUIRED, "SHOP_PROFILE_REQUIRED");
 
     @Autowired
     private MockMvc mvc;
@@ -79,7 +80,7 @@ class AccountStatusEncodedPathTest {
     }
 
     @Test
-    @DisplayName("막힌 상태(행 없음·비활성·정지·임시 비밀번호·약관 전)는 경로를 인코딩해도 같은 상태 코드 — 컨트롤러까지 가지 않음")
+    @DisplayName("막힌 상태(행 없음·비활성·정지·임시 비밀번호·약관 전·사업장정보 미완료)는 경로를 인코딩해도 같은 상태 코드 — 컨트롤러까지 가지 않음")
     void encodedPathIsStillChecked() throws Exception {
         when(itemService.listItems(1L)).thenReturn(List.of());
         for (Map.Entry<AccountStatus, String> blocked : BLOCKED.entrySet()) {

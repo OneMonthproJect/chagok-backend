@@ -17,6 +17,7 @@ public record TestAccountFixture(long shopId, long ownerId, long mechanicId) {
         long owner = insertStaff(jdbc, shop, "fo_" + suffix, "OWNER");
         long mechanic = insertStaff(jdbc, shop, "fm_" + suffix, "MECHANIC");
         TestTermsAgreement.agreeShop(jdbc, shop);
+        TestShopProfile.complete(jdbc, shop);
         return new TestAccountFixture(shop, owner, mechanic);
     }
 

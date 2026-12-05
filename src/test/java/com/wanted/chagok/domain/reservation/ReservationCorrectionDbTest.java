@@ -105,6 +105,7 @@ class ReservationCorrectionDbTest {
         customerA = insertCustomer(shopA, "김민수", "010-0000-0001");
         vehicleB = insertVehicle(shopB, insertCustomer(shopB, "박지영", "010-0000-0009"), "99나0009");
         com.wanted.chagok.global.auth.TestTermsAgreement.agreeAllOwners(jdbc);
+        com.wanted.chagok.global.auth.TestShopProfile.completeAll(jdbc);
     }
 
     private String ownerToken() {

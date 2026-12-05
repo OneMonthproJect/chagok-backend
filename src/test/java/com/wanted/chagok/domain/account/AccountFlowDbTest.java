@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.wanted.chagok.global.auth.TestShopProfile;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -71,7 +72,7 @@ class AccountFlowDbTest {
     }
 
     @Test
-    @DisplayName("L: 임시 비밀번호 사장 — me만 열리고 다른 API는 403 PASSWORD_CHANGE_REQUIRED, 24 이후 같은 토큰으로 약관 단계, 52 이후 모두 열림")
+    @DisplayName("L: 임시 비밀번호 사장 — me만 열리고 다른 API는 403 PASSWORD_CHANGE_REQUIRED, 24 이후 같은 토큰으로 약관 단계, 52 이후 사업장정보 단계(P2-E1), 완료 뒤 모두 열림")
     void ownerWalksThroughPasswordThenTerms() throws Exception {
         String token = login(ownerLogin, TEMP);
 
@@ -105,11 +106,24 @@ class AccountFlowDbTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"termsVersion\":\"" + TestTermsAgreement.CURRENT_VERSION + "\"}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.shopId").value(shopA));
-        // 두 번 눌러도 기록 하나
+        // 동의하면 곧바로 5번 단계라 다시 누르면 52도 막힌다(P2-E1 계약 3장 허용 표에 52 없음). 기록은 하나 그대로
         mvc.perform(post("/api/me/terms-agreement").header("Authorization", token)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"termsVersion\":\"" + TestTermsAgreement.CURRENT_VERSION + "\"}"))
-            .andExpect(status().isOk());
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("SHOP_PROFILE_REQUIRED"));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM terms_agreement WHERE shop_id = ?", Long.class, shopA)).isEqualTo(1L);
+
+        // 같은 토큰: 이제 사업장 필수정보 단계(P2-E1, 08 0.6 새 5번). 03·67은 열려 있고 업무 API는 막힌다
+        mvc.perform(get("/api/items").header("Authorization", token))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("SHOP_PROFILE_REQUIRED"));
+        mvc.perform(get("/api/me").header("Authorization", token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.shopProfileRequired").value(true));
+        mvc.perform(get("/api/shop/profile").header("Authorization", token)).andExpect(status().isOk());
+        TestShopProfile.complete(jdbc, shopA); // 입력 흐름(68·70)은 ShopProfileDbTest가 본다
+        em.flush();
+        em.clear(); // 로그인 때 읽어 둔 정비소 Entity가 JDBC로 바꾼 완료 시각을 가리지 않게(요청이 시험 트랜잭션에 합류)
 
         mvc.perform(get("/api/items").header("Authorization", token)).andExpect(status().isOk());
 
@@ -169,6 +183,7 @@ class AccountFlowDbTest {
     @DisplayName("35: 관리자 재발급 → 이미 받은 사장 토큰도 다음 요청부터 403 PASSWORD_CHANGE_REQUIRED, 정비소·계정은 그대로, 다른 정비소 사장 영향 없음 (X20)")
     void adminResetBlocksExistingOwnerToken() throws Exception {
         TestTermsAgreement.agreeAllOwners(jdbc);
+        TestShopProfile.completeAll(jdbc);
         jdbc.update("UPDATE staff SET password_change_required = FALSE WHERE id = ?", ownerAId);
         String owner = login(ownerLogin, TEMP);
         String ownerB = login(ownerBLogin, TEMP);
@@ -199,6 +214,7 @@ class AccountFlowDbTest {
     @DisplayName("계정 행이 지워진 뒤의 토큰은 401 AUTH_REQUIRED (08 0.6 1번)")
     void tokenOfDeletedStaffIsUnauthorized() throws Exception {
         TestTermsAgreement.agreeAllOwners(jdbc);
+        TestShopProfile.completeAll(jdbc);
         jdbc.update("UPDATE staff SET password_change_required = FALSE WHERE id = ?", ownerAId);
         String mechanic = login(mechanicLogin, TEMP);
         jdbc.update("DELETE FROM staff WHERE login_id = ?", mechanicLogin);

@@ -41,6 +41,14 @@ public class AccountStatusFilter extends OncePerRequestFilter {
     private static final Set<String> ALLOWED_WHILE_TERMS_REQUIRED =
         Set.of("GET /api/me", "POST /api/me/password", "POST /api/me/terms-agreement");
 
+    /**
+     * 사업장 필수정보 미완료 사장에게 열어 두는 API (P2-E1, 08 0.6 새 5번): 03, 67·68 사업장정보, 69·70 운영시간, 73 주소 검색.
+     * 임시 휴무(71·72)·비밀번호 변경(24)은 완료 뒤에 쓴다(계약 3장 표).
+     */
+    private static final Set<String> ALLOWED_WHILE_SHOP_PROFILE_REQUIRED = Set.of("GET /api/me",
+        "GET /api/shop/profile", "PUT /api/shop/profile", "GET /api/shop/business-hours", "PUT /api/shop/business-hours",
+        "GET /api/shop/address-search");
+
     /** 정비소 API({@code /api/**})와 그 안의 관리자 API({@code /api/admin/**}) — {@code SecurityConfig} 규칙과 같은 매처 */
     private static final RequestMatcher SHOP_API = PathPatternRequestMatcher.withDefaults().matcher("/api/**");
     private static final RequestMatcher ADMIN_API = PathPatternRequestMatcher.withDefaults().matcher("/api/admin/**");
@@ -85,14 +93,14 @@ public class AccountStatusFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
-        // 감사 로그(D-97 S2): 비활성·정지·행 없음(401)만. 임시 비밀번호·약관 동의 전 403은 정상 온보딩 흐름이라 남기지 않는다
+        // 감사 로그(D-97 S2): 비활성·정지·행 없음(401)만. 임시 비밀번호·약관 동의 전·사업장정보 미완료 403은 정상 온보딩 흐름이라 남기지 않는다
         if (rejection == ErrorCode.ACCOUNT_INACTIVE || rejection == ErrorCode.SHOP_SUSPENDED || rejection == ErrorCode.AUTH_REQUIRED) {
             AuditLog.rejected(Event.STATUS_BLOCKED, Result.DENIED, AuditLog.NONE, rejection.name());
         }
         errorResponder.respond(response, rejection);
     }
 
-    /** 통과하면 null, 막으면 08 0.6의 응답 코드. 상태별 허용 API는 이 메서드와 위 두 표 한 곳에만 있다. */
+    /** 통과하면 null, 막으면 08 0.6의 응답 코드. 상태별 허용 API는 이 메서드와 위 세 표 한 곳에만 있다. */
     private static ErrorCode rejectionOf(AccountStatus status, String methodAndPath) {
         return switch (status) {
             case OK -> null;
@@ -103,6 +111,8 @@ public class AccountStatusFilter extends OncePerRequestFilter {
                 ALLOWED_WHILE_PASSWORD_CHANGE_REQUIRED.contains(methodAndPath) ? null : ErrorCode.PASSWORD_CHANGE_REQUIRED;
             case TERMS_AGREEMENT_REQUIRED ->
                 ALLOWED_WHILE_TERMS_REQUIRED.contains(methodAndPath) ? null : ErrorCode.TERMS_AGREEMENT_REQUIRED;
+            case SHOP_PROFILE_REQUIRED ->
+                ALLOWED_WHILE_SHOP_PROFILE_REQUIRED.contains(methodAndPath) ? null : ErrorCode.SHOP_PROFILE_REQUIRED;
         };
     }
 }

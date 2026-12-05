@@ -90,6 +90,7 @@ class CustomerStatsHttpDbTest {
         visit(shopB, staffB, itemB, otherReturning, LocalDate.of(2025, 10, 1), "REPLACE", "SHOP");
         visit(shopB, staffB, itemB, otherReturning, LocalDate.of(2025, 11, 1), "REPLACE", "SHOP");
         com.wanted.chagok.global.auth.TestTermsAgreement.agreeAllOwners(jdbc);
+        com.wanted.chagok.global.auth.TestShopProfile.completeAll(jdbc);
     }
 
     @Test

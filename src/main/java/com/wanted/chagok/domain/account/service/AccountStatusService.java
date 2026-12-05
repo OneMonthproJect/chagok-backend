@@ -16,7 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 현재 약관 버전 동의, 사장만 약관 D-61)과 08 0.6 표의 순서는 여기가 하고, 결과를 응답 코드로 바꾸는 일과 상태별 허용 API 표는
  * {@code global/auth}가 한다. 요청마다 불리므로 읽기 전용 트랜잭션이고 캐시는 없다(1~5인 정비소 규모, 느려지면 11 5장).
  *
- * <p>순서(앞이 먼저): 1 행 없음 → 1b 정비소 정지 → 2 비활성(F-STF-01) → 3 임시 비밀번호 → 4 약관 동의 전 사장.
+ * <p>순서(앞이 먼저): 1 행 없음 → 1b 정비소 정지 → 2 비활성(F-STF-01) → 3 임시 비밀번호 → 4 약관 동의 전 사장 → 5 사업장 필수정보
+ * 미완료 사장(P2-E1, chagok-docs#335 E1 계약 3장 — 완료 여부는 {@code shop.api ShopRef.profileCompleted}).
  * 정비소는 토큰의 {@code shopId}가 아니라 {@code staff} 행의 {@code shop_id}로 읽는다(격리, chagok-docs#323 ⓕ).
  */
 @Service
@@ -57,6 +58,9 @@ public class AccountStatusService implements AccountStatusReader {
         }
         if (termsAgreementRequired(staff)) {
             return AccountStatus.TERMS_AGREEMENT_REQUIRED;
+        }
+        if (staff.getRole() == StaffRole.OWNER && !shop.profileCompleted()) {
+            return AccountStatus.SHOP_PROFILE_REQUIRED; // 08 0.6 새 5번(P2-E1): 사장만, 3·4번 다음. 정비사는 업무 계속
         }
         return AccountStatus.OK;
     }

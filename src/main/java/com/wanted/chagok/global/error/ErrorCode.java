@@ -54,7 +54,11 @@ public enum ErrorCode {
 
     // D-97 보안 (08 0.3, chagok-docs#319)
     /** 01·02 로그인 시도 제한(계정 기준 연속 실패·접속 IP 기준 요청 수, 08 0.1). 계정이 있는지와 관계없이 같은 문구. {@code Retry-After} 헤더는 {@link TooManyRequestsException}. */
-    LOGIN_TOO_MANY_ATTEMPTS(HttpStatus.TOO_MANY_REQUESTS, "로그인 시도가 너무 많습니다. 잠시 뒤 다시 시도해 주세요.");
+    LOGIN_TOO_MANY_ATTEMPTS(HttpStatus.TOO_MANY_REQUESTS, "로그인 시도가 너무 많습니다. 잠시 뒤 다시 시도해 주세요."),
+
+    // P2-E1 (chagok-docs#335 E1 계약 3장 — 08 0.6 새 5번, 08 0.3 반영은 동결 뒤 문서 PR)
+    /** 사업장 필수정보(6칸 + 7개 요일)를 아직 채우지 않은 정비소의 사장이 08 0.6 허용 API(03·67·68·69·70·73) 밖 호출. */
+    SHOP_PROFILE_REQUIRED(HttpStatus.FORBIDDEN, "사업장 기본 정보와 운영시간을 먼저 입력해 주세요.");
 
     private final HttpStatus status;
     private final String message;

@@ -115,6 +115,43 @@ class AccountStatusFilterTest {
     }
 
     @Test
+    void 사업장정보_미완료_상태는_me_67_68_69_70_73만_연다() throws Exception {
+        status(AccountStatus.SHOP_PROFILE_REQUIRED);
+        assertThat(run("GET", "/api/me").passed()).isTrue();
+        assertThat(run("GET", "/api/shop/profile").passed()).isTrue();
+        assertThat(run("PUT", "/api/shop/profile").passed()).isTrue();
+        assertThat(run("GET", "/api/shop/business-hours").passed()).isTrue();
+        assertThat(run("PUT", "/api/shop/business-hours").passed()).isTrue();
+        assertThat(run("GET", "/api/shop/address-search").passed()).isTrue();
+
+        // 임시 휴무(71·72)·비밀번호 변경(24)·약관(52)·업무 API는 완료 뒤에 (P2-E1 계약 3장 표)
+        for (String[] api : new String[][] {{"POST", "/api/shop/closures"}, {"DELETE", "/api/shop/closures/2099-01-01"},
+            {"POST", "/api/me/password"}, {"POST", "/api/me/terms-agreement"}, {"GET", "/api/items"}}) {
+            Result blocked = run(api[0], api[1]);
+            assertThat(blocked.passed()).as("%s %s", api[0], api[1]).isFalse();
+            assertThat(blocked.response().getStatus()).isEqualTo(403);
+            assertThat(blocked.body()).contains("SHOP_PROFILE_REQUIRED");
+        }
+    }
+
+    @Test
+    void 사업장정보_미완료_상태는_열어_둔_경로의_변형도_막는다() throws Exception {
+        status(AccountStatus.SHOP_PROFILE_REQUIRED);
+        // 정확히 같은 메서드·경로만 연다(접두·끝 슬래시·다른 메서드는 막음) — 정규화·접두 매칭이 들어오면 여기서 잡는다
+        for (String[] api : new String[][] {{"GET", "/api/shop/profile/"}, {"POST", "/api/shop/profile"},
+            {"DELETE", "/api/shop/business-hours"}, {"POST", "/api/shop/address-search"}, {"GET", "/api/shop/profile/extra"},
+            // 필터는 디코딩 전 getRequestURI로 비교한다 — 인코딩(%70 = p) 변형도 허용 목록과 달라 막힌다(dyk816 2차 리뷰)
+            {"GET", "/api/shop/%70rofile"},
+            // 대소문자도 정확히 비교한다(08 X23 「대소문자」 변형, chagok-docs#353)
+            {"GET", "/api/shop/Profile"}, {"PUT", "/api/Shop/business-hours"}}) {
+            Result blocked = run(api[0], api[1]);
+            assertThat(blocked.passed()).as("%s %s", api[0], api[1]).isFalse();
+            assertThat(blocked.body()).contains("SHOP_PROFILE_REQUIRED");
+        }
+        assertThat(run("GET", "/api/shop/address-search").passed()).isTrue();
+    }
+
+    @Test
     void 메서드가_다르면_열어_둔_경로여도_막는다() throws Exception {
         status(AccountStatus.PASSWORD_CHANGE_REQUIRED);
         assertThat(run("POST", "/api/me").passed()).isFalse();

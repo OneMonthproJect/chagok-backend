@@ -13,6 +13,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.jayway.jsonpath.JsonPath;
 import com.wanted.chagok.global.auth.TestJwts;
+import com.wanted.chagok.global.auth.TestShopProfile;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -93,6 +94,7 @@ class AuditEventsDbTest {
         mechA = insertStaff(shopA, "am_" + suffix, "김정비", "MECHANIC");
         mechB = insertStaff(shopA, "an_" + suffix, "이정비", "MECHANIC");
         TestTermsAgreement.agreeShop(jdbc, shopA);
+        TestShopProfile.complete(jdbc, shopA);
         jdbc.update("INSERT INTO platform_admin (login_id, password_hash, name, created_at) VALUES (?, ?, ?, ?)",
             "aa_" + suffix, passwordEncoder.encode(PASSWORD), "운영관리자", LocalDateTime.now());
         adminId = lastInsertId();
@@ -237,6 +239,7 @@ class AuditEventsDbTest {
     @DisplayName("TERMS_AGREED(52): 새로 기록했을 때 한 번만 남고, 두 번 눌러 기존 기록을 돌려준 호출은 남지 않는다")
     void termsAgreed() throws Exception {
         long shopC = insertShop("감사C" + suffix);
+        TestShopProfile.complete(jdbc, shopC); // 동의 뒤 5번 단계(P2-E1)로 넘어가 두 번째 52가 막히지 않게 — 이 시험은 52의 멱등만 본다
         long ownerC = insertStaff(shopC, "co_" + suffix, "최사장", "OWNER");
         String body = "{\"termsVersion\":\"" + TestTermsAgreement.CURRENT_VERSION + "\"}";
         call(post("/api/me/terms-agreement").contentType(MediaType.APPLICATION_JSON).content(body), token(ownerC, shopC, "OWNER"), 200);

@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.jayway.jsonpath.JsonPath;
 import com.wanted.chagok.global.auth.TestJwts;
+import com.wanted.chagok.global.auth.TestShopProfile;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import com.wanted.chagok.global.config.ClockConfig;
 import java.nio.charset.StandardCharsets;
@@ -84,7 +85,9 @@ class LifecycleApiDbTest {
         mechanic = insertStaff(shopA, "lm_" + suffix, "MECHANIC");
         ownerB = insertStaff(shopB, "lb_" + suffix, "OWNER");
         TestTermsAgreement.agreeShop(jdbc, shopA);
+        TestShopProfile.complete(jdbc, shopA);
         TestTermsAgreement.agreeShop(jdbc, shopB);
+        TestShopProfile.complete(jdbc, shopB);
     }
 
     @AfterEach

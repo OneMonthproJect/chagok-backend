@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.wanted.chagok.domain.customer.api.CustomerWriter;
 import com.wanted.chagok.global.auth.TestJwts;
+import com.wanted.chagok.global.auth.TestShopProfile;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -65,6 +66,7 @@ class ConsentHistoryApiDbTest {
         mechanicA = insertStaff(shopA, "ma_" + suffix, "김정비", "MECHANIC");
         ownerB = insertStaff(shopB, "ob_" + suffix, "타정비소사장", "OWNER");
         TestTermsAgreement.agreeAllOwners(jdbc);
+        TestShopProfile.completeAll(jdbc);
     }
 
     private String token(long staffId, long shopId, String role) {

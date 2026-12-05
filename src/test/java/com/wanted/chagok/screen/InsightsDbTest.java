@@ -296,6 +296,92 @@ class InsightsDbTest {
         assertThat(report.comparison()).allSatisfy(c -> assertThat(c.direction()).isIn(null, "SAME"));
     }
 
+    @Test
+    @DisplayName("58 영업시간 기준(E1 연동): 그날 적용된 운영시간(변경 이력)·지난 임시 휴무로 판정, 저장 전은 모름, 다른 정비소 운영시간·예약 안 섞임")
+    void businessHoursUsesHistoryOfThatDay() {
+        jdbc.update("INSERT INTO shop (name, phone, status, created_at, hours_effective_from) VALUES ('운영C정비소', '02-900-0573', 'ACTIVE', NOW(), ?)",
+            today.minusDays(13));
+        long shopC = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        Shop c = shop(shopC, "ins-c");
+        // 지금 운영시간: 월~토 09:00-18:00, 일 휴무
+        for (java.time.DayOfWeek d : java.time.DayOfWeek.values()) {
+            boolean closed = d == java.time.DayOfWeek.SUNDAY;
+            jdbc.update("INSERT INTO shop_business_hours (shop_id, weekday, closed, open_time, close_time, break_start, break_end, created_at, updated_at) "
+                + "VALUES (?, ?, ?, ?, ?, NULL, NULL, NOW(), NOW())", shopC, d.name(), closed,
+                closed ? null : java.sql.Time.valueOf("09:00:00"), closed ? null : java.sql.Time.valueOf("18:00:00"));
+        }
+        // X 요일은 처음에 10:00-19:00이었다가 5일 전에 09:00-18:00으로 바뀜 — X 날짜는 그때 값(10~19)으로 판정해야 한다
+        LocalDate x = today.minusDays(10).getDayOfWeek() == java.time.DayOfWeek.SUNDAY ? today.minusDays(9) : today.minusDays(10);
+        String field = "businessHours." + x.getDayOfWeek().name();
+        changeLog(shopC, c.staff, field, null, "10:00-19:00", today.minusDays(13).atTime(9, 0));
+        changeLog(shopC, c.staff, field, "10:00-19:00", "09:00-18:00", today.minusDays(5).atTime(9, 0));
+        LocalDate y = today.minusDays(2); // 지난 임시 휴무(지난 날짜는 지울 수 없어 이력이다)
+        jdbc.update("INSERT INTO shop_closure (shop_id, closure_date, reason, created_at) VALUES (?, ?, '공사', NOW())", shopC, y);
+        LocalDate sunday = today.minusDays(12).with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SUNDAY));
+
+        // 격리용 D: 운영시간 설정됨, 같은 X 요일 이력(다른 값)과 C 기간 안 X 날짜의 임시 휴무 — shopId 조건이 빠지면 C의 X 판정이 바뀐다
+        jdbc.update("INSERT INTO shop (name, phone, status, created_at, hours_effective_from) VALUES ('운영D정비소', '02-900-0574', 'ACTIVE', NOW(), ?)",
+            today.minusDays(30));
+        long shopD = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        Shop dShop = shop(shopD, "ins-d");
+        for (java.time.DayOfWeek d : java.time.DayOfWeek.values()) {
+            jdbc.update("INSERT INTO shop_business_hours (shop_id, weekday, closed, open_time, close_time, break_start, break_end, created_at, updated_at) "
+                + "VALUES (?, ?, FALSE, '07:00:00', '08:00:00', NULL, NULL, NOW(), NOW())", shopD, d.name());
+        }
+        changeLog(shopD, dShop.staff, field, null, "07:00-08:00", today.minusDays(30).atTime(9, 0));
+        changeLog(shopD, dShop.staff, field, "07:00-08:00", "07:00-08:00 휴게 07:30-08:00", today.minusDays(12).atTime(9, 0));
+        changeLog(shopD, dShop.staff, field, "07:00-08:00 휴게 07:30-08:00", "07:00-08:00", today.minusDays(4).atTime(9, 0));
+        jdbc.update("INSERT INTO shop_closure (shop_id, closure_date, reason, created_at) VALUES (?, ?, '공사', NOW())", shopD, x);
+
+        reservation(c, c.vehicle1, x.atTime(18, 30), "COMPLETED"); // 그때 운영시간 안(지금 값이면 밖)
+        reservation(c, c.vehicle2, x.atTime(9, 30), "COMPLETED");  // 그때 운영시간 밖(지금 값이면 안)
+        reservation(c, c.vehicle1, x.atTime(10, 0), "CANCELED");   // 취소는 세지 않음
+        reservation(c, c.vehicle2, y.atTime(10, 0), "NO_SHOW");    // 임시 휴무
+        reservation(c, c.vehicle1, sunday.atTime(10, 0), "COMPLETED"); // 정기 휴무
+        reservation(c, c.vehicle2, today.minusDays(20).atTime(10, 0), "COMPLETED"); // 저장 전 → 모름
+
+        ReportResponse report = reportService.report(shopC, today.minusDays(20), today);
+        ReportResponse.BusinessHours b = report.businessHours();
+        assertThat(b.configured()).isTrue();
+        assertThat(b.effectiveFrom()).isEqualTo(today.minusDays(13));
+        assertThat(b.knownDays()).isEqualTo(14);
+        assertThat(b.unknownDays()).isEqualTo(7);
+        assertThat(b.closureDays()).isEqualTo(1);
+        long sundays = java.util.stream.Stream.iterate(today.minusDays(13), d -> !d.isAfter(today), d -> d.plusDays(1))
+            .filter(d -> d.getDayOfWeek() == java.time.DayOfWeek.SUNDAY && !d.equals(y)).count();
+        assertThat(b.regularClosedDays()).isEqualTo(sundays);
+        assertThat(b.openDays()).isEqualTo(14 - 1 - (int) sundays);
+        assertThat(b.reservationsBySlot()).containsExactly(Map.entry("IN_HOURS", 1L), Map.entry("BREAK", 0L), Map.entry("OUTSIDE_HOURS", 1L),
+            Map.entry("CLOSED_DAY", 1L), Map.entry("CLOSURE", 1L), Map.entry("UNKNOWN", 1L));
+        // 합 = 취소 제외 예약 수 = 기존 요일 칸 합(기존 칸 뜻은 그대로)
+        assertThat(report.byWeekday().stream().mapToLong(ReportResponse.WeekdayCount::count).sum()).isEqualTo(5);
+        assertThat(b.byWeekday()).filteredOn(w -> w.weekday().equals(x.getDayOfWeek().name()))
+            .singleElement().satisfies(w -> assertThat(w.count()).isEqualTo(2));
+        // X 요일 18시는 그때(10~19)만 열려 있었다 — 바뀐 뒤 날짜는 닫힘
+        assertThat(b.openHours()).filteredOn(h -> h.weekday().equals(x.getDayOfWeek().name()) && h.hour() == 18)
+            .singleElement().satisfies(h -> assertThat(h.openDays()).isEqualTo(1));
+        assertThat(report.summaries()).filteredOn(sm -> sm.chart().equals("BUSINESS_HOURS")).singleElement()
+            .satisfies(sm -> assertThat(sm.sentences().get(1)).isEqualTo("그날 운영시간 밖에 잡힌 예약이 3건 있습니다(영업시간 밖 1건 · 휴무일 2건)."));
+
+        // 다른 정비소 D: C의 휴무(y)가 섞이지 않고 자기 휴무(x)만, C는 위 단언으로 D의 이력·휴무가 섞이지 않음을 확인했다
+        ReportResponse.BusinessHours d = reportService.report(shopD, today.minusDays(20), today).businessHours();
+        assertThat(d.closureDays()).isEqualTo(1);
+        assertThat(d.knownDays()).isEqualTo(21);
+        assertThat(d.openHours()).allSatisfy(h -> assertThat(h.hour()).isEqualTo(7));
+
+        // 다른 정비소: A는 운영시간 미설정 — C의 운영시간·이력·휴무가 섞이지 않는다
+        ReportResponse.BusinessHours other = reportService.report(shopA, today.minusDays(20), today).businessHours();
+        assertThat(other.configured()).isFalse();
+        assertThat(other.knownDays()).isZero();
+        assertThat(other.reservationsBySlot().get("UNKNOWN"))
+            .isEqualTo(reportService.report(shopA, today.minusDays(20), today).byWeekday().stream().mapToLong(ReportResponse.WeekdayCount::count).sum());
+    }
+
+    private void changeLog(long shopId, long staff, String field, String before, String after, LocalDateTime at) {
+        jdbc.update("INSERT INTO shop_change_log (shop_id, actor_type, actor_id, field, before_value, after_value, created_at) VALUES (?, 'STAFF', ?, ?, ?, ?, ?)",
+            shopId, staff, field, before, after, at);
+    }
+
     private record Shop(long staff, long customer, long vehicle1, long vehicle2, long item) {
     }
 

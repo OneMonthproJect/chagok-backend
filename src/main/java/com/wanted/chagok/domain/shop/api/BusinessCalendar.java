@@ -25,14 +25,22 @@ public record BusinessCalendar(Map<DayOfWeek, Day> weekdays, Map<LocalDate, Stri
      * 영업시간 밖 = 시작 시각 &lt; 여는 시각 또는 시작 시각 ≥ 닫는 시각, 휴게 = 휴게 시작 ≤ 시작 시각 &lt; 휴게 종료.
      */
     public Optional<HoursConflictReason> conflictAt(LocalDateTime at) {
-        if (closures.containsKey(at.toLocalDate())) {
+        return judge(closures.containsKey(at.toLocalDate()), weekdays.get(at.getDayOfWeek()), at.toLocalTime());
+    }
+
+    /**
+     * 판정 한 곳 — {@link #conflictAt}와 지난 날짜의 운영시간({@link BusinessHoursHistory}, API 58)이 함께 쓴다. 같은 운영시간·시각이면 같은 답이다.
+     *
+     * @param closure 그날이 임시 휴무인가
+     * @param day     그날 요일의 운영시간(없으면 정기 휴무로 본다)
+     */
+    public static Optional<HoursConflictReason> judge(boolean closure, Day day, LocalTime time) {
+        if (closure) {
             return Optional.of(HoursConflictReason.CLOSURE);
         }
-        Day day = weekdays.get(at.getDayOfWeek());
         if (day == null || day.closed()) {
             return Optional.of(HoursConflictReason.CLOSED_DAY);
         }
-        LocalTime time = at.toLocalTime();
         if (time.isBefore(day.openTime()) || !time.isBefore(day.closeTime())) {
             return Optional.of(HoursConflictReason.OUTSIDE_HOURS);
         }

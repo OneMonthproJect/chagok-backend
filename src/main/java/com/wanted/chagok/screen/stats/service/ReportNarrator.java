@@ -78,7 +78,76 @@ final class ReportNarrator {
         result.add(maintenance(r, days));                      // P2-E3
         result.add(vehicleModels(r));
         result.add(vehicleBands(r));
+        result.add(businessHours(r));                         // E1 연동 — 앞 13개 순서는 그대로 두고 뒤에 붙인다
         return result;
+    }
+
+    /**
+     * 영업시간 기준(E1 연동, chagok-backend#233): 1문장 = 영업일 기준 요일 평균(가장 많은 요일, 같으면 앞 요일), 2문장 = 영업시간 밖·휴게·휴무일 예약 →
+     * 없으면 운영시간을 몰라 뺀 날 → 둘 다 없으면 1문장만. 예약 0건이면 「…없습니다」 한 문장(08 8.10 summaries 공통),
+     * 미설정·모르는 날만 있는 기간이면 영업일 기준으로 보지 않았다는 한 문장.
+     */
+    private static ChartSummary businessHours(ReportResponse r) {
+        ReportResponse.BusinessHours b = r.businessHours();
+        if (b.reservationsBySlot().values().stream().mapToLong(Long::longValue).sum() == 0) {
+            return one("BUSINESS_HOURS", "이 기간 취소를 뺀 예약이 없습니다.");
+        }
+        if (!b.configured()) {
+            return one("BUSINESS_HOURS", "운영시간이 아직 설정되지 않아 영업일 기준으로 보지 않았습니다.");
+        }
+        if (b.knownDays() == 0) {
+            return one("BUSINESS_HOURS", "이 기간은 운영시간을 알 수 없는 날(처음 저장한 " + monthDay(b.effectiveFrom())
+                + " 전 등)이라 영업일 기준으로 보지 않았습니다.");
+        }
+        long openLive = b.byWeekday().stream().mapToLong(ReportResponse.BusinessWeekday::count).sum();
+        String first;
+        if (b.openDays() == 0) {
+            first = "이 기간 운영시간을 아는 날은 모두 휴무일입니다.";
+        } else if (openLive == 0) {
+            first = "영업일 " + b.openDays() + "일 동안 취소를 뺀 예약이 없습니다.";
+        } else if (openLive < MIN_BASE) {
+            first = "영업일 " + b.openDays() + "일 동안 예약이 " + openLive + "건뿐이라 요일 쏠림은 판단하지 않습니다.";
+        } else {
+            ReportResponse.BusinessWeekday top = null;
+            for (ReportResponse.BusinessWeekday w : b.byWeekday()) {
+                if (w.average() != null && (top == null || w.average() > top.average() + EPS)) {
+                    top = w;
+                }
+            }
+            first = "영업일 " + b.openDays() + "일 기준 하루 평균 예약은 " + weekday(top.weekday()) + "이 " + decimal(top.average()) + "건으로 가장 많습니다.";
+        }
+        Map<String, Long> slots = b.reservationsBySlot();
+        long outside = slots.getOrDefault("OUTSIDE_HOURS", 0L);
+        long rest = slots.getOrDefault("BREAK", 0L);
+        long closed = slots.getOrDefault("CLOSED_DAY", 0L) + slots.getOrDefault("CLOSURE", 0L);
+        if (outside + rest + closed > 0) {
+            List<String> parts = new ArrayList<>();
+            if (outside > 0) {
+                parts.add("영업시간 밖 " + outside + "건");
+            }
+            if (rest > 0) {
+                parts.add("휴게 " + rest + "건");
+            }
+            if (closed > 0) {
+                parts.add("휴무일 " + closed + "건");
+            }
+            return two("BUSINESS_HOURS", first, "그날 운영시간 밖에 잡힌 예약이 " + (outside + rest + closed) + "건 있습니다(" + String.join(" · ", parts) + ").",
+                List.of());
+        }
+        if (b.unknownDays() > 0) {
+            return two("BUSINESS_HOURS", first, "운영시간을 알 수 없는 " + b.unknownDays() + "일(처음 저장한 " + monthDay(b.effectiveFrom())
+                + " 전 등)은 영업일 기준에서 뺐습니다.", List.of());
+        }
+        return one("BUSINESS_HOURS", first);
+    }
+
+    private static String monthDay(java.time.LocalDate date) {
+        return date.getMonthValue() + "월 " + date.getDayOfMonth() + "일";
+    }
+
+    /** 1.5 → 「1.5」, 2.0 → 「2」 (서버가 소수 둘째 자리로 반올림한 값) */
+    private static String decimal(double value) {
+        return java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
     }
 
     /** 정비(P2-E3): 1문장 = 기록 수·교체·거절, 2문장 = 반복 교체 → 거절 후 교체(관찰 5 이상) → 직전 기간 기록 수 비교 순 */

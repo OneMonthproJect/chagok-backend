@@ -14,6 +14,7 @@ import com.wanted.chagok.domain.maintenance.api.RecordCount;
 import com.wanted.chagok.domain.reservation.api.CancellationSummary;
 import com.wanted.chagok.domain.reservation.api.ReservationReader;
 import com.wanted.chagok.domain.reservation.api.ReservationStat;
+import com.wanted.chagok.domain.shop.api.ShopReader;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.validation.QueryDateRange;
 import com.wanted.chagok.screen.stats.dto.ReportResponse;
@@ -43,7 +44,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 분모가 0이면 비율은 null. 분모 5건 미만의 「표본 적음(n건)」 표시는 화면이 각 비율의 분모로 한다(PM 결정 5장 ①).
  * PM 결정(chagok-docs#315 issuecomment-7343928641 5장 ④⑥, 7368697732 ①)대로 연락 → 예약 전환율은 산정하지 않고(예약함 비율만),
  * 제안은 사실 기반 R2(취소 후 미재예약)·R3(연락 후 미예약, 57과 같은 판정)만 만든다 — 요일·담당 쏠림 같은 문턱 판단(옛 R4·R5)은 없다.
- * 영업시간·휴무·수용량 데이터가 없어 「가동률」·「예약 가능」을 계산하지 않는다.
+ * 수용량 데이터가 없어 「가동률」·「예약 가능」을 계산하지 않는다. 영업시간 기준(E1 연동, {@link ReportBusinessHours})은 shop {@code api}의
+ * 날짜별 그날 운영시간으로 따로 더한다 — 기존 요일·시간대 칸({@code byWeekday} 등)의 뜻은 그대로다.
  * P2-E2 1단계(chagok-backend#233, 계약 chagok-docs#335 issuecomment-7372537183): 기간 상한 366일, 직전 같은 길이 기간과의 비교({@code comparison}),
  * 차트별 요약 문장({@code summaries}, {@link ReportNarrator} — 규칙·문장 틀, 생성형 AI 없음).
  */
@@ -67,11 +69,12 @@ public class ReportService {
     private final ItemReader itemReader;
     private final StaffReader staffReader;
     private final CustomerStatsService customerStatsService;
+    private final ShopReader shopReader;
     private final Clock clock;
 
     public ReportService(ReservationReader reservationReader, ContactReader contactReader, CustomerReader customerReader,
                          MaintenanceReader maintenanceReader, ItemReader itemReader, StaffReader staffReader,
-                         CustomerStatsService customerStatsService, Clock clock) {
+                         CustomerStatsService customerStatsService, ShopReader shopReader, Clock clock) {
         this.reservationReader = reservationReader;
         this.contactReader = contactReader;
         this.customerReader = customerReader;
@@ -79,6 +82,7 @@ public class ReportService {
         this.itemReader = itemReader;
         this.staffReader = staffReader;
         this.customerStatsService = customerStatsService;
+        this.shopReader = shopReader;
         this.clock = clock;
     }
 
@@ -231,13 +235,16 @@ public class ReportService {
         ReportResponse.Vehicles vehicleStats = ReportMaintenance.vehicles(allRecords, start, end, vehicleRefs, itemNames,
             ReportMaintenance.top(allRecords, workableRecordVehicles, vehicleRefs));
 
+        // ---- E1 연동: 영업시간 기준 (chagok-backend#233) — 날짜마다 그날 적용된 운영시간으로 판정, 기존 칸은 그대로 ----
+        ReportResponse.BusinessHours businessHours = ReportBusinessHours.of(shopReader.findHoursHistory(shopId, start, end), live, start, end);
+
         ReportResponse base = new ReportResponse(new ReportResponse.Period(start, end, days), new ReportResponse.Period(prevStart, prevEnd, days),
             reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts, canceled, cancellations, byAssignee, byItem, suggestions,
             end.equals(today), comparison, List.of(), outcomeCells, noShows, maintenance, assigneeLoads, vehicleStats, cancelReasons,
-            contactReservations);
+            contactReservations, businessHours);
         return new ReportResponse(base.period(), base.previousPeriod(), reservationStats, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts,
             canceled, cancellations, byAssignee, byItem, suggestions, base.includesToday(), comparison, ReportNarrator.summarize(base),
-            outcomeCells, noShows, maintenance, assigneeLoads, vehicleStats, cancelReasons, contactReservations);
+            outcomeCells, noShows, maintenance, assigneeLoads, vehicleStats, cancelReasons, contactReservations, businessHours);
     }
 
     /**
@@ -296,7 +303,7 @@ public class ReportService {
         return counts.entrySet().stream().map(e -> new ReportResponse.DayCount(e.getKey(), e.getValue()[0], e.getValue()[1])).toList();
     }
 
-    /** 요일별 평균 = 그 요일 예약(취소 제외) / 기간 안 그 요일 날짜 수. 영업일 데이터가 없어 휴무일도 분모에 든다 */
+    /** 요일별 평균 = 그 요일 예약(취소 제외) / 기간 안 그 요일 날짜 수. 휴무일도 분모에 든다(영업일 기준은 {@code businessHours.byWeekday}) */
     private static List<ReportResponse.WeekdayCount> byWeekday(List<ReservationStat> live, LocalDate start, LocalDate end) {
         Map<DayOfWeek, Integer> dayCounts = new HashMap<>();
         for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {

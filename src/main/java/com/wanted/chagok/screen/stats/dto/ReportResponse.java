@@ -34,7 +34,21 @@ public record ReportResponse(
     List<AssigneeLoad> assigneeLoads,
     Vehicles vehicles,
     CancelReasons cancelReasons,
-    ContactReservations contactReservations) {
+    ContactReservations contactReservations,
+    BusinessHours businessHours) {
+
+    /** E1 연동 전 모양(시험·기존 호출) — {@code businessHours}는 「운영시간 미설정」 */
+    public ReportResponse(Period period, Period previousPeriod, Reservations reservations, List<DayCount> byDay, List<WeekdayCount> byWeekday,
+                          List<HourCount> byHour, List<WeekdayHourCount> byWeekdayHour, Visits visits, Contacts contacts,
+                          CanceledNotRebooked canceledNotRebooked, Cancellations cancellations, List<AssigneeCount> byAssignee,
+                          List<ItemCount> byItem, List<Suggestion> suggestions, boolean includesToday, List<Comparison> comparison,
+                          List<ChartSummary> summaries, List<OutcomeCell> byWeekdayHourOutcome, NoShows noShows, Maintenance maintenance,
+                          List<AssigneeLoad> assigneeLoads, Vehicles vehicles, CancelReasons cancelReasons,
+                          ContactReservations contactReservations) {
+        this(period, previousPeriod, reservations, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts, canceledNotRebooked, cancellations,
+            byAssignee, byItem, suggestions, includesToday, comparison, summaries, byWeekdayHourOutcome, noShows, maintenance, assigneeLoads,
+            vehicles, cancelReasons, contactReservations, BusinessHours.NOT_CONFIGURED);
+    }
 
     /** P2-E2 3단계 전 모양(시험·기존 호출) — 새 두 필드는 빈 값 */
     public ReportResponse(Period period, Period previousPeriod, Reservations reservations, List<DayCount> byDay, List<WeekdayCount> byWeekday,
@@ -45,7 +59,7 @@ public record ReportResponse(
                           List<AssigneeLoad> assigneeLoads, Vehicles vehicles) {
         this(period, previousPeriod, reservations, byDay, byWeekday, byHour, byWeekdayHour, visits, contacts, canceledNotRebooked, cancellations,
             byAssignee, byItem, suggestions, includesToday, comparison, summaries, byWeekdayHourOutcome, noShows, maintenance, assigneeLoads,
-            vehicles, CancelReasons.EMPTY, ContactReservations.EMPTY);
+            vehicles, CancelReasons.EMPTY, ContactReservations.EMPTY, BusinessHours.NOT_CONFIGURED);
     }
 
     /**
@@ -101,7 +115,7 @@ public record ReportResponse(
     public record WeekdayHourCount(String weekday, int hour, long count) {
     }
 
-    /** @param days 기간 안 그 요일 날짜 수(영업일 데이터 없음 — 휴무일 포함), @param average count / days, days 0이면 null */
+    /** @param days 기간 안 그 요일 날짜 수(휴무일 포함 — 영업일 기준은 {@link BusinessHours#byWeekday}), @param average count / days, days 0이면 null */
     public record WeekdayCount(String weekday, long count, int days, Double average) {
     }
 
@@ -267,5 +281,46 @@ public record ReportResponse(
     }
 
     public record TopVehicle(long vehicleId, String plateNumber, String model, long visits, long records, LocalDate lastVisit) {
+    }
+
+    /**
+     * 영업시간 기준 (E1 연동, chagok-backend#233) — 위 칸의 뜻은 그대로 두고 더하기만 한다. 날짜마다 <b>그날 적용된</b> 운영시간으로 본다
+     * (지금 운영시간으로 지난 날짜를 판정하지 않음). 운영시간을 처음 저장한 날({@code effectiveFrom}) 전 날짜는 「모름」이라 영업일 칸에서 뺀다.
+     * 예약 판정은 16·19와 같은 한 곳(30분 칸 시작 시각, 임시 휴무 → 정기 휴무 → 영업시간 밖 → 휴게). 가동률·예약 가능 수는 계산하지 않는다(수용량 없음).
+     *
+     * @param configured         운영시간을 한 번이라도 저장했는가({@code effectiveFrom != null})
+     * @param effectiveFrom      운영시간을 처음 저장한 날(69와 같은 값). 미설정이면 null
+     * @param knownDays          기간 중 그날 운영시간을 아는 날 수
+     * @param unknownDays        기간 중 모르는 날 수({@code period.days − knownDays}) — 처음 저장 전, 이력 값을 읽지 못한 날. 미설정이면 기간 전체
+     * @param openDays           아는 날 중 영업일 수
+     * @param regularClosedDays  아는 날 중 정기 휴무 요일 수(임시 휴무와 겹치면 임시 휴무로 센다)
+     * @param closureDays        아는 날 중 임시 휴무 수
+     * @param reservationsBySlot 기간 안 예약 시각인 예약(취소 제외, 응답 최상위 {@link ReportResponse#byWeekday()}의 {@code count} 합과 같다)의
+     *                           그날 운영시간 판정 6개 → 건수(0 포함): IN_HOURS · BREAK · OUTSIDE_HOURS · CLOSED_DAY · CLOSURE · UNKNOWN.
+     *                           미설정이면 전부 UNKNOWN
+     * @param byWeekday          7개(MONDAY~SUNDAY), 영업일만 센 요일별 평균
+     * @param openHours          요일×시 중 영업한 날이 하루라도 있는 칸만 {@code {weekday, hour, openDays}} — 그 시(時)의 정시·30분 칸 중 하나라도 영업이면 연 것
+     */
+    public record BusinessHours(boolean configured, LocalDate effectiveFrom, int knownDays, int unknownDays, int openDays,
+                                int regularClosedDays, int closureDays, Map<String, Long> reservationsBySlot,
+                                List<BusinessWeekday> byWeekday, List<OpenHour> openHours) {
+        /** {@code reservationsBySlot} 키, 이 순서로 싣는다 */
+        public static final List<String> SLOTS = List.of("IN_HOURS", "BREAK", "OUTSIDE_HOURS", "CLOSED_DAY", "CLOSURE", "UNKNOWN");
+        public static final BusinessHours NOT_CONFIGURED = new BusinessHours(false, null, 0, 0, 0, 0, 0,
+            java.util.Collections.unmodifiableMap(zeroSlots()), List.of(), List.of());
+
+        public static Map<String, Long> zeroSlots() {
+            Map<String, Long> slots = new java.util.LinkedHashMap<>();
+            SLOTS.forEach(k -> slots.put(k, 0L));
+            return slots;
+        }
+    }
+
+    /** @param openDays 기간 중 그 요일 영업일 수, @param count 그 영업일들의 예약(취소 제외, 시각 무관), @param average count / openDays, 0이면 null */
+    public record BusinessWeekday(String weekday, int openDays, long count, Double average) {
+    }
+
+    /** @param openDays 그 요일·시(時)에 영업한 날 수 */
+    public record OpenHour(String weekday, int hour, int openDays) {
     }
 }

@@ -1,6 +1,7 @@
 package com.wanted.chagok.domain.shop.service;
 
 import com.wanted.chagok.domain.shop.api.BusinessCalendar;
+import com.wanted.chagok.domain.shop.api.BusinessHoursHistory;
 import com.wanted.chagok.domain.shop.api.HoursConflictReason;
 import com.wanted.chagok.domain.shop.api.ShopReader;
 import com.wanted.chagok.domain.shop.api.ShopRef;
@@ -15,6 +16,7 @@ import com.wanted.chagok.global.audit.AuditLog;
 import com.wanted.chagok.global.audit.AuditLog.Event;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -45,6 +47,11 @@ public class ShopService implements ShopReader, ShopRegistrar {
     @Override
     public Optional<BusinessCalendar> findCalendar(long shopId) {
         return hoursService.calendar(shopId);
+    }
+
+    @Override
+    public BusinessHoursHistory findHoursHistory(long shopId, LocalDate from, LocalDate to) {
+        return hoursService.history(shopId, from, to);
     }
 
     @Override

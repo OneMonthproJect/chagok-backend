@@ -12,6 +12,8 @@ import java.io.IOException;
 import java.util.Set;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
@@ -23,7 +25,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * 필터로 두 번 돌지 않는다. 상태 판정은 {@link AccountStatusReader}(구현은 {@code account})가 하고, 이 필터는 결과를 응답 코드로 바꾸는
  * 일과 <b>상태별로 열어 둘 API 표</b> 한 곳만 맡는다.
  *
- * <p>건너뛰는 요청(DB를 읽지 않는다, 형상관리 조건 ①): {@code /api/} 밖(로그인 경로가 아닌 {@code /actuator/health} 등), {@code /api/admin/**}
+ * <p>건너뛰는 요청(DB를 읽지 않는다, 형상관리 조건 ①): Security 규칙과 같은 매처로 {@code /api/**} 밖(로그인 경로가 아닌 {@code /actuator/health} 등), {@code /api/admin/**}
  * (08 0.6, X18 — 계정 상태와 관계없이 역할 규칙이 403 {@code FORBIDDEN}), 인증이 없는 요청(로그인), 서비스 관리자 토큰(정비소 API는 역할 규칙이
  * 403으로 막는다).
  *
@@ -47,6 +49,10 @@ public class AccountStatusFilter extends OncePerRequestFilter {
         "GET /api/shop/profile", "PUT /api/shop/profile", "GET /api/shop/business-hours", "PUT /api/shop/business-hours",
         "GET /api/shop/address-search");
 
+    /** 정비소 API({@code /api/**})와 그 안의 관리자 API({@code /api/admin/**}) — {@code SecurityConfig} 규칙과 같은 매처 */
+    private static final RequestMatcher SHOP_API = PathPatternRequestMatcher.withDefaults().matcher("/api/**");
+    private static final RequestMatcher ADMIN_API = PathPatternRequestMatcher.withDefaults().matcher("/api/admin/**");
+
     private final AccountStatusReader accountStatusReader;
     private final SecurityErrorResponder errorResponder;
 
@@ -55,13 +61,18 @@ public class AccountStatusFilter extends OncePerRequestFilter {
         this.errorResponder = errorResponder;
     }
 
+    /**
+     * 정비소 API인지는 {@code SecurityConfig}의 URL 규칙과 <b>같은 매처</b>({@link PathPatternRequestMatcher}, 디코딩한 경로)로 판단한다
+     * (chagok-backend#258). 원문 경로로 판단하면 {@code /api}를 인코딩한 요청이 이 필터만 건너뛰고 Security·MVC는 디코딩한 경로로 컨트롤러까지
+     * 보낸다. 요청 charset을 따르는 디코딩(예: {@code UrlPathHelper})도 쓰지 않는다 — Security와 같은 매처라야 해석이 갈리지 않는다.
+     * 허용 목록 비교는 아래 {@link #pathOf}(원문)를 그대로 써서 인코딩 변형을 열어 주지 않는다.
+     */
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String path = pathOf(request);
-        return !path.startsWith("/api/") || path.equals("/api/admin") || path.startsWith("/api/admin/");
+        return !SHOP_API.matches(request) || ADMIN_API.matches(request);
     }
 
-    /** 컨텍스트 경로를 뺀 요청 경로. {@code SecurityConfig}의 URL 규칙처럼 requestURI 기준이라 MockMvc·실서버에서 같다. */
+    /** 컨텍스트 경로를 뺀 요청 경로(디코딩 전 원문). 허용 목록과 정확히 비교할 때만 쓴다 — 인코딩·대소문자·끝 슬래시 변형은 목록과 달라 막힌다. */
     private static String pathOf(HttpServletRequest request) {
         String uri = request.getRequestURI();
         String context = request.getContextPath();
@@ -89,7 +100,7 @@ public class AccountStatusFilter extends OncePerRequestFilter {
         errorResponder.respond(response, rejection);
     }
 
-    /** 통과하면 null, 막으면 08 0.6의 응답 코드. 상태별 허용 API는 이 메서드와 위 두 표 한 곳에만 있다. */
+    /** 통과하면 null, 막으면 08 0.6의 응답 코드. 상태별 허용 API는 이 메서드와 위 세 표 한 곳에만 있다. */
     private static ErrorCode rejectionOf(AccountStatus status, String methodAndPath) {
         return switch (status) {
             case OK -> null;

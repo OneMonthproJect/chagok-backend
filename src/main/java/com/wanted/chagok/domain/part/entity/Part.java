@@ -32,6 +32,7 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
  *
  * <p>{@code @DynamicUpdate}: UPDATE에 바뀐 칼럼만 쓴다. 정비 사용 차감(2차)은 version을 올리지 않으므로, 78·79·80이 읽은 뒤 차감이 먼저
  * 커밋돼도 옛 {@code current_quantity}로 덮어써 차감이 사라지지 않게 한다({@code Staff}·{@code Shop}과 같은 방식, chagok-backend#247 리뷰).
+ * 2차의 정비 차감·보정(12·84)은 벌크 갱신({@code PartRepository#applyUsage})이라 이 전제를 그대로 쓴다.
  */
 @Entity
 @DynamicUpdate
@@ -178,6 +179,25 @@ public class Part {
             this.lastInAt = now;
         }
         return before;
+    }
+
+    /**
+     * 정비 사용(12·84)으로 현재고가 {@code stockDelta}만큼 바뀐 뒤의 수량을 돌려준다(음수 = 씀, 양수 = 되돌림). 이 엔티티는 바꾸지
+     * 않는다 — 정비 차감·보정은 {@code version}을 올리지 않는 벌크 갱신({@code PartRepository#applyUsage})으로 반영하고
+     * 행 잠금으로만 순서를 지킨다(확정값 4). 0 아래 → 409 {@code INSUFFICIENT_STOCK}({@code details}), 99,999.99 초과 → 400.
+     */
+    public BigDecimal quantityAfterUsage(BigDecimal stockDelta) {
+        BigDecimal after = currentQuantity.add(stockDelta);
+        if (after.signum() < 0) {
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("partId", id);
+            details.put("available", Quantity.plain(currentQuantity));
+            throw new BusinessException(ErrorCode.INSUFFICIENT_STOCK, details);
+        }
+        if (after.compareTo(Quantity.MAX) > 0) {
+            throw BusinessException.invalidField("parts", "현재고와 합쳐 99,999.99를 넘을 수 없습니다.");
+        }
+        return after;
     }
 
     public StockStatus stockStatus() {

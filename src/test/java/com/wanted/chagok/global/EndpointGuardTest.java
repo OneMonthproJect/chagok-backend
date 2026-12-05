@@ -276,6 +276,30 @@ class EndpointGuardTest {
     }
 
     @Test
+    @DisplayName("83·84 방문에 쓴 부품은 사장·정비사만(정비사의 84는 담당·3일을 서비스가 판정): 서비스 관리자 403, 토큰 없음 401, 사장·정비사는 보안을 통과 (chagok-docs#335 E4 2차)")
+    void visitParts83_84_roles() throws Exception {
+        String visit = "00000000-0000-4000-8000-000000000001";
+        String path = "/api/vehicles/999999/visits/" + visit + "/parts";
+        String empty = "{\"parts\":[]}";
+        expectError(mvc.perform(get(path)), 401, "AUTH_REQUIRED");
+        expectError(mvc.perform(put(path).contentType(MediaType.APPLICATION_JSON).content(empty)), 401, "AUTH_REQUIRED");
+        expectError(mvc.perform(get(path).header("Authorization", adminToken())), 403, "FORBIDDEN");
+        expectError(mvc.perform(put(path).header("Authorization", adminToken())
+            .contentType(MediaType.APPLICATION_JSON).content(empty)), 403, "FORBIDDEN");
+        // 사장·정비사는 보안을 통과한다: 없는 차량은 404(다른 정비소 차량과 같은 응답, X)
+        for (String token : new String[] {ownerToken(), mechanicToken()}) {
+            expectError(mvc.perform(get(path).header("Authorization", token)), 404, "NOT_FOUND");
+            expectError(mvc.perform(put(path).header("Authorization", token)
+                .contentType(MediaType.APPLICATION_JSON).content(empty)), 404, "NOT_FOUND");
+        }
+        // 형식 400: 목록을 빼면 필수, visitKey 형식이 틀리면 field visitKey
+        expectValidationError(mvc.perform(put(path).header("Authorization", ownerToken())
+            .contentType(MediaType.APPLICATION_JSON).content("{}")));
+        expectValidationError(mvc.perform(get("/api/vehicles/999999/visits/not-a-uuid/parts")
+            .header("Authorization", ownerToken())));
+    }
+
+    @Test
     @DisplayName("61 GET /api/vehicle-models는 사장·정비사 200(차량 없는 정비소는 빈 목록·0), 서비스 관리자 403, 토큰 없음 401 (chagok-docs#317)")
     void vehicleModels61_roles() throws Exception {
         for (String token : new String[] {ownerToken(), mechanicToken()}) {

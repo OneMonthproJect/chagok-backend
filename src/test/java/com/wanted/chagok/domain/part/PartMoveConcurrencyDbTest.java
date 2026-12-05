@@ -122,8 +122,8 @@ class PartMoveConcurrencyDbTest {
             .isEqualByComparingTo("0");
     }
 
-    // LIMIT: 81은 version이 순서를 세우므로 이 시험만으로는 「행 잠금이 음수를 막는다」를 따로 증명하지 못한다.
-    // version 없이 차감하는 정비 사용(2차 12·84)의 동시 차감 시험은 2차 PR의 필수 항목이다
+    // 참고: 81은 version이 순서를 세우므로 이 시험만으로는 「행 잠금이 음수를 막는다」를 따로 증명하지 못한다.
+    // version 없이 차감하는 정비 사용(12·84)의 동시 차감은 VisitPartsDbTest가 본다.
 
     /** 두 호출을 같은 순간에 시작한다. 각 결과는 성공이면 null, 실패면 던져진 예외. */
     private static List<Throwable> runTogether(Runnable first, Runnable second) throws Exception {

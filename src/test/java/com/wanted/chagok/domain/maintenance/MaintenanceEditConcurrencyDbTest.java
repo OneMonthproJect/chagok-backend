@@ -78,7 +78,7 @@ class MaintenanceEditConcurrencyDbTest {
 
         service.saveVisit(shop, owner, vehicle, new VisitSaveRequest(LocalDate.now(clock).minusDays(1), 50_000, null, null,
             List.of(new RecordInput(oil, RecordType.REPLACE, null, null, null, null),
-                new RecordInput(filter, RecordType.INSPECT, null, null, null, null))));
+                new RecordInput(filter, RecordType.INSPECT, null, null, null, null)), null));
         oilRecord = recordId(oil);
         filterRecord = recordId(filter);
     }

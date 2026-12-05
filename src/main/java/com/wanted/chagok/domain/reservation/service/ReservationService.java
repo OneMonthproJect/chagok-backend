@@ -174,6 +174,18 @@ public class ReservationService implements ReservationReader {
 
     @Override
     @Transactional(readOnly = true)
+    public Map<Long, ReservationStat> findNoShowNotRebooked(long shopId, Collection<ReservationStat> noShows,
+                                                           Map<Long, List<LocalDate>> visitDates) {
+        Set<Long> vehicleIds = noShows.stream().filter(ReservationStat::noShow).map(ReservationStat::vehicleId)
+            .collect(java.util.stream.Collectors.toSet());
+        if (vehicleIds.isEmpty()) {
+            return Map.of();
+        }
+        return CanceledFollowUp.notRebooked(ReservationStat::noShow, noShows, findStatsByVehicleIds(shopId, vehicleIds), visitDates);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public CancellationSummary summarizeCancellations(long shopId, Collection<ReservationStat> canceled) {
         // 취소 시각이 있는 취소의 차량만 읽는다(시각 없는 취소는 재예약 판정에 쓰지 않는다)
         Set<Long> vehicleIds = canceled.stream().filter(r -> r.canceled() && r.canceledAt() != null).map(ReservationStat::vehicleId)

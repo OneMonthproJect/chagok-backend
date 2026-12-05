@@ -1,6 +1,7 @@
 package com.wanted.chagok.domain.reservation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -21,6 +22,7 @@ import com.wanted.chagok.domain.reservation.service.ReservationService;
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
+import com.wanted.chagok.domain.reservation.api.BusinessHoursForBooking;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -63,7 +65,7 @@ class ReservationCancelNoShowServiceTest {
     private StaffReader staffReader;
 
     private ReservationService service() {
-        return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, null, clock);
+        return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, mock(BusinessHoursForBooking.class), null, clock);
     }
 
     private static Reservation reservation(long id, long shopId, LocalDateTime at, ReservationStatus status,

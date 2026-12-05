@@ -1,6 +1,7 @@
 package com.wanted.chagok.domain.reservation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -15,6 +16,7 @@ import com.wanted.chagok.domain.reservation.repository.ReservationRepository;
 import com.wanted.chagok.domain.reservation.repository.ReservationRevisionRepository;
 import com.wanted.chagok.domain.reservation.service.ReservationService;
 import com.wanted.chagok.global.config.ClockConfig;
+import com.wanted.chagok.domain.reservation.api.BusinessHoursForBooking;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -53,7 +55,7 @@ class ReservationNoShowCountServiceTest {
     private ReservationService service(String instant) {
         Clock clock = Clock.fixed(Instant.parse(instant), ClockConfig.SEOUL);
         return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter,
-            itemReader, staffReader, null, clock);
+            itemReader, staffReader, mock(BusinessHoursForBooking.class), null, clock);
     }
 
     @Test

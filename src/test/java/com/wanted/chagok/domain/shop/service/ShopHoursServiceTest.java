@@ -11,8 +11,8 @@ import static org.mockito.Mockito.when;
 
 import com.wanted.chagok.domain.shop.api.WeekdayHoursInput;
 import com.wanted.chagok.domain.shop.dto.ShopTodayResponse;
-import com.wanted.chagok.domain.shop.entity.ShopBusinessHours;
 import com.wanted.chagok.domain.shop.entity.ShopClosure;
+import com.wanted.chagok.domain.shop.repository.HoursRow;
 import com.wanted.chagok.domain.shop.repository.ShopBusinessHoursRepository;
 import com.wanted.chagok.domain.shop.repository.ShopClosureRepository;
 import com.wanted.chagok.domain.shop.repository.ShopRepository;
@@ -172,14 +172,13 @@ class ShopHoursServiceTest {
 
     /** 금요일(오늘 2026-12-04)만 휴무 여부를 바꾼 7행 */
     private void hoursWithFriday(boolean fridayClosed) {
-        List<ShopBusinessHours> rows = new ArrayList<>();
+        List<HoursRow> rows = new ArrayList<>();
         for (DayOfWeek day : DayOfWeek.values()) {
-            ShopBusinessHours row = ShopBusinessHours.of(1, day);
             boolean closed = day == DayOfWeek.FRIDAY ? fridayClosed : day == DayOfWeek.SUNDAY;
-            row.change(closed, LocalTime.of(9, 0), LocalTime.of(18, 0), null, null);
-            rows.add(row);
+            rows.add(closed ? new HoursRow(day, true, null, null, null, null)
+                : new HoursRow(day, false, LocalTime.of(9, 0), LocalTime.of(18, 0), null, null));
         }
-        when(hoursRepository.findByShopId(1L)).thenReturn(rows);
+        when(hoursRepository.findRowsByShopId(1L)).thenReturn(rows);
     }
 
     @Test

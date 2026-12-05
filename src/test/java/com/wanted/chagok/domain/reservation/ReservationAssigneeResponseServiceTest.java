@@ -33,6 +33,7 @@ import com.wanted.chagok.domain.reservation.repository.ReservationRevisionReposi
 import com.wanted.chagok.domain.reservation.service.ReservationService;
 import com.wanted.chagok.global.auth.StaffRole;
 import com.wanted.chagok.global.config.ClockConfig;
+import com.wanted.chagok.domain.reservation.api.BusinessHoursForBooking;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -66,7 +67,7 @@ class ReservationAssigneeResponseServiceTest {
     // 2026-11-24 15:00 (Asia/Seoul)
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-24T06:00:00Z"), ClockConfig.SEOUL);
     private final ReservationService service =
-        new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, null, clock);
+        new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, mock(BusinessHoursForBooking.class), null, clock);
 
     private static final ReservationAssignee OWNER_VIEW = new ReservationAssignee(OWNER, "박사장", 0);
     private static final ReservationAssignee MECHANIC_VIEW = new ReservationAssignee(MECHANIC, "김정비", 1);

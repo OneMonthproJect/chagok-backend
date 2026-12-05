@@ -14,7 +14,10 @@ import com.wanted.chagok.domain.maintenance.dto.RecordEditRequest;
 import com.wanted.chagok.domain.maintenance.dto.RecordEditResponse;
 import com.wanted.chagok.domain.maintenance.dto.RecordRevisionListResponse;
 import com.wanted.chagok.domain.maintenance.dto.VisitFilter;
+import com.wanted.chagok.domain.maintenance.dto.UsageInput;
 import com.wanted.chagok.domain.maintenance.dto.VisitListResponse;
+import com.wanted.chagok.domain.maintenance.dto.VisitPartsRequest;
+import com.wanted.chagok.domain.maintenance.dto.VisitPartsResponse;
 import com.wanted.chagok.domain.maintenance.dto.VisitSaveRequest;
 import com.wanted.chagok.domain.maintenance.dto.VisitSaveResponse;
 import com.wanted.chagok.domain.maintenance.entity.MaintenanceRecord;
@@ -22,6 +25,10 @@ import com.wanted.chagok.domain.maintenance.entity.MaintenanceRecordRevision;
 import com.wanted.chagok.domain.maintenance.entity.RecordType;
 import com.wanted.chagok.domain.maintenance.repository.MaintenanceRecordRepository;
 import com.wanted.chagok.domain.maintenance.repository.MaintenanceRecordRevisionRepository;
+import com.wanted.chagok.domain.part.api.PartUsageInput;
+import com.wanted.chagok.domain.part.api.PartUsageMode;
+import com.wanted.chagok.domain.part.api.PartUsageReader;
+import com.wanted.chagok.domain.part.api.PartUsageWriter;
 import com.wanted.chagok.global.auth.LoginStaff;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
@@ -51,7 +58,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 방문 이력 조회(API 11, F-MNT-01), 방문·정비 기록 저장(API 12), 기록 수정(API 37)·수정 이력(API 38, F-MNT-04)과 다른 도메인에 주는 읽기 계약 구현.
  * 차량 소속은 {@code customer.api}, 항목은 {@code item.api}, 담당 이름은 {@code account.api}로만 확인한다. 차량 값 반영도 {@code customer.api}의
- * 쓰기 계약({@link CustomerWriter})으로만 한다. 모든 조회는 {@code shopId}와 함께 한다(I-3).
+ * 쓰기 계약({@link CustomerWriter})으로만 한다. 방문에 쓴 부품(API 12 {@code parts}·83·84)과 재고 반영은 {@code part.api}로만 한다.
+ * 모든 조회는 {@code shopId}와 함께 한다(I-3).
  */
 @Service
 @Transactional(readOnly = true)
@@ -70,17 +78,22 @@ public class MaintenanceService implements MaintenanceReader {
     private final CustomerWriter vehicleWriter;
     private final ItemReader items;
     private final StaffReader staff;
+    private final PartUsageWriter partUsageWriter;
+    private final PartUsageReader partUsageReader;
     private final Clock clock;
 
     public MaintenanceService(MaintenanceRecordRepository records, MaintenanceRecordRevisionRepository revisions,
                               CustomerReader customers, CustomerWriter vehicleWriter, ItemReader items,
-                              StaffReader staff, Clock clock) {
+                              StaffReader staff, PartUsageWriter partUsageWriter, PartUsageReader partUsageReader,
+                              Clock clock) {
         this.records = records;
         this.revisions = revisions;
         this.customers = customers;
         this.vehicleWriter = vehicleWriter;
         this.items = items;
         this.staff = staff;
+        this.partUsageWriter = partUsageWriter;
+        this.partUsageReader = partUsageReader;
         this.clock = clock;
     }
 
@@ -121,7 +134,17 @@ public class MaintenanceService implements MaintenanceReader {
                 : MaintenanceRecord.record(shopId, vehicleId, r.itemId(), visitKey, request.visitDate(),
                     request.mileage(), r.type(), mechanicId, blankToNull(r.memo()), r.inspectResult()))
             .toList();
-        return new VisitSaveResponse(vehicleId, visitKey, records.saveAll(rows).size());
+        int savedCount = records.saveAll(rows).size();
+        // 사용 부품은 기록 저장과 같은 트랜잭션에서 STOCK분만큼 재고를 줄인다. 재고 부족(409) 등 하나라도 실패하면 기록도 저장하지 않는다
+        if (request.parts() != null && !request.parts().isEmpty()) {
+            partUsageWriter.replaceUsage(shopId, staffId, vehicleId, visitKey, toPartInputs(request.parts()),
+                PartUsageMode.VISIT_SAVE);
+        }
+        return new VisitSaveResponse(vehicleId, visitKey, savedCount);
+    }
+
+    private static List<PartUsageInput> toPartInputs(List<UsageInput> parts) {
+        return parts.stream().map(p -> new PartUsageInput(p.partId(), p.quantity(), p.source())).toList();
     }
 
     /**
@@ -428,6 +451,63 @@ public class MaintenanceService implements MaintenanceReader {
             throw new BusinessException(ErrorCode.NOT_FOUND);
         }
         return toRefs(shopId, List.of(VisitGroup.of(rows))).get(0);
+    }
+
+    /**
+     * API 83 방문에 쓴 부품 (chagok-docs#335 P2-E4 계약 2장, 사장·정비사). 확인 순서: {@code visitKey} 형식 400 → 차량 소유 404 →
+     * 그 차량에 그 방문이 없으면 404(같은 정비소 다른 차량 방문 포함, API 55와 같음) → 조회. 사용 부품이 없으면 빈 배열이다.
+     */
+    public VisitPartsResponse getVisitParts(long shopId, long vehicleId, String visitKey) {
+        requireVisitKeyFormat(visitKey);
+        customers.getOwnedVehicle(shopId, vehicleId);
+        if (records.findByShopIdAndVehicleIdAndVisitKey(shopId, vehicleId, visitKey).isEmpty()) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        return VisitPartsResponse.of(visitKey, partUsageReader.findUsage(shopId, visitKey));
+    }
+
+    /**
+     * API 84 방문의 사용 부품 전체 교체 (chagok-docs#335 P2-E4 계약 2·3장). 순서: 형식 400({@code @Valid}·{@code visitKey}·
+     * {@code parts[i]}의 출처·수량 형식·중복 — {@code part.api requireUsageFormat}) →
+     * 소유 404(차량, 다른 정비소 포함) + 익명화한 고객 차량 409(K22) → 방문 404(그 차량에 없는 방문, 다른 정비소 포함) →
+     * 권한({@link MaintenanceEditRule}, 403) → {@code part.api}의 교체(404 부품·400 EA 정수·400 사용 안 함 부품·409 재고 부족).
+     * 하나라도 어긋나면 사용 목록·재고·이동 이력이 모두 그대로다.
+     *
+     * <p>권한은 37과 같은 규칙을 <b>방문 단위</b>로 쓴다: 사장은 전부, 정비사는 그 방문의 기록 중 하나라도 본인 담당이고 방문일 기준
+     * 3일 이내(기준일은 방문 기록들의 {@code editPeriodBaseDate} 중 가장 늦은 날)일 때만. 같은 방문의 기록은 37 수정으로 담당이 서로 다를 수 있다.
+     * 같은 방문의 두 번째 84는 방문 기록 행의 잠금으로 순서를 맞춘다(H7). 정비 기록 삭제 API가 없어 사용 부품 보정은 이 API 하나다.
+     *
+     * <p><b>읽기 순서가 중요하다</b>: 이 트랜잭션의 첫 읽기는 잠금 읽기(차량·고객 {@code FOR UPDATE}, 방문 행 {@code FOR UPDATE})여야 한다.
+     * 일반 읽기가 먼저 오면 REPEATABLE READ 스냅샷이 잠금 대기 전에 잡혀, 기다렸다 들어온 두 번째 84가 첫 번째의 사용 목록을 못 보고
+     * 중복 차감한다. 그래서 방문 존재 확인도 잠금 읽기 하나로 한다(없는 방문이 익명화 고객 차량이면 404 대신 409가 나온다 — 허용).
+     */
+    @Transactional
+    public VisitPartsResponse replaceVisitParts(LoginStaff staff, long vehicleId, String visitKey, VisitPartsRequest request) {
+        long shopId = staff.shopId();
+        requireVisitKeyFormat(visitKey);
+        // 부품 입력 형식(출처·수량·중복) 400도 소유 404·권한 403보다 먼저 본다(계약 4장·08 0.1). DB를 읽지 않아 아래 잠금 순서와 무관하다
+        List<PartUsageInput> inputs = toPartInputs(request.parts());
+        partUsageWriter.requireUsageFormat(inputs);
+        // 익명화한 고객 차량의 방문 부품은 고치지 않는다(409, K22). 권한보다 먼저(37과 같은 순서). 차량 → 고객 순으로 잠근다.
+        // 다른 정비소·없는 차량은 여기서 404다. 이 트랜잭션의 첫 읽기가 잠금 읽기여야 한다(위 설명)
+        vehicleWriter.lockVehicleForRecordEdit(shopId, vehicleId);
+        // 같은 방문의 기록 행을 잠근 채로 읽어 동시에 같은 방문을 바꾸는 다른 84와 순서를 맞춘다 (H7)
+        List<MaintenanceRecord> visit = records.findByShopIdAndVisitKeyOrderByIdAsc(shopId, visitKey);
+        if (visit.isEmpty() || visit.stream().anyMatch(r -> r.getVehicleId() != vehicleId)) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        boolean assignee = visit.stream().anyMatch(r -> r.getStaffId() == staff.staffId());
+        LocalDate baseDate = visit.stream().map(MaintenanceRecord::editPeriodBaseDate).max(Comparator.naturalOrder()).orElseThrow();
+        MaintenanceEditRule.requireAllowed(staff.isOwner(), assignee, LocalDate.now(clock), baseDate);
+
+        return VisitPartsResponse.of(visitKey, partUsageWriter.replaceUsage(shopId, staff.staffId(), vehicleId, visitKey,
+            inputs, PartUsageMode.VISIT_EDIT));
+    }
+
+    private static void requireVisitKeyFormat(String visitKey) {
+        if (visitKey == null || !VISIT_KEY.matcher(visitKey).matches()) {
+            throw BusinessException.invalidField("visitKey", "방문 식별자 형식이 올바르지 않습니다.");
+        }
     }
 
     @Override

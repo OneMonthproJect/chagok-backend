@@ -66,6 +66,8 @@ class MaintenanceServiceTest {
 
     private MaintenanceService service() {
         return new MaintenanceService(repository, revisions, customers, vehicleWriter, items, staff,
+            org.mockito.Mockito.mock(com.wanted.chagok.domain.part.api.PartUsageWriter.class),
+            org.mockito.Mockito.mock(com.wanted.chagok.domain.part.api.PartUsageReader.class),
             java.time.Clock.fixed(java.time.Instant.parse("2026-11-25T03:00:00Z"), java.time.ZoneId.of("Asia/Seoul")));
     }
 

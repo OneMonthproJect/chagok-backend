@@ -33,6 +33,7 @@ import com.wanted.chagok.domain.reservation.repository.ReservationRevisionReposi
 import com.wanted.chagok.domain.reservation.service.ReservationService;
 import com.wanted.chagok.global.auth.StaffRole;
 import com.wanted.chagok.global.config.ClockConfig;
+import com.wanted.chagok.domain.reservation.api.BusinessHoursForBooking;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -66,13 +67,15 @@ class ReservationAssigneeResponseServiceTest {
     // 2026-11-24 15:00 (Asia/Seoul)
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-24T06:00:00Z"), ClockConfig.SEOUL);
     private final ReservationService service =
-        new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, clock);
+        new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, mock(BusinessHoursForBooking.class), null, clock);
 
     private static final ReservationAssignee OWNER_VIEW = new ReservationAssignee(OWNER, "박사장", 0);
     private static final ReservationAssignee MECHANIC_VIEW = new ReservationAssignee(MECHANIC, "김정비", 1);
 
     private void candidates() {
         when(staffReader.findAssignees(SHOP)).thenReturn(List.of(
+            new AssigneeRef(OWNER, "박사장", StaffRole.OWNER, 0), new AssigneeRef(MECHANIC, "김정비", StaffRole.MECHANIC, 1)));
+        when(staffReader.findAssigneesIncludingInactive(SHOP)).thenReturn(List.of(
             new AssigneeRef(OWNER, "박사장", StaffRole.OWNER, 0), new AssigneeRef(MECHANIC, "김정비", StaffRole.MECHANIC, 1)));
     }
 
@@ -104,7 +107,7 @@ class ReservationAssigneeResponseServiceTest {
 
         assertThat(items).extracting(ReservationListResponse.Item::assignee)
             .containsExactly(MECHANIC_VIEW, OWNER_VIEW, MECHANIC_VIEW);
-        verify(staffReader, times(1)).findAssignees(SHOP);
+        verify(staffReader, times(1)).findAssigneesIncludingInactive(SHOP);
     }
 
     @Test
@@ -134,6 +137,7 @@ class ReservationAssigneeResponseServiceTest {
     @DisplayName("담당 정보가 후보에 없는 예약은 서버 버그로 드러낸다 (복합 FK로 같은 정비소 직원임이 보장되므로 정상 데이터에는 없다)")
     void missingAssigneeIsServerBug() {
         when(staffReader.findAssignees(SHOP)).thenReturn(List.of(new AssigneeRef(OWNER, "박사장", StaffRole.OWNER, 0)));
+        when(staffReader.findAssigneesIncludingInactive(SHOP)).thenReturn(List.of(new AssigneeRef(OWNER, "박사장", StaffRole.OWNER, 0)));
         vehicles();
         when(repository.findInPeriod(anyLong(), any(), any())).thenReturn(List.of(reservation(1, 4, DAY.atTime(10, 0), MECHANIC)));
 
@@ -173,6 +177,7 @@ class ReservationAssigneeResponseServiceTest {
 
         assertThat(response.assignee()).isEqualTo(MECHANIC_VIEW);
         verify(staffReader, times(1)).findAssignees(SHOP);
+        verify(staffReader, never()).findAssigneesIncludingInactive(anyLong());
     }
 
     @Test

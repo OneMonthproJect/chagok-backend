@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.wanted.chagok.domain.customer.api.CustomerReader;
+import com.wanted.chagok.domain.customer.api.CustomerRef;
 import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.cycle.api.ItemStatus;
@@ -81,6 +82,11 @@ class PanelServiceTest {
             .thenReturn(new VehicleRef(VEHICLE, 10L, "55차0010", "쏘나타", 2018, 97000));
         when(customerReader.findVehicleSummaries(SHOP, List.of(VEHICLE)))
             .thenReturn(Map.of(VEHICLE, new VehicleSummary(VEHICLE, "55차0010", 10L, "오세훈", "010-0000-0010", true)));
+        // 그 고객의 차량은 둘(둘째는 비활성). 노쇼 횟수는 고객 단위라 두 차량을 모아 묻는다 (P2-B2a)
+        when(customerReader.getOwnedCustomer(SHOP, 10L)).thenReturn(new CustomerRef(10L, "오세훈", "010-0000-0010", true,
+            List.of(new VehicleRef(VEHICLE, 10L, "55차0010", "쏘나타", 2018, 97000),
+                new VehicleRef(11L, 10L, "66카0011", "K3", null, null)), 0));
+        when(reservationReader.countRecentNoShows(SHOP, List.of(VEHICLE, 11L))).thenReturn(2);
     }
 
     @Test
@@ -91,7 +97,7 @@ class PanelServiceTest {
         stubVehicleAndCustomer();
         VisitRef visit = new VisitRef("5eed-15", LocalDate.of(2026, 10, 24), null, "김정비", List.of(
             new VisitRef.VisitRecord(16L, 1L, "엔진오일", "REPLACE", LocalDate.of(2026, 10, 24), null,
-                0, false, new VisitRef.RecordStaff(2L, "김정비"))));
+                "SHOP", null, 0, false, new VisitRef.RecordStaff(2L, "김정비"), null)));
         when(maintenanceReader.findRecentVisits(SHOP, VEHICLE, 2)).thenReturn(List.of(visit));
         when(maintenanceReader.countVisits(SHOP, VEHICLE)).thenReturn(3L);
         when(itemReader.findItems(SHOP, List.of(6L))).thenReturn(Map.of(6L, item(6L, "BATTERY", "배터리", 36, 6)));
@@ -107,7 +113,9 @@ class PanelServiceTest {
         assertThat(panel.reservation().version()).isZero();
         assertThat(panel.reservation().purpose().items()).extracting("itemId", "name").containsExactly(
             tuple(6L, "배터리"));
-        assertThat(panel.customer()).isEqualTo(new PanelResponse.CustomerBlock(10L, "오세훈", "010-0000-0010", true));
+        assertThat(panel.customer()).isEqualTo(new PanelResponse.CustomerBlock(10L, "오세훈", "010-0000-0010", true, 2));
+        // 노쇼 횟수는 토큰의 정비소·그 고객의 모든 차량(비활성 포함)으로 한 번만 묻는다
+        verify(reservationReader).countRecentNoShows(SHOP, List.of(VEHICLE, 11L));
         assertThat(panel.vehicle()).isEqualTo(new PanelResponse.VehicleBlock(VEHICLE, "55차0010", "쏘나타", 2018, 97000));
         assertThat(panel.recentVisits()).containsExactly(visit);
         assertThat(panel.totalVisitCount()).isEqualTo(3L);
@@ -182,12 +190,15 @@ class PanelServiceTest {
             .thenReturn(new VehicleRef(VEHICLE, 10L, "55차0010", "쏘나타", 2018, 97000));
         when(customerReader.findVehicleSummaries(SHOP, List.of(VEHICLE)))
             .thenReturn(Map.of(VEHICLE, new VehicleSummary(VEHICLE, "55차0010", 10L, "오세훈", "010-0000-0010", false)));
+        when(customerReader.getOwnedCustomer(SHOP, 10L)).thenReturn(new CustomerRef(10L, "오세훈", "010-0000-0010", false,
+            List.of(new VehicleRef(VEHICLE, 10L, "55차0010", "쏘나타", 2018, 97000)), 0));
         when(itemReader.findActiveItems(SHOP)).thenReturn(List.of());
         when(maintenanceReader.findRecordsByVehicle(SHOP, List.of(VEHICLE))).thenReturn(Map.of());
 
         PanelResponse panel = service().getPanel(SHOP, RESERVATION);
 
         assertThat(panel.customer().consent()).isFalse();
+        assertThat(panel.customer().noShowCount()).isZero(); // 노쇼가 없으면 0 (null 아님)
     }
 
     @Test

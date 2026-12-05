@@ -61,9 +61,21 @@ class ReservationCorrectionTest {
     void allowedTransitions(ReservationStatus from, ReservationStatus to) {
         Reservation r = loaded(from, 0, null);
 
-        r.correctStatus(to);
+        r.correctStatus(to, AT);
 
         assertThat(r.getStatus()).isEqualTo(to);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"NO_SHOW,CANCELED,true", "CANCELED,NO_SHOW,false", "CANCELED,COMPLETED,false", "NO_SHOW,COMPLETED,false"})
+    @DisplayName("㉑ 취소 시각: 취소로 정정하면 정정한 시각을 남기고, 취소에서 다른 상태로 정정하면 비운다(DB CHECK — 취소에만 값)")
+    void canceledAtFollowsCorrection(ReservationStatus from, ReservationStatus to, boolean kept) {
+        Reservation r = loaded(from, 0, null);
+        ReflectionTestUtils.setField(r, "canceledAt", from == ReservationStatus.CANCELED ? AT.minusDays(1) : null);
+
+        r.correctStatus(to, AT);
+
+        assertThat(r.getCanceledAt()).isEqualTo(kept ? AT : null);
     }
 
     @ParameterizedTest
@@ -73,7 +85,7 @@ class ReservationCorrectionTest {
     void forbiddenTransitions(ReservationStatus from, ReservationStatus to) {
         Reservation r = loaded(from, 0, null);
 
-        assertTransition(() -> r.correctStatus(to));
+        assertTransition(() -> r.correctStatus(to, AT));
         assertThat(r.getStatus()).isEqualTo(from);
     }
 

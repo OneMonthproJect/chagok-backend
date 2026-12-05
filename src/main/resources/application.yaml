@@ -40,11 +40,46 @@ management:
 
 server:
   port: 8080
+  # X-Forwarded-For 등 전달 헤더로 접속 주소를 바꾸지 않는다(로그인 시도 제한의 IP 기준, 08 0.1, D-97). 프록시 뒤 배포는 11 5장에서 다시 정한다
+  forward-headers-strategy: none
 
 # JWT 서명 키(HS256, 32바이트 이상)는 환경변수로만 받는다. 기본값이 없으므로 빠지면 기동에 실패한다 (README 「환경변수」)
 chagok:
   jwt:
     secret: ${JWT_SECRET}
+  # 서비스 이용약관의 현재 버전 (08 03·52, 04 F-AUTH-04). 약관 전문이 확정되면 이 값만 바꾼다. 형식은 날짜 문자열(예: 2026-11-23, 20자 이하)
+  terms:
+    version: ${TERMS_VERSION:2026-11-23}
+  # 로그인 시도 제한 (08 0.1, D-97). 서버 메모리라 재시작하면 모두 풀린다. 환경변수로 바꾼다(예: CHAGOK_LOGIN_LIMIT_IP_MAX_REQUESTS)
+  login-limit:
+    account-max-failures: 5     # 계정 기준 연속 LOGIN_FAILED 횟수
+    account-lock: 5m            # 그 뒤 제한 시간
+    account-failure-ttl: 15m    # 마지막 실패 뒤 이만큼 지나면 기록 삭제
+    ip-max-requests: 30         # 같은 접속 IP의 01·02 요청 수(성공·실패 모두)
+    ip-window: 1m               # IP 기준 창
+    max-entries: 10000          # 기록 종류(IP·실제 계정·없는 아이디)마다 최대 개수
+  # 요청 본문 상한 1MB (08 0.1, D-97). 넘으면 400 INVALID_INPUT
+  request:
+    max-body-bytes: 1048576
+  # HSTS는 운영 프로필(application-prod.yaml)에서만 켠다 (08 0.1, D-97)
+  security:
+    hsts-enabled: false
+  # 다른 출처 허용 목록(쉼표). 비어 있으면 CORS를 켜지 않는다 — 화면은 같은 출처, 개발은 Vite 프록시 (08 0.1, D-68·D-97)
+  cors:
+    allowed-origins: ${CHAGOK_CORS_ALLOWED_ORIGINS:}
+  # 외부 공공데이터 (API 59 주소 검색·60 사업자 상태조회, chagok-docs#317 02-2). 키는 환경변수로만 받고 기본값이 비어 있다 —
+  # 키가 없어도 기동하고, 두 API는 status UNAVAILABLE을 돌려준다. 키를 커밋·로그·응답에 넣지 않는다 (README 「환경변수」)
+  public-data:
+    connect-timeout: 2s
+    read-timeout: 3s
+    juso:
+      base-url: https://business.juso.go.kr
+      api-key: ${CHAGOK_JUSO_API_KEY:}
+    nts:
+      base-url: https://api.odcloud.kr
+      service-key: ${CHAGOK_NTS_SERVICE_KEY:}
+      # 시연용 예외 번호는 application-demo.yaml에만 둔다. 기본·prod에서는 비어 있어야 한다 (#277 안전장치 8)
+      demo-whitelist: ""
 
 # 모든 로그 줄에 요청 ID (RequestIdFilter, CONVENTIONS 6장)
 logging:

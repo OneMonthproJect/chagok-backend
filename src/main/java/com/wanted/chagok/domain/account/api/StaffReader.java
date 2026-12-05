@@ -28,4 +28,25 @@ public interface StaffReader {
      * 이 값을 그대로 쓴다(#89).
      */
     List<AssigneeRef> findAssignees(long shopId);
+
+    /**
+     * 비활성 직원까지 포함한 전체 목록(staffId 오름차순, {@code colorIndex}는 {@link #findAssignees}와 같은 값). 과거 예약·기록의 담당 이름과
+     * 색을 보여 주는 용도다 — 비활성이 된 정비사의 지난 예약도 15·17·04 응답에서 이름이 나와야 한다(F-STF-01). 새 담당으로 보낼 수 있는
+     * 후보는 {@link #findAssignees}(활성만)다.
+     */
+    List<AssigneeRef> findAssigneesIncludingInactive(long shopId);
+
+    /**
+     * 그 정비소 직원 행을 잠근다(호출한 쪽 트랜잭션이 끝날 때까지). 예약 등록·변경(16·19)이 같은 담당·같은 시각 검사(R15) 전에
+     * 불러 같은 담당의 요청을 줄 세운다(D-88). 없거나 다른 정비소 직원이면 아무것도 하지 않는다 — 담당 검증은 이 호출 전에
+     * {@link #findAssignees}로 끝나 있어야 한다.
+     */
+    void lockForAssignment(long shopId, long staffId);
+
+    /**
+     * 담당으로 보낼 직원 행을 잠그고 활성 상태를 잠금 읽기로 다시 확인한다. 비활성이거나 없거나 다른 정비소 직원이면 400
+     * {@code INVALID_INPUT}(필드 {@code assigneeId}, X13). {@link #findAssignees}만으로는 비활성화(API 50)가 그 사이에 커밋돼도 오래된
+     * 읽기를 볼 수 있어, 예약 등록·변경(16·19)이 담당 행을 잠근 뒤 이 호출로 닫는다(D-62·D-88, 50과 같은 행을 잠가 직렬화).
+     */
+    void requireActiveAssignee(long shopId, long staffId);
 }

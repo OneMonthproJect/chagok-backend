@@ -51,7 +51,7 @@ class HomeServiceTest {
         return new TargetListResponse.Item(customerId, "고객" + customerId, "010-0000-000" + customerId, vehicleId,
             "12가000" + vehicleId,
             List.of(new TargetListResponse.TargetItem(1L, "엔진오일", ItemStatus.DUE, TODAY.minusDays(3), TODAY.minusMonths(6), null, null)),
-            reserved ? new TargetListResponse.ActiveReservation(100 + vehicleId, TODAY.plusDays(2).atTime(10, 0)) : null);
+            reserved ? new TargetListResponse.ActiveReservation(100 + vehicleId, TODAY.plusDays(2).atTime(10, 0)) : null, null);
     }
 
     private void stub(ReservationDay day, List<TargetListResponse.Item> targets) {

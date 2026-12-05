@@ -1,5 +1,6 @@
 package com.wanted.chagok.domain.reservation.controller;
 
+import com.wanted.chagok.domain.reservation.dto.ReservationCancelRequest;
 import com.wanted.chagok.domain.reservation.dto.ReservationCompleteRequest;
 import com.wanted.chagok.domain.reservation.dto.ReservationCorrectRequest;
 import com.wanted.chagok.domain.reservation.dto.ReservationResponse;
@@ -62,12 +63,12 @@ public class ReservationActionController {
         return ApiResponse.ok(reservationService.correct(staff, reservationId, request));
     }
 
-    /** API 20 — 취소(예약·진행중). 요청 본문은 {@code version}뿐이다(취소 사유 없음, POL-100). */
+    /** API 20 — 취소(예약·진행중). 요청 본문은 {@code version}과 선택 {@code cancelReason}(P2-E2 3단계, POL-100 개정). */
     @PostMapping("/{reservationId}/cancel")
     public ApiResponse<ReservationResponse> cancel(@CurrentStaff LoginStaff staff,
                                                    @PathVariable long reservationId,
-                                                   @Valid @RequestBody ReservationCompleteRequest request) {
-        return ApiResponse.ok(reservationService.cancel(staff.shopId(), reservationId, request.version()));
+                                                   @Valid @RequestBody ReservationCancelRequest request) {
+        return ApiResponse.ok(reservationService.cancel(staff.shopId(), reservationId, request.version(), request.cancelReason()));
     }
 
     /** API 21 — 노쇼(시각이 지난 예약만). 요청 본문은 {@code version}뿐이다. */

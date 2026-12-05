@@ -19,6 +19,7 @@ import com.wanted.chagok.global.auth.LoginStaff;
 import com.wanted.chagok.global.auth.StaffRole;
 import com.wanted.chagok.global.auth.TestJwts;
 import com.wanted.chagok.global.config.ClockConfig;
+import com.wanted.chagok.global.auth.TestAccountStatusConfig;
 import com.wanted.chagok.global.config.SecurityConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
@@ -41,7 +42,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * {@code EndpointGuardTest}(dbTest)다.
  */
 @WebMvcTest(AuthController.class)
-@Import({SecurityConfig.class, ClockConfig.class})
+@Import({SecurityConfig.class, TestAccountStatusConfig.class, ClockConfig.class})
 class LoginSecurityRulesTest {
 
     private static final String SECRET = TestJwts.randomSecret();
@@ -96,8 +97,8 @@ class LoginSecurityRulesTest {
     @Test
     @DisplayName("01 성공 시 토큰 없이 200, LOGIN_FAILED는 401 LOGIN_FAILED (보안이 아니라 업무 응답)")
     void loginReachesService() throws Exception {
-        when(authService.adminLogin(any())).thenReturn(new AdminLoginResponse("t", "Bearer", 43_200, new AdminInfo(1, "운영관리자", "ADMIN")));
-        when(authService.login(any())).thenThrow(new BusinessException(ErrorCode.LOGIN_FAILED));
+        when(authService.adminLogin(any(), any())).thenReturn(new AdminLoginResponse("t", "Bearer", 43_200, new AdminInfo(1, "운영관리자", "ADMIN")));
+        when(authService.login(any(), any())).thenThrow(new BusinessException(ErrorCode.LOGIN_FAILED));
 
         login("/api/admin/auth/login", "{\"loginId\":\"admin\",\"password\":\"1234\"}", null)
             .andExpect(status().isOk())
@@ -129,7 +130,7 @@ class LoginSecurityRulesTest {
     @DisplayName("03 /api/me: 토큰 없이 401(X10), 서비스 관리자 토큰은 403(X9), 사장 토큰이면 토큰의 계정으로 서비스를 부른다")
     void meRequiresShopAccountToken() throws Exception {
         when(authService.me(new LoginStaff(1, 1, StaffRole.OWNER)))
-            .thenReturn(new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터"));
+            .thenReturn(new MeResponse(1, "박사장", StaffRole.OWNER, 1, "차곡카센터", false, false, null, false));
 
         expectError(mvc.perform(get("/api/me")), 401, "AUTH_REQUIRED");
         expectError(mvc.perform(get("/api/me").header("Authorization", adminToken())), 403, "FORBIDDEN");
@@ -137,7 +138,7 @@ class LoginSecurityRulesTest {
         mvc.perform(get("/api/me").header("Authorization", ownerToken()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.shopName").value("차곡카센터"));
-        verify(authService, never()).login(any());
+        verify(authService, never()).login(any(), any());
     }
 
     @Test

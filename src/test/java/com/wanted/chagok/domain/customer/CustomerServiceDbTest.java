@@ -9,7 +9,7 @@ import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.customer.dto.CustomerCreateRequest;
 import com.wanted.chagok.domain.customer.dto.CustomerCreateRequest.VehicleInput;
 import com.wanted.chagok.domain.customer.dto.CustomerCreateResponse;
-import com.wanted.chagok.domain.customer.dto.CustomerSearchResponse;
+import com.wanted.chagok.domain.customer.api.CustomerPage;
 import com.wanted.chagok.domain.customer.service.CustomerService;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
@@ -50,6 +50,8 @@ class CustomerServiceDbTest {
 
     private long shopA;
     private long shopB;
+    private long staffA;
+    private long staffB;
 
     @BeforeEach
     void shops() {
@@ -57,6 +59,19 @@ class CustomerServiceDbTest {
         shopA = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
         jdbc.update("INSERT INTO shop (name, phone, status, created_at) VALUES ('B정비소', '02-000-0002', 'ACTIVE', NOW())");
         shopB = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        // 동의 이력(P2-B5)의 변경 직원은 그 정비소 직원이어야 한다 (복합 FK)
+        staffA = insertStaff(shopA, "csdb-a-mech");
+        staffB = insertStaff(shopB, "csdb-b-mech");
+    }
+
+    private long insertStaff(long shopId, String loginId) {
+        jdbc.update("INSERT INTO staff (shop_id, login_id, password_hash, name, role, created_at) VALUES (?, ?, 'x', '김정비', 'MECHANIC', NOW())",
+            shopId, loginId);
+        return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    }
+
+    private long staffOf(long shopId) {
+        return shopId == shopA ? staffA : staffB;
     }
 
     private static CustomerCreateRequest request(String name, String phone, String plate, Integer year, Integer mileage) {
@@ -64,17 +79,17 @@ class CustomerServiceDbTest {
     }
 
     private CustomerCreateResponse register(long shopId, String name, String phone, String plate) {
-        return service.register(shopId, request(name, phone, plate, 2019, null));
+        return service.register(shopId, staffOf(shopId), request(name, phone, plate, 2019, null));
     }
 
-    private CustomerSearchResponse search(long shopId, String q) {
+    private CustomerPage search(long shopId, String q) {
         return service.search(shopId, q, PageLimit.of(null, null));
     }
 
     @Test
     @DisplayName("등록: 고객·차량이 함께 저장되고(Entity validate·타임스탬프 포함) 차량 값이 그대로 읽힌다")
     void register_savesCustomerAndVehicle() {
-        CustomerCreateResponse created = service.register(shopA, request("정우성", "010-0000-0005", "90 마 0005", 2019, 12_000));
+        CustomerCreateResponse created = service.register(shopA, staffA, request("정우성", "010-0000-0005", "90 마 0005", 2019, 12_000));
 
         VehicleRef vehicle = reader.getOwnedVehicle(shopA, created.vehicleId());
         assertThat(vehicle.customerId()).isEqualTo(created.customerId());
@@ -91,7 +106,7 @@ class CustomerServiceDbTest {
     @Test
     @DisplayName("등록: 연식·주행거리가 비어 있어도 저장된다(null), 차량번호 중복은 막지 않는다")
     void register_optionalFieldsAndDuplicatePlate() {
-        CustomerCreateResponse first = service.register(shopA, request("가", "010-1111-1111", "12가3456", null, null));
+        CustomerCreateResponse first = service.register(shopA, staffA, request("가", "010-1111-1111", "12가3456", null, null));
         CustomerCreateResponse second = register(shopA, "나", "010-2222-2222", "12가3456");
 
         VehicleRef vehicle = reader.getOwnedVehicle(shopA, first.vehicleId());
@@ -105,9 +120,9 @@ class CustomerServiceDbTest {
     @DisplayName("연식 상한: 현재 연도+1은 통과, +2는 400 INVALID_INPUT(vehicle.modelYear), 저장 안 됨")
     void register_modelYearUpperBound() {
         int nextYear = LocalDate.now(clock).getYear() + 1;
-        service.register(shopA, request("가", "010-1111-1111", "1가1111", nextYear, null));
+        service.register(shopA, staffA, request("가", "010-1111-1111", "1가1111", nextYear, null));
 
-        assertThatThrownBy(() -> service.register(shopA, request("나", "010-2222-2222", "2나2222", nextYear + 1, null)))
+        assertThatThrownBy(() -> service.register(shopA, staffA, request("나", "010-2222-2222", "2나2222", nextYear + 1, null)))
             .isInstanceOfSatisfying(BusinessException.class, e -> {
                 assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT);
                 assertThat(e.fieldErrors()).extracting("field").containsExactly("vehicle.modelYear");
@@ -158,8 +173,8 @@ class CustomerServiceDbTest {
         for (int i = 1; i <= 5; i++) {
             register(shopA, "고객" + i, "010-0000-000" + i, "1가000" + i);
         }
-        CustomerSearchResponse p0 = service.search(shopA, null, PageLimit.of(0, 2));
-        CustomerSearchResponse p2 = service.search(shopA, null, PageLimit.of(2, 2));
+        CustomerPage p0 = service.search(shopA, null, PageLimit.of(0, 2));
+        CustomerPage p2 = service.search(shopA, null, PageLimit.of(2, 2));
 
         assertThat(p0.items()).extracting("name").containsExactly("고객5", "고객4");
         assertThat(p0.totalElements()).isEqualTo(5);
@@ -206,13 +221,13 @@ class CustomerServiceDbTest {
     @DisplayName("계약 findConsentedVehicles: 동의 고객의 차량만(미동의 제외), 한 고객의 차량이 여럿이면 모두, id 오름차순, 다른 정비소는 섞이지 않는다")
     void reader_consentedVehicles() {
         register(shopA, "김미동의", "010-0000-0001", "12가0001");
-        CustomerCreateResponse agreed = service.register(shopA, new CustomerCreateRequest("이동의", "010-0000-0002", true,
+        CustomerCreateResponse agreed = service.register(shopA, staffA, new CustomerCreateRequest("이동의", "010-0000-0002", true,
             new VehicleInput("34나0002", "쏘나타", 2018, null)));
-        CustomerCreateResponse agreed2 = service.register(shopA, new CustomerCreateRequest("박동의", "010-0000-0003", true,
+        CustomerCreateResponse agreed2 = service.register(shopA, staffA, new CustomerCreateRequest("박동의", "010-0000-0003", true,
             new VehicleInput("78라0004", "K5", 2020, null)));
         // 이동의의 둘째 차량을 박동의 등록 뒤에 추가한다 — 고객 순서와 차량 id 순서가 어긋나야 정렬(order by v.id)이 증명된다
         service.addVehicle(shopA, agreed.customerId(), new VehicleInput("56다0003", "그랜저", 2017, null));
-        service.register(shopB, new CustomerCreateRequest("최타사", "010-0000-0004", true,
+        service.register(shopB, staffB, new CustomerCreateRequest("최타사", "010-0000-0004", true,
             new VehicleInput("90마0005", "투싼", 2016, null)));
 
         List<VehicleSummary> result = reader.findConsentedVehicles(shopA);
@@ -231,7 +246,7 @@ class CustomerServiceDbTest {
     @DisplayName("계약 findConsentedVehicles: 동의 고객이 없는 정비소는 빈 목록, 다른 정비소의 동의 고객은 보이지 않는다")
     void reader_consentedVehiclesEmptyAndIsolation() {
         register(shopA, "김미동의", "010-0000-0001", "12가0001");
-        service.register(shopB, new CustomerCreateRequest("최타사", "010-0000-0004", true,
+        service.register(shopB, staffB, new CustomerCreateRequest("최타사", "010-0000-0004", true,
             new VehicleInput("90마0005", "투싼", 2016, null)));
 
         assertThat(reader.findConsentedVehicles(shopA)).isEmpty();
@@ -242,7 +257,7 @@ class CustomerServiceDbTest {
     @DisplayName("계약 findVehicleSummaries의 consent: 등록 때 정한 동의 여부(true·false)가 그대로 읽힌다 (08 17번 customer.consent)")
     void reader_vehicleSummariesConsent() {
         CustomerCreateResponse declined = register(shopA, "김민수", "010-0000-0001", "12가0001");
-        CustomerCreateResponse agreed = service.register(shopA, new CustomerCreateRequest("이서연", "010-0000-0002", true,
+        CustomerCreateResponse agreed = service.register(shopA, staffA, new CustomerCreateRequest("이서연", "010-0000-0002", true,
             new VehicleInput("34나0002", "쏘나타", 2018, null)));
 
         Map<Long, VehicleSummary> result = reader.findVehicleSummaries(shopA,

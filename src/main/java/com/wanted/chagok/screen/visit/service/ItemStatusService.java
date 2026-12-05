@@ -14,6 +14,7 @@ import com.wanted.chagok.domain.item.api.ItemRef;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceRecordRef;
 import com.wanted.chagok.global.error.BusinessException;
+import com.wanted.chagok.global.web.MileageRange;
 import com.wanted.chagok.screen.visit.dto.ItemStatusResponse;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -33,8 +34,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class ItemStatusService {
 
-    private static final int MAX_MILEAGE = 2_000_000;
-
     private final CustomerReader customerReader;
     private final ItemReader itemReader;
     private final MaintenanceReader maintenanceReader;
@@ -51,7 +50,7 @@ public class ItemStatusService {
 
     /** @param mileage 방문 중 입력한 주행거리. null이면 날짜 기준만 판정한다 (T11) */
     public ItemStatusResponse getItemStatus(long shopId, long vehicleId, Integer mileage) {
-        if (mileage != null && (mileage < 0 || mileage > MAX_MILEAGE)) {
+        if (MileageRange.isOutOfRange(mileage)) {
             throw BusinessException.invalidField("mileage", "0 이상 2,000,000 이하의 정수여야 합니다.");
         }
         // 없거나 다른 정비소 차량이면 여기서 404 (X6)
@@ -70,7 +69,7 @@ public class ItemStatusService {
      * 차량 여러 대의 도래({@code DUE})·임박({@code SOON}) 항목 수를 한 번에 센다 (API 07 고객 상세의 {@code dueCount}·{@code soonCount}).
      * API 10을 주행거리 없이 부른 결과와 같은 기준이라 같은 판정({@link #statuses})을 쓴다. 항목과 정비 기록은 각각 한 번의 조회로 가져온다
      * (차량마다 부르지 않음). 차량 소속 확인은 호출하는 쪽이 이미 했다고 본다(소속이 확인된 차량 id만 넘긴다).
-     * 같은 패키지의 {@code CustomerDetailService}만 쓰도록 package-private이다. 입력이 비어 있으면 아무것도 조회하지 않고 빈 Map. 기록이 없는 차량도 키가 있고 0·0이다(전부 미확인).
+     * 같은 패키지 {@code screen/visit}의 서비스(고객 상세·05 목록·차량 목록)만 쓰도록 package-private이다. 입력이 비어 있으면 아무것도 조회하지 않고 빈 Map. 기록이 없는 차량도 키가 있고 0·0이다(전부 미확인).
      */
     Map<Long, StatusCount> countStatuses(long shopId, Collection<Long> vehicleIds) {
         if (vehicleIds == null || vehicleIds.isEmpty()) {
@@ -81,20 +80,25 @@ public class ItemStatusService {
         Map<Long, List<MaintenanceRecordRef>> byVehicle = maintenanceReader.findRecordsByVehicle(shopId, vehicleIds);
         Map<Long, StatusCount> result = new LinkedHashMap<>();
         for (Long vehicleId : vehicleIds) {
-            Map<Long, List<MaintenanceRecordRef>> recordsByItem =
-                byItem(byVehicle.getOrDefault(vehicleId, List.<MaintenanceRecordRef>of()));
+            List<MaintenanceRecordRef> vehicleRecords = byVehicle.getOrDefault(vehicleId, List.<MaintenanceRecordRef>of());
+            Map<Long, List<MaintenanceRecordRef>> recordsByItem = byItem(vehicleRecords);
+            List<CycleRecord> cycleVehicleRecords = vehicleRecords.stream().map(ItemStatusService::toCycleRecord).toList();
             // 도래·임박 수만 필요하므로 거절·주의 꼬리표(judgeNotes)는 판정하지 않는다
             int due = 0;
             int soon = 0;
+            LocalDate nextDue = null;
             for (ItemRef item : items) {
-                ItemStatus status = calculate(item, recordsByItem, today, null).status();
-                if (status == ItemStatus.DUE) {
+                ItemCycleResult r = calculate(item, recordsByItem, cycleVehicleRecords, today, null);
+                if (r.status() == ItemStatus.DUE) {
                     due++;
-                } else if (status == ItemStatus.SOON) {
+                } else if (r.status() == ItemStatus.SOON) {
                     soon++;
                 }
+                if (r.nextDueDate() != null && (nextDue == null || r.nextDueDate().isBefore(nextDue))) {
+                    nextDue = r.nextDueDate();
+                }
             }
-            result.put(vehicleId, new StatusCount(due, soon));
+            result.put(vehicleId, new StatusCount(due, soon, nextDue));
         }
         return result;
     }
@@ -106,9 +110,11 @@ public class ItemStatusService {
     private List<ItemStatusResponse.Item> statuses(List<ItemRef> items, List<MaintenanceRecordRef> records,
         LocalDate today, Integer mileage) {
         Map<Long, List<MaintenanceRecordRef>> recordsByItem = byItem(records);
+        // 월평균 주행거리(F-CYC-03)는 차량 단위라 그 차량의 모든 기록을 한 번 변환해 모든 항목 계산에 같이 넘긴다
+        List<CycleRecord> vehicleRecords = records.stream().map(ItemStatusService::toCycleRecord).toList();
         return items.stream()
             .map(item -> {
-                ItemCycleResult r = calculate(item, recordsByItem, today, mileage);
+                ItemCycleResult r = calculate(item, recordsByItem, vehicleRecords, today, mileage);
                 CycleNotes notes = calculator.judgeNotes(
                     recordsByItem.getOrDefault(item.itemId(), List.of()).stream()
                         .map(ItemStatusService::toNoteRecord).toList());
@@ -120,10 +126,10 @@ public class ItemStatusService {
     }
 
     private ItemCycleResult calculate(ItemRef item, Map<Long, List<MaintenanceRecordRef>> recordsByItem,
-        LocalDate today, Integer mileage) {
+        List<CycleRecord> vehicleRecords, LocalDate today, Integer mileage) {
         List<CycleRecord> records = recordsByItem.getOrDefault(item.itemId(), List.of()).stream()
             .map(ItemStatusService::toCycleRecord).toList();
-        return calculator.calculate(new CycleRule(item.cycleMonths(), item.cycleKm()), records, today, mileage);
+        return calculator.calculate(new CycleRule(item.cycleMonths(), item.cycleKm()), records, today, mileage, vehicleRecords);
     }
 
     private static Map<Long, List<MaintenanceRecordRef>> byItem(List<MaintenanceRecordRef> records) {
@@ -131,7 +137,16 @@ public class ItemStatusService {
     }
 
     /** 한 차량의 도래·임박 항목 수 (API 07). */
-    record StatusCount(int dueCount, int soonCount) {
+    /**
+     * @param nextDueDate 사용 항목들의 다음 정비일({@code ItemCycleResult.nextDueDate}, API 10과 같은 값) 중 가장 이른 날. 모두 미확인이면 null
+     *                    (05 {@code sort=nextDueDate}, P2-E5)
+     */
+    record StatusCount(int dueCount, int soonCount, LocalDate nextDueDate) {
+
+        StatusCount(int dueCount, int soonCount) {
+            this(dueCount, soonCount, null);
+        }
+
     }
 
     private static CycleRecord toCycleRecord(MaintenanceRecordRef r) {

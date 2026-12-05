@@ -20,6 +20,7 @@ import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceRecordRef;
+import com.wanted.chagok.domain.reservation.api.ReservationReader;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.screen.visit.dto.CustomerDetailResponse;
@@ -56,9 +57,10 @@ class CustomerDetailServiceTest {
     private final CustomerReader customerReader = mock(CustomerReader.class);
     private final ItemReader itemReader = mock(ItemReader.class);
     private final MaintenanceReader maintenanceReader = mock(MaintenanceReader.class);
+    private final ReservationReader reservationReader = mock(ReservationReader.class);
     private final ItemStatusService itemStatusService =
         new ItemStatusService(customerReader, itemReader, maintenanceReader, CLOCK);
-    private final CustomerDetailService service = new CustomerDetailService(customerReader, itemStatusService);
+    private final CustomerDetailService service = new CustomerDetailService(customerReader, maintenanceReader, itemStatusService, reservationReader);
 
     private static VehicleRef vehicle(long id, String plate, String model, Integer year, Integer mileage) {
         return new VehicleRef(id, CUSTOMER, plate, model, year, mileage);
@@ -97,9 +99,9 @@ class CustomerDetailServiceTest {
         assertThat(r.phone()).isEqualTo("010-0000-0010");
         assertThat(r.consent()).isTrue();
         assertThat(r.vehicles()).containsExactly(
-            new CustomerDetailResponse.Vehicle(10, "55차0010", "쏘나타", 2018, 97_000, 1, 1),
-            new CustomerDetailResponse.Vehicle(11, "66카0011", "K3", null, null, 0, 0),
-            new CustomerDetailResponse.Vehicle(12, "77하0012", "아반떼", 2020, 1_000, 0, 0));
+            new CustomerDetailResponse.Vehicle(10, "55차0010", "쏘나타", 2018, 97_000, true, 1, 1),
+            new CustomerDetailResponse.Vehicle(11, "66카0011", "K3", null, null, true, 0, 0),
+            new CustomerDetailResponse.Vehicle(12, "77하0012", "아반떼", 2020, 1_000, true, 0, 0));
     }
 
     @Test
@@ -144,6 +146,29 @@ class CustomerDetailServiceTest {
     }
 
     @Test
+    @DisplayName("노쇼 횟수(P2-B2a): 그 고객 모든 차량(비활성 포함)을 토큰의 정비소로 한 번 묻고 값을 그대로 싣는다")
+    void noShowCountAsksOnceForAllVehicles() {
+        givenCustomer(vehicle(10, "55차0010", "쏘나타", 2018, 97_000), vehicle(11, "66카0011", "K3", null, null),
+            vehicle(12, "77하0012", "아반떼", 2020, 1_000));
+        givenItemsAndRecords();
+        when(reservationReader.countRecentNoShows(SHOP, List.of(10L, 11L, 12L))).thenReturn(2);
+
+        assertThat(service.getCustomerDetail(SHOP, CUSTOMER).noShowCount()).isEqualTo(2);
+
+        verify(reservationReader, times(1)).countRecentNoShows(SHOP, List.of(10L, 11L, 12L));
+    }
+
+    @Test
+    @DisplayName("노쇼 횟수: 차량이 없는 고객은 빈 차량 묶음으로 묻고 기본값 0이 나온다 (null이 아니다)")
+    void noShowCountZeroWithoutVehicles() {
+        givenCustomer();
+
+        assertThat(service.getCustomerDetail(SHOP, CUSTOMER).noShowCount()).isZero();
+
+        verify(reservationReader).countRecentNoShows(SHOP, List.of());
+    }
+
+    @Test
     @DisplayName("차량이 없는 고객은 vehicles가 빈 목록이고 항목·정비 기록을 조회하지 않는다")
     void noVehicles() {
         givenCustomer();
@@ -151,6 +176,10 @@ class CustomerDetailServiceTest {
         CustomerDetailResponse r = service.getCustomerDetail(SHOP, CUSTOMER);
 
         assertThat(r.vehicles()).isEmpty();
+        // 고객 지표: 방문 없음·점검 예정 없음 (08 07)
+        assertThat(r.lastVisitDate()).isNull();
+        assertThat(r.visitCount()).isZero();
+        assertThat(r.hasUpcomingCheck()).isFalse();
         verifyNoInteractions(itemReader, maintenanceReader);
     }
 
@@ -174,5 +203,21 @@ class CustomerDetailServiceTest {
         assertThat(service.getCustomerDetail(SHOP, CUSTOMER).vehicles())
             .extracting(CustomerDetailResponse.Vehicle::dueCount, CustomerDetailResponse.Vehicle::soonCount)
             .containsExactly(tuple(0, 0));
+    }
+
+    @Test
+    @DisplayName("K16 07: 비활성 고객도 상세가 나오고 status와 차량 자신의 active를 그대로 싣는다 (고객이 꺼져도 차량 값은 바뀌지 않음)")
+    void carriesStatusAndVehicleActive() {
+        when(customerReader.getOwnedCustomer(SHOP, CUSTOMER)).thenReturn(new CustomerRef(CUSTOMER, "오세훈",
+            "010-0000-0010", true, List.of(
+                new VehicleRef(10, CUSTOMER, "55차0010", "쏘나타", 2018, 97_000, true),
+                new VehicleRef(11, CUSTOMER, "66카0011", "K3", null, null, false)), 0,
+            com.wanted.chagok.domain.customer.api.CustomerStatus.INACTIVE));
+        givenItemsAndRecords();
+
+        CustomerDetailResponse r = service.getCustomerDetail(SHOP, CUSTOMER);
+
+        assertThat(r.status()).isEqualTo(com.wanted.chagok.domain.customer.api.CustomerStatus.INACTIVE);
+        assertThat(r.vehicles()).extracting(CustomerDetailResponse.Vehicle::active).containsExactly(true, false);
     }
 }

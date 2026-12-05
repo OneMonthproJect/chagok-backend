@@ -12,10 +12,13 @@ import com.wanted.chagok.domain.cycle.api.ItemCycleResult;
 import com.wanted.chagok.domain.cycle.api.ItemStatus;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.ToLongFunction;
 
@@ -46,9 +49,16 @@ public class DefaultItemCycleCalculator implements ItemCycleCalculator {
 
     @Override
     public ItemCycleResult calculate(CycleRule rule, List<CycleRecord> records, LocalDate today, Integer visitMileage) {
+        return calculate(rule, records, today, visitMileage, List.of());
+    }
+
+    @Override
+    public ItemCycleResult calculate(CycleRule rule, List<CycleRecord> records, LocalDate today, Integer visitMileage,
+                                     List<CycleRecord> vehicleRecords) {
         Objects.requireNonNull(rule, "rule");
         Objects.requireNonNull(records, "records");
         Objects.requireNonNull(today, "today");
+        Objects.requireNonNull(vehicleRecords, "vehicleRecords");
 
         // 근거: 04 §6 F-CYC-01 "기준 기록" — 교체·외부 중 가장 늦은 것. 점검·거절은 기준이 아님
         Optional<CycleRecord> base = records.stream()
@@ -60,7 +70,10 @@ public class DefaultItemCycleCalculator implements ItemCycleCalculator {
 
         CycleRecord baseRecord = base.get();
         // 근거: 04 §6 "다음 정비일" — 달력 기준 plusMonths, 말일은 그 달 말일로 (T6·T7)
-        LocalDate nextDueDate = baseRecord.date().plusMonths(rule.cycleMonths());
+        LocalDate dateBasedDue = baseRecord.date().plusMonths(rule.cycleMonths());
+        // 근거: 04 F-CYC-03 — 다음 정비일 = 기간 기준과 km 기준 도달 예상일 중 먼저 오는 날. 기록이 부족하면 기간 기준 그대로 (T17~T19)
+        LocalDate nextDueDate = estimatedKmDueDate(rule.cycleKm(), baseRecord.date(), dateBasedDue, vehicleRecords)
+                .orElse(dateBasedDue);
         // km 판정 생략: 기준 기록에 주행거리가 없으면 다음 km도 없다 (T10)
         Integer nextDueMileage = baseRecord.mileage() == null ? null : baseRecord.mileage() + rule.cycleKm();
 
@@ -86,6 +99,42 @@ public class DefaultItemCycleCalculator implements ItemCycleCalculator {
                 new BaseRecord(baseRecord.date(), baseRecord.mileage(), baseRecord.type()),
                 nextDueDate,
                 nextDueMileage);
+    }
+
+    /**
+     * 월평균 주행거리로 구한 km 기준 도달 예상일 (04 F-CYC-03). 기간 기준보다 빠를 때만 값이 있고(먼저 오는 날), 환산할 수 없으면 비어 있다.
+     *
+     * <p>차량 전체 기록 중 주행거리가 있는 것을 (기록일, km) 점으로 모은다. 같은 기록일은 그날 가장 큰 km 하나다. 서로 다른 기록일이 2개
+     * 미만이면(T17·T19) 또는 최근 km ≤ 가장 오래된 km이면(월평균 0 이하, T18) 환산하지 않는다.
+     *
+     * <p>04는 「기준 기록일 + (주기 km × 30 ÷ 월평균)일, 소수점 버림」이고 월평균 = (km 차) ÷ (일수 ÷ 30)이므로 식을 정리하면
+     * ⌊주기 km × 일수 ÷ km 차⌋일과 같다. 월평균을 먼저 소수로 구하면 부동소수 오차로 하루 빠질 수 있어 {@code long}으로 정수 계산한다.
+     * 예상일이 기간 기준보다 늦으면 일수만 비교하고 날짜를 만들지 않으므로 아주 먼 값에서 날짜 범위를 넘지 않는다.
+     */
+    private static Optional<LocalDate> estimatedKmDueDate(int cycleKm, LocalDate baseDate, LocalDate dateBasedDue,
+                                                          List<CycleRecord> vehicleRecords) {
+        TreeMap<LocalDate, Integer> kmByDate = new TreeMap<>();
+        for (CycleRecord record : vehicleRecords) {
+            if (record.mileage() != null) {
+                kmByDate.merge(record.date(), record.mileage(), Math::max);
+            }
+        }
+        if (kmByDate.size() < 2) {
+            return Optional.empty();
+        }
+        Map.Entry<LocalDate, Integer> oldest = kmByDate.firstEntry();
+        Map.Entry<LocalDate, Integer> latest = kmByDate.lastEntry();
+        long kmDelta = (long) latest.getValue() - oldest.getValue();
+        if (kmDelta <= 0) {
+            return Optional.empty();
+        }
+        long days = ChronoUnit.DAYS.between(oldest.getKey(), latest.getKey());
+        long estimatedDays = (long) cycleKm * days / kmDelta;
+        // 먼저 오는 날: 기간 기준보다 빠를 때만 예상일을 쓴다(같거나 늦으면 기간 기준)
+        if (estimatedDays >= ChronoUnit.DAYS.between(baseDate, dateBasedDue)) {
+            return Optional.empty();
+        }
+        return Optional.of(baseDate.plusDays(estimatedDays));
     }
 
     @Override

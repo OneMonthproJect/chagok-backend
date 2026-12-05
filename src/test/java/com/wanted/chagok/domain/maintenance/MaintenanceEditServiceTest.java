@@ -82,7 +82,9 @@ class MaintenanceEditServiceTest {
 
     private MaintenanceService service() {
         Clock clock = Clock.fixed(Instant.parse("2026-11-25T03:00:00Z"), ZoneId.of("Asia/Seoul"));
-        return new MaintenanceService(repository, revisions, customers, vehicleWriter, items, staff, clock);
+        return new MaintenanceService(repository, revisions, customers, vehicleWriter, items, staff,
+            org.mockito.Mockito.mock(com.wanted.chagok.domain.part.api.PartUsageWriter.class),
+            org.mockito.Mockito.mock(com.wanted.chagok.domain.part.api.PartUsageReader.class), clock);
     }
 
     /** 담당 {@code MECHANIC_ID}가 저장한 기록 16. 항목 1(엔진오일), 방문 키는 고정. */
@@ -310,7 +312,7 @@ class MaintenanceEditServiceTest {
     void edit_changeMechanic() {
         MaintenanceRecord r = replaceRecord();
         stubFind(r);
-        when(staff.findNames(SHOP, List.of(OTHER_MECHANIC_ID))).thenReturn(Map.of(OTHER_MECHANIC_ID, "이정비"));
+        when(staff.findAssignees(SHOP)).thenReturn(List.of(new com.wanted.chagok.domain.account.api.AssigneeRef(OTHER_MECHANIC_ID, "이정비", StaffRole.MECHANIC, 1)));
 
         service().editRecord(OWNER, RECORD_ID,
             new RecordEditRequest(0, null, null, null, null, null, null, OTHER_MECHANIC_ID, null));
@@ -322,7 +324,7 @@ class MaintenanceEditServiceTest {
     @DisplayName("X13: 그 정비소 직원이 아닌 담당으로 바꾸면 400 INVALID_INPUT(mechanicId)")
     void edit_unknownMechanic_invalid() {
         stubFind(replaceRecord());
-        when(staff.findNames(SHOP, List.of(99L))).thenReturn(Map.of());
+        when(staff.findAssignees(SHOP)).thenReturn(List.of());
 
         BusinessException e = thrown(() -> service().editRecord(OWNER, RECORD_ID,
             new RecordEditRequest(0, null, null, null, null, null, null, 99L, null)));

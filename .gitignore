@@ -28,6 +28,10 @@ build/
 !gradle/wrapper/gradle-wrapper.jar
 HELP.md
 
+### Python (.github/scripts의 CI 스크립트를 로컬에서 돌릴 때 생김) ###
+__pycache__/
+*.pyc
+
 ### Claude: 개인 설정 + chagok-docs에서 복사한 공용 설정 (원본은 chagok-docs) ###
 /.claude/settings.local.json
 /.claude/rules/

@@ -1,13 +1,15 @@
 -- 차곡 시연 시드 (시연 전용 DB 전용)
 --
 -- 직접 실행하지 않는다. db/seed/run-demo-seed.sh 로만 실행한다 (DB 이름 _demo, Flyway 적용, shop 비어 있음 확인).
--- 원본: chagok-docs docs/07_data_ERD_DB설계서.md 7장 (7.1 정비소·계정, 7.2 A 고객·차량, 7.3 A 예약, 7.4 B, 7.5 기대값)
--- 구조: V1__init.sql (chagok-backend#5) + V2__p0_remaining.sql (chagok-backend#31). 이 파일은 테이블·칼럼을 만들지 않는다.
+-- 원본: chagok-docs docs/07_data_ERD_DB설계서.md 7장 (7.1 정비소·계정, 7.2 A 고객·차량, 7.3 A 예약, 7.4 B, 7.5 기대값, 7.6 A 연락 기록)
+--       파일 끝의 「서비스 사용 점검용 보강」(chagok-backend#191)은 공식 시나리오 A·B 밖에서 화면·API를 눌러 보는 점검용 데이터다
+-- 구조: V1__init.sql (chagok-backend#5) + V2__p0_remaining.sql (chagok-backend#31) + V3__p1_schema.sql(staff.active·contact_log, chagok-backend#134) + V4__p1_d56_schema.sql(customer.status·anonymized_at, chagok-backend#153) + V8__p2_expansion_schema.sql(shop 사업장정보·shop_business_hours, chagok-backend#232). 이 파일은 테이블·칼럼을 만들지 않는다.
 -- 규칙: db/seed/README.md
 --   - DELETE·TRUNCATE·DROP·ALTER·CREATE·UPDATE 문장 없음. 다시 넣으려면 시연 DB를 새로 만든다
 --   - 날짜는 모두 오늘(@today, 서울 날짜) 기준 상대값. created_at·updated_at 은 DB 기본값이 없으므로 모든 행에 직접 넣는다
 --   - 시연 계정 비밀번호는 BCrypt 해시로만 넣는다 (평문 없음). password_change_required = FALSE
 --   - 상태(미확인/여유/임박/도래)는 저장하지 않는다. 기록 날짜로 결과가 나온다
+--   - E1(P2, chagok-backend#232): shop 대표자·운영시간 시작일·필수정보 완료 시각 + shop_business_hours 정비소별 7행(월~일 09:00~19:00, 휴게 없음). 가짜 값, 7.5 기대값은 그대로
 --   - V2 칼럼: maintenance_record.updated_at(created_at 과 같은 값), 33아0008 점검 결과 CAUTION + 메모, shop.brn·shop_address(가짜 값), 진행중 예약 1건 (07 7.1~7.3)
 --
 -- id 순서: 빈 DB에 이 순서로 넣으면 08 JSON 예시의 id와 같다
@@ -33,7 +35,11 @@
 --   44자0009 장미래   엔진오일 도래, 동의 N                             대상 × (미동의)
 --   55차0010 오세훈   배터리 임박, 방문 3회                              대상 ○
 --   66카0011 오세훈   전부 미확인 (한 고객 여러 차량)                    대상 ×
--- 7.5 기대값: 오늘 예약 3건, 오늘 연락할 고객 5명, 재점검 대상 6대, A 고객 10명·차량 11대
+-- 7.5 기대값: 오늘 예약 3건, 오늘 연락할 고객 5명, 재점검 대상 6대, A 고객 27명·차량 30대 (#191 보강 뒤. 보강 전 10명·11대)
+--   보강으로 더한 것(파일 끝): 정비사 +3(활성 mech_a2·mech_a3, 퇴사 mech_old) · 일반 고객 +10 · 이미 익명화된 고객 +2 ·
+--   보관 기간 경과 고객 3(고예시·남예시·도예시) · 경계 1(엄직전) · 비활성 1(구휴면) · 차량 +19 · 정비 기록 +100행 ·
+--   예약 +31건(지난 4주 18건·앞으로 3주 13건, 오늘 없음) · 연락 기록 +4행(전체 8행)
+--   새 고객이 대상 목록·오늘 연락할 고객·오늘 예약 숫자를 바꾸지 않는다(동의 Y는 여유·미확인뿐, 동의 N은 목록에 안 나옴)
 
 -- 오늘(D) = 서울 날짜 (앱의 오늘과 같음). CURDATE()는 MySQL 세션 시간대를 따르므로 쓰지 않는다 (07 7장, chagok-docs#110)
 SET @today = DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+09:00'));
@@ -50,12 +56,32 @@ VALUES ('admin', @pw, '운영관리자', @created_shop);
 
 -- 시드 정비소는 created_by_admin_id 가 NULL (07 3.2)
 -- brn(사업자등록번호)·shop_address(주소)는 시연용 가짜 값이다. 실제 번호·주소를 쓰지 않는다 (V2, 07 3.2·7.1)
-INSERT INTO shop (name, phone, brn, shop_address, status, created_by_admin_id, created_at)
-VALUES ('차곡카센터', '02-0000-0001', '000-00-00001', '서울특별시 시연구 차곡로 1 (시연용)', 'ACTIVE', NULL, @created_shop);
+INSERT INTO shop (name, phone, brn, shop_address, status, created_by_admin_id, created_at,
+                  owner_name, owner_phone, hours_effective_from, profile_completed_at)
+VALUES ('차곡카센터', '02-0000-0001', '0000000001', '서울특별시 시연구 차곡로 1 (시연용)', 'ACTIVE', NULL, @created_shop,
+        '박사장', '010-0000-0001', DATE(@created_shop), @created_shop);
 SET @shop_a = LAST_INSERT_ID();
-INSERT INTO shop (name, phone, brn, shop_address, status, created_by_admin_id, created_at)
-VALUES ('바른카센터', '02-0000-0002', '000-00-00002', '서울특별시 시연구 바른로 2 (시연용)', 'ACTIVE', NULL, @created_shop);
+INSERT INTO shop_business_hours (shop_id, weekday, closed, open_time, close_time, break_start, break_end, created_at, updated_at)
+VALUES (@shop_a, 'MONDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_a, 'TUESDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_a, 'WEDNESDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_a, 'THURSDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_a, 'FRIDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_a, 'SATURDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_a, 'SUNDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop);
+INSERT INTO shop (name, phone, brn, shop_address, status, created_by_admin_id, created_at,
+                  owner_name, owner_phone, hours_effective_from, profile_completed_at)
+VALUES ('바른카센터', '02-0000-0002', '0000000002', '서울특별시 시연구 바른로 2 (시연용)', 'ACTIVE', NULL, @created_shop,
+        '최사장', '010-0000-0002', DATE(@created_shop), @created_shop);
 SET @shop_b = LAST_INSERT_ID();
+INSERT INTO shop_business_hours (shop_id, weekday, closed, open_time, close_time, break_start, break_end, created_at, updated_at)
+VALUES (@shop_b, 'MONDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_b, 'TUESDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_b, 'WEDNESDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_b, 'THURSDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_b, 'FRIDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_b, 'SATURDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop),
+       (@shop_b, 'SUNDAY', FALSE, '09:00:00', '19:00:00', NULL, NULL, @created_shop, @created_shop);
 
 INSERT INTO staff (shop_id, login_id, password_hash, name, role, password_change_required, created_at)
 VALUES (@shop_a, 'owner_a', @pw, '박사장', 'OWNER', FALSE, @created_shop);
@@ -308,3 +334,526 @@ VALUES (@shop_a, @v_90ma, @at, 'IN_PROGRESS', FALSE, NULL, @mech_a, @mech_a, 0,
 SET @r5 = LAST_INSERT_ID();
 INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at)
 VALUES (@shop_a, @r5, @a_engine_oil, TIMESTAMP(DATE(@at) - INTERVAL 3 DAY, '09:00:00'));
+
+-- ---------------------------------------------------------------------
+-- 7.6 A 정비소 연락 기록 4행 (P1, V3 contact_log — chagok-backend#138, 07 4.3·7.6)
+--     시드를 실행하는 DB는 V3까지 적용된 시연 DB다. 연락일은 오늘(@today) 기준 상대값, 11:00. created_at 은 contacted_at 과 같은 값.
+--     "연락함(날짜)" 꼬리표는 30일 이내의 가장 최근 기록이라 D-30 경계에서 1주 이상 떨어뜨렸다.
+--     대상 판정에는 쓰지 않으므로 7.5 기대값(연락할 고객 5명·대상 6대)은 바뀌지 않는다. 이영희·윤하늘은 시연 중 직접 기록한다.
+-- ---------------------------------------------------------------------
+-- 김민수 연락함 D-3일(mech_a) — 「연락함(날짜)」 꼬리표
+INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at)
+VALUES (@shop_a, @c_kim, 'CONTACTED', NULL,
+        TIMESTAMP(@today - INTERVAL 3 DAY, '11:00:00'), @mech_a, TIMESTAMP(@today - INTERVAL 3 DAY, '11:00:00'));
+-- 박철수 부재 D-10일(owner_a) — 꼬리표
+INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at)
+VALUES (@shop_a, @c_park, 'ABSENT', NULL,
+        TIMESTAMP(@today - INTERVAL 10 DAY, '11:00:00'), @owner_a, TIMESTAMP(@today - INTERVAL 10 DAY, '11:00:00'));
+-- 한가람 연락 거부 D-5일(owner_a), 메모 💡 — 꼬리표만 남는다. 동의는 Y 그대로(자동 해제 아님, 05 POL-112)
+INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at)
+VALUES (@shop_a, @c_han, 'REFUSED', '수신 거부 요청(시연용)',
+        TIMESTAMP(@today - INTERVAL 5 DAY, '11:00:00'), @owner_a, TIMESTAMP(@today - INTERVAL 5 DAY, '11:00:00'));
+-- 오세훈 이미 정비함 D-45일(mech_a) — 30일이 지나 꼬리표 없음
+INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at)
+VALUES (@shop_a, @c_oh, 'ALREADY_DONE', NULL,
+        TIMESTAMP(@today - INTERVAL 45 DAY, '11:00:00'), @mech_a, TIMESTAMP(@today - INTERVAL 45 DAY, '11:00:00'));
+
+-- =====================================================================
+-- 서비스 사용 점검용 보강 (chagok-backend#191, 07 7.1~7.3·7.5·7.6)
+--   공식 시연 시나리오 A·B와 7.5 기대값(오늘 예약 3건·오늘 연락할 고객 5명·재점검 대상 6대)은 그대로다.
+--   위의 기존 행·id는 바꾸지 않고 아래 행만 뒤에 더한다 (UPDATE·DELETE 없음, 최종 상태를 바로 INSERT).
+--   새 고객은 동의 Y면 모든 항목이 여유·미확인이고, 동의 N이면 도래·임박이 있어도 대상 목록에 나오지 않는다.
+--   오늘(@today) 예약은 더하지 않는다. 지난 4주(완료·취소·노쇼)와 앞으로 3주(예약)를 채운다.
+--   id: staff 4 mech_a2 · 5 mech_a3 · 6 mech_old(퇴사, active FALSE) / customer 12~28 / vehicle 13~31
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- 정비사 +3 (07 7.1): 활성 2명 + 퇴사자 1명. 비밀번호는 시연 계정과 같은 1234 해시
+--   퇴사자(mech_old)는 active = FALSE: 로그인하면 403 ACCOUNT_INACTIVE, 담당 후보(36)에서 빠지고
+--   과거 예약·정비 기록의 담당 이름만 남는다. 담당 유효 예약은 없다(있으면 비활성화 50이 409로 막는다)
+-- ---------------------------------------------------------------------
+INSERT INTO staff (shop_id, login_id, password_hash, name, role, password_change_required, active, created_at)
+VALUES (@shop_a, 'mech_a2', @pw, '이정비', 'MECHANIC', FALSE, TRUE, @created_shop);
+SET @mech_a2 = LAST_INSERT_ID();
+INSERT INTO staff (shop_id, login_id, password_hash, name, role, password_change_required, active, created_at)
+VALUES (@shop_a, 'mech_a3', @pw, '정정비', 'MECHANIC', FALSE, TRUE, @created_shop);
+SET @mech_a3 = LAST_INSERT_ID();
+INSERT INTO staff (shop_id, login_id, password_hash, name, role, password_change_required, active, created_at)
+VALUES (@shop_a, 'mech_old', @pw, '이퇴사', 'MECHANIC', FALSE, FALSE, @created_shop);
+SET @mech_old = LAST_INSERT_ID();
+
+-- ---------------------------------------------------------------------
+-- 일반 고객 10명·차량 12대·정비 이력 (동의 Y 8명은 여유·미확인뿐이라 대상 목록에 없다. 동의 N 2명은 도래·임박이 있어도 목록에 없다)
+--   홍지안(방문 없는 새 고객), 신하린(최근 등록·방문 1회), 문서연·권태오(차량 2대)
+--   정비 기록은 모두 주행거리 NULL(주행거리 환산이 상태를 바꾸지 않게), 외부(고객 진술) 1건 조현우
+-- ---------------------------------------------------------------------
+INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at)
+VALUES (@shop_a, '송지훈', '010-0000-0011', TRUE, 'ACTIVE', NULL, TIMESTAMP(@today - INTERVAL 9 MONTH - INTERVAL 4 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 9 MONTH - INTERVAL 4 DAY, '09:00:00'));
+SET @c_r1 = LAST_INSERT_ID();
+INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@shop_a, @c_r1, '31가1001', '싼타페', 2020, 52000, TIMESTAMP(@today - INTERVAL 9 MONTH - INTERVAL 1 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 9 MONTH - INTERVAL 1 DAY, '09:00:00'));
+SET @v_v1 = LAST_INSERT_ID();
+SET @d = @today - INTERVAL 9 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v1, @a_brake_pad, '5eed0000-0000-4000-8000-000000000017', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v1, @a_engine_oil, '5eed0000-0000-4000-8000-000000000017', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 5 MONTH - INTERVAL 12 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v1, @a_air_cleaner, '5eed0000-0000-4000-8000-000000000018', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 2 MONTH - INTERVAL 10 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v1, @a_engine_oil, '5eed0000-0000-4000-8000-000000000019', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a3, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v1, @a_ac_filter, '5eed0000-0000-4000-8000-000000000019', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a3, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v1, @a_tire, '5eed0000-0000-4000-8000-000000000019', @d, NULL, 'INSPECT', 'GOOD', 'SHOP', @mech_a3, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 26 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v1, @a_battery, '5eed0000-0000-4000-8000-000000000020', @d, NULL, 'INSPECT', 'GOOD', 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 4 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v1, @a_ac_filter, '5eed0000-0000-4000-8000-000000000021', @d, NULL, 'INSPECT', 'GOOD', 'SHOP', @mech_a3, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at)
+VALUES (@shop_a, '문서연', '010-0000-0012', TRUE, 'ACTIVE', NULL, TIMESTAMP(@today - INTERVAL 11 MONTH - INTERVAL 4 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 11 MONTH - INTERVAL 4 DAY, '09:00:00'));
+SET @c_r2 = LAST_INSERT_ID();
+INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@shop_a, @c_r2, '32나1002', '아반떼', 2021, 38000, TIMESTAMP(@today - INTERVAL 11 MONTH - INTERVAL 1 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 11 MONTH - INTERVAL 1 DAY, '09:00:00'));
+SET @v_v2 = LAST_INSERT_ID();
+SET @d = @today - INTERVAL 11 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v2, @a_engine_oil, '5eed0000-0000-4000-8000-000000000022', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v2, @a_tire, '5eed0000-0000-4000-8000-000000000022', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v2, @a_ac_filter, '5eed0000-0000-4000-8000-000000000022', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 6 MONTH - INTERVAL 5 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v2, @a_engine_oil, '5eed0000-0000-4000-8000-000000000023', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v2, @a_brake_pad, '5eed0000-0000-4000-8000-000000000023', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 2 MONTH - INTERVAL 20 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v2, @a_engine_oil, '5eed0000-0000-4000-8000-000000000024', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v2, @a_tire, '5eed0000-0000-4000-8000-000000000024', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v2, @a_ac_filter, '5eed0000-0000-4000-8000-000000000024', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v2, @a_air_cleaner, '5eed0000-0000-4000-8000-000000000024', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 19 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v2, @a_battery, '5eed0000-0000-4000-8000-000000000025', @d, NULL, 'INSPECT', 'CAUTION', 'SHOP', @mech_a3, '배터리 단자 부식 흔적, 다음 방문 때 재확인', TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@shop_a, @c_r2, '33다1003', '캐스퍼', 2023, 12000, TIMESTAMP(@today - INTERVAL 1 MONTH - INTERVAL 16 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 1 MONTH - INTERVAL 16 DAY, '09:00:00'));
+SET @v_v3 = LAST_INSERT_ID();
+SET @d = @today - INTERVAL 1 MONTH - INTERVAL 15 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v3, @a_engine_oil, '5eed0000-0000-4000-8000-000000000026', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v3, @a_tire, '5eed0000-0000-4000-8000-000000000026', @d, NULL, 'INSPECT', 'GOOD', 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 24 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v3, @a_ac_filter, '5eed0000-0000-4000-8000-000000000027', @d, NULL, 'INSPECT', 'GOOD', 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at)
+VALUES (@shop_a, '배도윤', '010-0000-0013', TRUE, 'ACTIVE', NULL, TIMESTAMP(@today - INTERVAL 13 MONTH - INTERVAL 4 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 13 MONTH - INTERVAL 4 DAY, '09:00:00'));
+SET @c_r3 = LAST_INSERT_ID();
+INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@shop_a, @c_r3, '34라1004', 'K5', 2019, 71000, TIMESTAMP(@today - INTERVAL 13 MONTH - INTERVAL 1 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 13 MONTH - INTERVAL 1 DAY, '09:00:00'));
+SET @v_v4 = LAST_INSERT_ID();
+SET @d = @today - INTERVAL 13 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v4, @a_engine_oil, '5eed0000-0000-4000-8000-000000000028', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v4, @a_tire, '5eed0000-0000-4000-8000-000000000028', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 7 MONTH - INTERVAL 10 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v4, @a_air_cleaner, '5eed0000-0000-4000-8000-000000000029', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v4, @a_brake_pad, '5eed0000-0000-4000-8000-000000000029', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v4, @a_engine_oil, '5eed0000-0000-4000-8000-000000000029', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 2 MONTH - INTERVAL 2 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v4, @a_engine_oil, '5eed0000-0000-4000-8000-000000000030', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a3, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v4, @a_tire, '5eed0000-0000-4000-8000-000000000030', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a3, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v4, @a_ac_filter, '5eed0000-0000-4000-8000-000000000030', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a3, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 14 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v4, @a_battery, '5eed0000-0000-4000-8000-000000000031', @d, NULL, 'DECLINE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at)
+VALUES (@shop_a, '신하린', '010-0000-0014', TRUE, 'ACTIVE', NULL, TIMESTAMP(@today - INTERVAL 12 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 12 DAY, '09:00:00'));
+SET @c_r4 = LAST_INSERT_ID();
+INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@shop_a, @c_r4, '35마1005', '투싼', 2022, 24000, TIMESTAMP(@today - INTERVAL 9 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 9 DAY, '09:00:00'));
+SET @v_v5 = LAST_INSERT_ID();
+SET @d = @today - INTERVAL 8 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v5, @a_engine_oil, '5eed0000-0000-4000-8000-000000000032', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v5, @a_tire, '5eed0000-0000-4000-8000-000000000032', @d, NULL, 'INSPECT', 'GOOD', 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at)
+VALUES (@shop_a, '권태오', '010-0000-0015', TRUE, 'ACTIVE', NULL, TIMESTAMP(@today - INTERVAL 14 MONTH - INTERVAL 4 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 14 MONTH - INTERVAL 4 DAY, '09:00:00'));
+SET @c_r5 = LAST_INSERT_ID();
+INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@shop_a, @c_r5, '36바1006', '그랜저', 2017, 98000, TIMESTAMP(@today - INTERVAL 14 MONTH - INTERVAL 1 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 14 MONTH - INTERVAL 1 DAY, '09:00:00'));
+SET @v_v6 = LAST_INSERT_ID();
+SET @d = @today - INTERVAL 14 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v6, @a_battery, '5eed0000-0000-4000-8000-000000000033', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v6, @a_brake_pad, '5eed0000-0000-4000-8000-000000000033', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v6, @a_engine_oil, '5eed0000-0000-4000-8000-000000000033', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 7 MONTH - INTERVAL 20 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v6, @a_brake_pad, '5eed0000-0000-4000-8000-000000000034', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v6, @a_air_cleaner, '5eed0000-0000-4000-8000-000000000034', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v6, @a_engine_oil, '5eed0000-0000-4000-8000-000000000034', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 3 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v6, @a_engine_oil, '5eed0000-0000-4000-8000-000000000035', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v6, @a_ac_filter, '5eed0000-0000-4000-8000-000000000035', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v6, @a_tire, '5eed0000-0000-4000-8000-000000000035', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 11 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v6, @a_tire, '5eed0000-0000-4000-8000-000000000036', @d, NULL, 'INSPECT', 'GOOD', 'SHOP', @mech_a3, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@shop_a, @c_r5, '37사1007', '모닝', 2016, 87000, TIMESTAMP(@today - INTERVAL 8 MONTH - INTERVAL 1 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 8 MONTH - INTERVAL 1 DAY, '09:00:00'));
+SET @v_v7 = LAST_INSERT_ID();
+SET @d = @today - INTERVAL 8 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v7, @a_engine_oil, '5eed0000-0000-4000-8000-000000000037', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v7, @a_tire, '5eed0000-0000-4000-8000-000000000037', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 1 MONTH - INTERVAL 20 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v7, @a_engine_oil, '5eed0000-0000-4000-8000-000000000038', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v7, @a_tire, '5eed0000-0000-4000-8000-000000000038', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v7, @a_ac_filter, '5eed0000-0000-4000-8000-000000000038', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 21 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v7, @a_tire, '5eed0000-0000-4000-8000-000000000039', @d, NULL, 'INSPECT', 'GOOD', 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at)
+VALUES (@shop_a, '류가온', '010-0000-0016', TRUE, 'ACTIVE', NULL, TIMESTAMP(@today - INTERVAL 12 MONTH - INTERVAL 4 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 12 MONTH - INTERVAL 4 DAY, '09:00:00'));
+SET @c_r6 = LAST_INSERT_ID();
+INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@shop_a, @c_r6, '38아1008', '쏘렌토', 2020, 61000, TIMESTAMP(@today - INTERVAL 12 MONTH - INTERVAL 1 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 12 MONTH - INTERVAL 1 DAY, '09:00:00'));
+SET @v_v8 = LAST_INSERT_ID();
+SET @d = @today - INTERVAL 12 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v8, @a_battery, '5eed0000-0000-4000-8000-000000000040', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v8, @a_engine_oil, '5eed0000-0000-4000-8000-000000000040', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 5 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v8, @a_engine_oil, '5eed0000-0000-4000-8000-000000000041', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v8, @a_ac_filter, '5eed0000-0000-4000-8000-000000000041', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v8, @a_tire, '5eed0000-0000-4000-8000-000000000041', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v8, @a_air_cleaner, '5eed0000-0000-4000-8000-000000000041', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v8, @a_brake_pad, '5eed0000-0000-4000-8000-000000000041', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 1 MONTH - INTERVAL 5 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v8, @a_engine_oil, '5eed0000-0000-4000-8000-000000000042', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a3, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v8, @a_tire, '5eed0000-0000-4000-8000-000000000042', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a3, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v8, @a_ac_filter, '5eed0000-0000-4000-8000-000000000042', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a3, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 6 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v8, @a_battery, '5eed0000-0000-4000-8000-000000000043', @d, NULL, 'INSPECT', 'GOOD', 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at)
+VALUES (@shop_a, '홍지안', '010-0000-0017', TRUE, 'ACTIVE', NULL, TIMESTAMP(@today - INTERVAL 20 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 20 DAY, '09:00:00'));
+SET @c_r7 = LAST_INSERT_ID();
+INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@shop_a, @c_r7, '39자1009', '스포티지', 2021, 33000, TIMESTAMP(@today - INTERVAL 20 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 20 DAY, '09:00:00'));
+SET @v_v9 = LAST_INSERT_ID();
+INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at)
+VALUES (@shop_a, '노은찬', '010-0000-0018', TRUE, 'ACTIVE', NULL, TIMESTAMP(@today - INTERVAL 10 MONTH - INTERVAL 4 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 10 MONTH - INTERVAL 4 DAY, '09:00:00'));
+SET @c_r8 = LAST_INSERT_ID();
+INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@shop_a, @c_r8, '40차1010', '카니발', 2018, 105000, TIMESTAMP(@today - INTERVAL 10 MONTH - INTERVAL 1 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 10 MONTH - INTERVAL 1 DAY, '09:00:00'));
+SET @v_v10 = LAST_INSERT_ID();
+SET @d = @today - INTERVAL 10 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v10, @a_tire, '5eed0000-0000-4000-8000-000000000044', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v10, @a_engine_oil, '5eed0000-0000-4000-8000-000000000044', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 4 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v10, @a_air_cleaner, '5eed0000-0000-4000-8000-000000000045', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v10, @a_brake_pad, '5eed0000-0000-4000-8000-000000000045', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v10, @a_ac_filter, '5eed0000-0000-4000-8000-000000000045', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 1 MONTH - INTERVAL 20 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v10, @a_engine_oil, '5eed0000-0000-4000-8000-000000000046', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a3, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v10, @a_tire, '5eed0000-0000-4000-8000-000000000046', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a3, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 19 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v10, @a_air_cleaner, '5eed0000-0000-4000-8000-000000000047', @d, NULL, 'INSPECT', 'GOOD', 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 3 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v10, @a_battery, '5eed0000-0000-4000-8000-000000000048', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at)
+VALUES (@shop_a, '임수아', '010-0000-0019', FALSE, 'ACTIVE', NULL, TIMESTAMP(@today - INTERVAL 11 MONTH - INTERVAL 14 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 11 MONTH - INTERVAL 14 DAY, '09:00:00'));
+SET @c_r9 = LAST_INSERT_ID();
+INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@shop_a, @c_r9, '41카1011', '셀토스', 2020, 47000, TIMESTAMP(@today - INTERVAL 11 MONTH - INTERVAL 11 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 11 MONTH - INTERVAL 11 DAY, '09:00:00'));
+SET @v_v11 = LAST_INSERT_ID();
+SET @d = @today - INTERVAL 11 MONTH - INTERVAL 10 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v11, @a_brake_pad, '5eed0000-0000-4000-8000-000000000049', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_old, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 9 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v11, @a_engine_oil, '5eed0000-0000-4000-8000-000000000050', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v11, @a_tire, '5eed0000-0000-4000-8000-000000000050', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 16 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v11, @a_tire, '5eed0000-0000-4000-8000-000000000051', @d, NULL, 'INSPECT', 'CAUTION', 'SHOP', @mech_old, '트레드 마모 진행, 교체 시기 확인 필요', TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at)
+VALUES (@shop_a, '조현우', '010-0000-0020', FALSE, 'ACTIVE', NULL, TIMESTAMP(@today - INTERVAL 13 MONTH - INTERVAL 4 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 13 MONTH - INTERVAL 4 DAY, '09:00:00'));
+SET @c_r10 = LAST_INSERT_ID();
+INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@shop_a, @c_r10, '42타1012', '코나', 2019, 66000, TIMESTAMP(@today - INTERVAL 13 MONTH - INTERVAL 1 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 13 MONTH - INTERVAL 1 DAY, '09:00:00'));
+SET @v_v12 = LAST_INSERT_ID();
+SET @d = @today - INTERVAL 13 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v12, @a_engine_oil, '5eed0000-0000-4000-8000-000000000052', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v12, @a_air_cleaner, '5eed0000-0000-4000-8000-000000000052', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_v12, @a_ac_filter, '5eed0000-0000-4000-8000-000000000052', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 4 MONTH - INTERVAL 5 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v12, @a_tire, '5eed0000-0000-4000-8000-000000000053', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 3 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v12, @a_ac_filter, '5eed0000-0000-4000-8000-000000000054', @d, NULL, 'EXTERNAL', NULL, 'CUSTOMER_STATEMENT', @mech_a2, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 9 DAY;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_v12, @a_battery, '5eed0000-0000-4000-8000-000000000055', @d, NULL, 'INSPECT', 'GOOD', 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+
+-- ---------------------------------------------------------------------
+-- 이미 익명화된 고객 2명 (05 POL-43, 07 3.4·3.5): 이름 "(삭제된 고객)", 연락처 빈 값, 동의 해제, status ANONYMIZED + anonymized_at,
+--   차량 번호는 익명-{차량 id}, 차종·연식·주행거리·정비 이력·예약은 남는다. 연락 기록의 memo는 없다.
+--   목록(05)에는 나오지 않고 지난 예약·정비 이력에서 "(삭제된 고객)"으로만 보인다.
+--   5년 지난 고객이라 정비소 개설일(D-38개월)보다 오래된 날짜를 쓴다(이전 시스템에서 옮겨 온 고객이라는 시연용 설정)
+-- ---------------------------------------------------------------------
+INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at)
+VALUES (@shop_a, '(삭제된 고객)', '', FALSE, 'ANONYMIZED', TIMESTAMP(@today - INTERVAL 17 DAY, '10:00:00'), TIMESTAMP(@today - INTERVAL 71 MONTH, '09:00:00'), TIMESTAMP(@today - INTERVAL 17 DAY, '10:00:00'));
+SET @c_a1 = LAST_INSERT_ID();
+SET @vid = (SELECT COALESCE(MAX(id), 0) + 1 FROM vehicle);
+INSERT INTO vehicle (id, shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@vid, @shop_a, @c_a1, CONCAT('익명-', @vid), '아반떼', 2014, 128000, TIMESTAMP(@today - INTERVAL 71 MONTH, '09:00:00'), TIMESTAMP(@today - INTERVAL 71 MONTH, '09:00:00'));
+SET @v_va1 = @vid;
+SET @d = @today - INTERVAL 68 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_va1, @a_engine_oil, '5eed0000-0000-4000-8000-000000000056', @d, NULL, 'REPLACE', NULL, 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_va1, @a_brake_pad, '5eed0000-0000-4000-8000-000000000056', @d, NULL, 'REPLACE', NULL, 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 65 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_va1, @a_engine_oil, '5eed0000-0000-4000-8000-000000000057', @d, NULL, 'REPLACE', NULL, 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_va1, @a_tire, '5eed0000-0000-4000-8000-000000000057', @d, NULL, 'REPLACE', NULL, 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at)
+VALUES (@shop_a, '(삭제된 고객)', '', FALSE, 'ANONYMIZED', TIMESTAMP(@today - INTERVAL 12 DAY, '10:00:00'), TIMESTAMP(@today - INTERVAL 69 MONTH, '09:00:00'), TIMESTAMP(@today - INTERVAL 12 DAY, '10:00:00'));
+SET @c_a2 = LAST_INSERT_ID();
+SET @vid = (SELECT COALESCE(MAX(id), 0) + 1 FROM vehicle);
+INSERT INTO vehicle (id, shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@vid, @shop_a, @c_a2, CONCAT('익명-', @vid), '쏘나타', 2013, 96000, TIMESTAMP(@today - INTERVAL 69 MONTH, '09:00:00'), TIMESTAMP(@today - INTERVAL 69 MONTH, '09:00:00'));
+SET @v_va2 = @vid;
+SET @d = @today - INTERVAL 66 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_va2, @a_engine_oil, '5eed0000-0000-4000-8000-000000000058', @d, NULL, 'REPLACE', NULL, 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 64 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_va2, @a_engine_oil, '5eed0000-0000-4000-8000-000000000059', @d, NULL, 'REPLACE', NULL, 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_va2, @a_ac_filter, '5eed0000-0000-4000-8000-000000000059', @d, NULL, 'REPLACE', NULL, 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_va2, @a_tire, '5eed0000-0000-4000-8000-000000000059', @d, NULL, 'REPLACE', NULL, 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+
+-- ---------------------------------------------------------------------
+-- 보관 기간 경과 고객 (API 48 목록 3명, 49 익명화 시연) — 모두 동의 N이라 재점검 대상 목록에는 나오지 않는다
+--   고예시: 방문 없이 등록한 지 5년 3개월 (기준일 = 등록일, lastVisitDate null) → 49 성공
+--   남예시: 마지막 방문 5년 2개월 전 → 49 성공
+--   도예시: 마지막 방문 5년 4개월 전이지만 앞으로 예약(D+3)이 있어 49가 409 HAS_ACTIVE_RESERVATION
+-- 경계·비활성 (48 목록에 나오지 않는다)
+--   엄직전: 마지막 방문 4년 10개월 전 → 49가 409 RETENTION_NOT_REACHED
+--   구휴면: 비활성(INACTIVE) 고객, 이력 있음 — 검색에서 기본 제외, 재점검 대상·홈 숫자에서 빠진다
+-- ---------------------------------------------------------------------
+INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at)
+VALUES (@shop_a, '고예시', '010-0000-0021', FALSE, 'ACTIVE', NULL, TIMESTAMP(@today - INTERVAL 63 MONTH, '09:00:00'), TIMESTAMP(@today - INTERVAL 63 MONTH, '09:00:00'));
+SET @c_k1 = LAST_INSERT_ID();
+INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@shop_a, @c_k1, '51거2001', '아반떼', 2012, NULL, TIMESTAMP(@today - INTERVAL 63 MONTH, '09:00:00'), TIMESTAMP(@today - INTERVAL 63 MONTH, '09:00:00'));
+SET @v_vk1 = LAST_INSERT_ID();
+INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at)
+VALUES (@shop_a, '남예시', '010-0000-0022', FALSE, 'ACTIVE', NULL, TIMESTAMP(@today - INTERVAL 72 MONTH, '09:00:00'), TIMESTAMP(@today - INTERVAL 72 MONTH, '09:00:00'));
+SET @c_k2 = LAST_INSERT_ID();
+INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@shop_a, @c_k2, '52너2002', '쏘나타', 2011, 150000, TIMESTAMP(@today - INTERVAL 72 MONTH, '09:00:00'), TIMESTAMP(@today - INTERVAL 72 MONTH, '09:00:00'));
+SET @v_vk2 = LAST_INSERT_ID();
+SET @d = @today - INTERVAL 70 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_vk2, @a_engine_oil, '5eed0000-0000-4000-8000-000000000060', @d, NULL, 'REPLACE', NULL, 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_vk2, @a_air_cleaner, '5eed0000-0000-4000-8000-000000000060', @d, NULL, 'REPLACE', NULL, 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 62 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_vk2, @a_engine_oil, '5eed0000-0000-4000-8000-000000000061', @d, NULL, 'REPLACE', NULL, 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_vk2, @a_tire, '5eed0000-0000-4000-8000-000000000061', @d, NULL, 'REPLACE', NULL, 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_vk2, @a_brake_pad, '5eed0000-0000-4000-8000-000000000061', @d, NULL, 'REPLACE', NULL, 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at)
+VALUES (@shop_a, '도예시', '010-0000-0023', FALSE, 'ACTIVE', NULL, TIMESTAMP(@today - INTERVAL 70 MONTH, '09:00:00'), TIMESTAMP(@today - INTERVAL 70 MONTH, '09:00:00'));
+SET @c_k3 = LAST_INSERT_ID();
+INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@shop_a, @c_k3, '53더2003', '그랜저', 2010, 170000, TIMESTAMP(@today - INTERVAL 70 MONTH, '09:00:00'), TIMESTAMP(@today - INTERVAL 70 MONTH, '09:00:00'));
+SET @v_vk3 = LAST_INSERT_ID();
+SET @d = @today - INTERVAL 64 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_vk3, @a_engine_oil, '5eed0000-0000-4000-8000-000000000062', @d, NULL, 'REPLACE', NULL, 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_vk3, @a_ac_filter, '5eed0000-0000-4000-8000-000000000062', @d, NULL, 'REPLACE', NULL, 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at)
+VALUES (@shop_a, '구휴면', '010-0000-0024', FALSE, 'INACTIVE', NULL, TIMESTAMP(@today - INTERVAL 20 MONTH, '09:00:00'), TIMESTAMP(@today - INTERVAL 3 MONTH, '10:00:00'));
+SET @c_i1 = LAST_INSERT_ID();
+INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@shop_a, @c_i1, '54러2004', '모닝', 2014, 55000, TIMESTAMP(@today - INTERVAL 20 MONTH, '09:00:00'), TIMESTAMP(@today - INTERVAL 20 MONTH, '09:00:00'));
+SET @v_vi1 = LAST_INSERT_ID();
+SET @d = @today - INTERVAL 15 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_vi1, @a_engine_oil, '5eed0000-0000-4000-8000-000000000063', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_vi1, @a_ac_filter, '5eed0000-0000-4000-8000-000000000063', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 9 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_vi1, @a_engine_oil, '5eed0000-0000-4000-8000-000000000064', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_vi1, @a_tire, '5eed0000-0000-4000-8000-000000000064', @d, NULL, 'REPLACE', NULL, 'SHOP', @mech_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+INSERT INTO customer (shop_id, name, phone, consent, status, anonymized_at, created_at, updated_at)
+VALUES (@shop_a, '엄직전', '010-0000-0025', FALSE, 'ACTIVE', NULL, TIMESTAMP(@today - INTERVAL 65 MONTH, '09:00:00'), TIMESTAMP(@today - INTERVAL 65 MONTH, '09:00:00'));
+SET @c_n1 = LAST_INSERT_ID();
+INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at)
+VALUES (@shop_a, @c_n1, '55머2005', '레이', 2013, 88000, TIMESTAMP(@today - INTERVAL 65 MONTH, '09:00:00'), TIMESTAMP(@today - INTERVAL 65 MONTH, '09:00:00'));
+SET @v_vn1 = LAST_INSERT_ID();
+SET @d = @today - INTERVAL 62 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_vn1, @a_engine_oil, '5eed0000-0000-4000-8000-000000000065', @d, NULL, 'REPLACE', NULL, 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+SET @d = @today - INTERVAL 58 MONTH;
+INSERT INTO maintenance_record (shop_id, vehicle_id, service_item_id, visit_key, record_date, mileage, record_type, inspect_result, source, staff_id, memo, created_at, updated_at)
+VALUES (@shop_a, @v_vn1, @a_engine_oil, '5eed0000-0000-4000-8000-000000000066', @d, NULL, 'REPLACE', NULL, 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00')),
+       (@shop_a, @v_vn1, @a_tire, '5eed0000-0000-4000-8000-000000000066', @d, NULL, 'REPLACE', NULL, 'SHOP', @owner_a, NULL, TIMESTAMP(@d, '11:00:00'), TIMESTAMP(@d, '11:00:00'));
+
+-- ---------------------------------------------------------------------
+-- 예약 (07 7.3 보강)
+--   지난 4주: 완료는 같은 날 정비 기록이 있고(방문 완료), 취소·노쇼는 기록이 없다. 퇴사자(mech_old) 담당은 지난 예약뿐이다
+--   앞으로 3주: RESERVED. 차량마다 유효 예약은 1건(POL-91). mech_a2가 앞으로 예약을 가장 많이 맡는다(비활성화 50이 409로 막히는 시연)
+--   오늘 예약은 더하지 않는다(7.5 오늘 예약 3건 유지)
+-- ---------------------------------------------------------------------
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v1, TIMESTAMP(@today - INTERVAL 26 DAY, '10:00:00'), 'COMPLETED', FALSE, NULL, @mech_old, @mech_old, 2, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 26 DAY, '10:00:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 26 DAY, '10:00:00')), '18:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_battery, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 26 DAY, '10:00:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v1, TIMESTAMP(@today - INTERVAL 4 DAY, '16:00:00'), 'COMPLETED', FALSE, NULL, @mech_a3, @mech_a3, 2, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 4 DAY, '16:00:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 4 DAY, '16:00:00')), '18:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_ac_filter, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 4 DAY, '16:00:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v2, TIMESTAMP(@today - INTERVAL 19 DAY, '11:30:00'), 'COMPLETED', FALSE, NULL, @mech_a3, @mech_a3, 2, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 19 DAY, '11:30:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 19 DAY, '11:30:00')), '18:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_battery, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 19 DAY, '11:30:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v3, TIMESTAMP(@today - INTERVAL 24 DAY, '09:30:00'), 'COMPLETED', FALSE, NULL, @mech_old, @mech_old, 2, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 24 DAY, '09:30:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 24 DAY, '09:30:00')), '18:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_ac_filter, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 24 DAY, '09:30:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v4, TIMESTAMP(@today - INTERVAL 14 DAY, '14:00:00'), 'COMPLETED', FALSE, NULL, @mech_a, @mech_a, 2, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 14 DAY, '14:00:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 14 DAY, '14:00:00')), '18:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_battery, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 14 DAY, '14:00:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v5, TIMESTAMP(@today - INTERVAL 8 DAY, '09:30:00'), 'COMPLETED', FALSE, NULL, @mech_a2, @mech_a2, 2, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 8 DAY, '09:30:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 8 DAY, '09:30:00')), '18:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_engine_oil, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 8 DAY, '09:30:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_tire, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 8 DAY, '09:30:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v6, TIMESTAMP(@today - INTERVAL 11 DAY, '15:30:00'), 'COMPLETED', FALSE, NULL, @mech_a3, @mech_a3, 2, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 11 DAY, '15:30:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 11 DAY, '15:30:00')), '18:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_tire, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 11 DAY, '15:30:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v7, TIMESTAMP(@today - INTERVAL 21 DAY, '13:30:00'), 'COMPLETED', FALSE, NULL, @mech_old, @mech_old, 2, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 21 DAY, '13:30:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 21 DAY, '13:30:00')), '18:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_tire, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 21 DAY, '13:30:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v8, TIMESTAMP(@today - INTERVAL 6 DAY, '10:30:00'), 'COMPLETED', FALSE, NULL, @mech_a, @mech_a, 2, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 6 DAY, '10:30:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 6 DAY, '10:30:00')), '18:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_battery, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 6 DAY, '10:30:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v10, TIMESTAMP(@today - INTERVAL 19 DAY, '11:00:00'), 'COMPLETED', FALSE, NULL, @mech_old, @mech_old, 2, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 19 DAY, '11:00:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 19 DAY, '11:00:00')), '18:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_air_cleaner, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 19 DAY, '11:00:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v10, TIMESTAMP(@today - INTERVAL 3 DAY, '09:00:00'), 'COMPLETED', FALSE, NULL, @mech_a2, @mech_a2, 2, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 3 DAY, '09:00:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 3 DAY, '09:00:00')), '18:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_battery, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 3 DAY, '09:00:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v11, TIMESTAMP(@today - INTERVAL 16 DAY, '10:00:00'), 'COMPLETED', FALSE, NULL, @mech_old, @mech_old, 2, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 16 DAY, '10:00:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 16 DAY, '10:00:00')), '18:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_tire, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 16 DAY, '10:00:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v12, TIMESTAMP(@today - INTERVAL 9 DAY, '14:00:00'), 'COMPLETED', FALSE, NULL, @owner_a, @owner_a, 2, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 9 DAY, '14:00:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 9 DAY, '14:00:00')), '18:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_battery, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 9 DAY, '14:00:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v2, TIMESTAMP(@today - INTERVAL 12 DAY, '10:00:00'), 'CANCELED', FALSE, NULL, @mech_a, @mech_a, 1, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 12 DAY, '10:00:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 12 DAY, '10:00:00')) - INTERVAL 1 DAY, '10:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_engine_oil, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 12 DAY, '10:00:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v10, TIMESTAMP(@today - INTERVAL 8 DAY, '16:30:00'), 'CANCELED', FALSE, NULL, @mech_a2, @mech_a2, 1, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 8 DAY, '16:30:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 8 DAY, '16:30:00')) - INTERVAL 1 DAY, '10:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_brake_pad, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 8 DAY, '16:30:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v12, TIMESTAMP(@today - INTERVAL 17 DAY, '13:00:00'), 'NO_SHOW', FALSE, NULL, @mech_a3, @mech_a3, 1, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 17 DAY, '13:00:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 17 DAY, '13:00:00')), '19:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_tire, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 17 DAY, '13:00:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_va1, TIMESTAMP(@today - INTERVAL 24 DAY, '11:00:00'), 'NO_SHOW', FALSE, NULL, @mech_old, @mech_old, 1, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 24 DAY, '11:00:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 24 DAY, '11:00:00')), '19:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_engine_oil, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 24 DAY, '11:00:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_va2, TIMESTAMP(@today - INTERVAL 21 DAY, '15:00:00'), 'CANCELED', FALSE, NULL, @mech_a, @mech_a, 1, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 21 DAY, '15:00:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 21 DAY, '15:00:00')) - INTERVAL 1 DAY, '10:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_engine_oil, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 21 DAY, '15:00:00')) - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v3, TIMESTAMP(@today + INTERVAL 1 DAY, '09:30:00'), 'RESERVED', FALSE, NULL, @mech_a2, @mech_a2, 0, TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_tire, TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v1, TIMESTAMP(@today + INTERVAL 1 DAY, '14:00:00'), 'RESERVED', FALSE, NULL, @mech_a3, @mech_a3, 0, TIMESTAMP(@today - INTERVAL 2 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 2 DAY, '09:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_tire, TIMESTAMP(@today - INTERVAL 2 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v4, TIMESTAMP(@today + INTERVAL 2 DAY, '13:00:00'), 'RESERVED', FALSE, NULL, @mech_a2, @mech_a2, 0, TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_brake_pad, TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v9, TIMESTAMP(@today + INTERVAL 3 DAY, '11:00:00'), 'RESERVED', TRUE, '첫 방문 상담', @mech_a2, @mech_a2, 0, TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v6, TIMESTAMP(@today + INTERVAL 4 DAY, '15:30:00'), 'RESERVED', FALSE, NULL, @mech_a, @mech_a, 0, TIMESTAMP(@today - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 3 DAY, '09:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_engine_oil, TIMESTAMP(@today - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v2, TIMESTAMP(@today + INTERVAL 6 DAY, '10:00:00'), 'RESERVED', FALSE, NULL, @mech_a3, @mech_a3, 0, TIMESTAMP(@today - INTERVAL 2 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 2 DAY, '09:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_air_cleaner, TIMESTAMP(@today - INTERVAL 2 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v10, TIMESTAMP(@today + INTERVAL 7 DAY, '16:00:00'), 'RESERVED', FALSE, NULL, @mech_a2, @mech_a2, 0, TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_brake_pad, TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v12, TIMESTAMP(@today + INTERVAL 8 DAY, '09:30:00'), 'RESERVED', FALSE, NULL, @owner_a, @owner_a, 0, TIMESTAMP(@today - INTERVAL 4 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 4 DAY, '09:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_engine_oil, TIMESTAMP(@today - INTERVAL 4 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v7, TIMESTAMP(@today + INTERVAL 10 DAY, '13:30:00'), 'RESERVED', FALSE, NULL, @mech_a2, @mech_a2, 0, TIMESTAMP(@today - INTERVAL 2 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 2 DAY, '09:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_tire, TIMESTAMP(@today - INTERVAL 2 DAY, '09:00:00'));
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_ac_filter, TIMESTAMP(@today - INTERVAL 2 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_vk3, TIMESTAMP(@today + INTERVAL 3 DAY, '15:00:00'), 'RESERVED', FALSE, NULL, @mech_a2, @mech_a2, 0, TIMESTAMP(@today - INTERVAL 2 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 2 DAY, '09:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_engine_oil, TIMESTAMP(@today - INTERVAL 2 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v5, TIMESTAMP(@today + INTERVAL 13 DAY, '10:30:00'), 'RESERVED', FALSE, NULL, @mech_a3, @mech_a3, 0, TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_engine_oil, TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v11, TIMESTAMP(@today + INTERVAL 15 DAY, '14:30:00'), 'RESERVED', FALSE, NULL, @mech_a2, @mech_a2, 0, TIMESTAMP(@today - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 3 DAY, '09:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_brake_pad, TIMESTAMP(@today - INTERVAL 3 DAY, '09:00:00'));
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_v8, TIMESTAMP(@today + INTERVAL 19 DAY, '10:00:00'), 'RESERVED', FALSE, NULL, @mech_a3, @mech_a3, 0, TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_tire, TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'));
+
+-- ---------------------------------------------------------------------
+-- 연락 기록 +4행 (07 7.6 보강): 익명화 고객 2행(memo 없음), 일반 고객 2행. 대상 판정에는 쓰지 않는다.
+-- ---------------------------------------------------------------------
+INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at)
+VALUES (@shop_a, @c_a1, 'CONTACTED', NULL, TIMESTAMP(@today - INTERVAL 66 MONTH, '11:00:00'), @owner_a, TIMESTAMP(@today - INTERVAL 66 MONTH, '11:00:00'));
+INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at)
+VALUES (@shop_a, @c_a2, 'ABSENT', NULL, TIMESTAMP(@today - INTERVAL 65 MONTH, '11:00:00'), @owner_a, TIMESTAMP(@today - INTERVAL 65 MONTH, '11:00:00'));
+INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at)
+VALUES (@shop_a, @c_r1, 'CONTACTED', NULL, TIMESTAMP(@today - INTERVAL 12 DAY, '11:00:00'), @mech_a2, TIMESTAMP(@today - INTERVAL 12 DAY, '11:00:00'));
+INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at)
+VALUES (@shop_a, @c_r2, 'RESERVED', NULL, TIMESTAMP(@today - INTERVAL 20 DAY, '11:00:00'), @mech_a, TIMESTAMP(@today - INTERVAL 20 DAY, '11:00:00'));

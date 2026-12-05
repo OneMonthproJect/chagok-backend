@@ -2,17 +2,22 @@ package com.wanted.chagok.domain.reservation.service;
 
 import com.wanted.chagok.domain.account.api.AssigneeRef;
 import com.wanted.chagok.domain.account.api.StaffReader;
+import com.wanted.chagok.domain.contact.api.ContactLink;
+import com.wanted.chagok.domain.contact.api.ContactReader;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.customer.api.CustomerWriter;
 import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
+import com.wanted.chagok.domain.reservation.api.BusinessHoursForBooking;
+import com.wanted.chagok.domain.reservation.api.CancellationSummary;
 import com.wanted.chagok.domain.reservation.api.ReservationAssignee;
 import com.wanted.chagok.domain.reservation.api.ReservationDay;
 import com.wanted.chagok.domain.reservation.api.ReservationDetail;
 import com.wanted.chagok.domain.reservation.api.ReservationReader;
 import com.wanted.chagok.domain.reservation.api.ReservationRef;
+import com.wanted.chagok.domain.reservation.api.ReservationStat;
 import com.wanted.chagok.domain.reservation.api.ReservationSummary;
 import com.wanted.chagok.domain.reservation.dto.ReservationCorrectRequest;
 import com.wanted.chagok.domain.reservation.dto.ReservationCreateRequest;
@@ -22,6 +27,7 @@ import com.wanted.chagok.domain.reservation.dto.ReservationResponse;
 import com.wanted.chagok.domain.reservation.dto.ReservationRevisionListResponse;
 import com.wanted.chagok.domain.reservation.dto.ReservationStartRequest;
 import com.wanted.chagok.domain.reservation.dto.ReservationUpdateRequest;
+import com.wanted.chagok.domain.reservation.entity.CancelReason;
 import com.wanted.chagok.domain.reservation.entity.Reservation;
 import com.wanted.chagok.domain.reservation.entity.ReservationItem;
 import com.wanted.chagok.domain.reservation.entity.ReservationRevision;
@@ -32,6 +38,7 @@ import com.wanted.chagok.domain.reservation.repository.ReservationRevisionReposi
 import com.wanted.chagok.global.auth.LoginStaff;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
+import com.wanted.chagok.global.validation.QueryDateRange;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -44,9 +51,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -60,6 +70,9 @@ public class ReservationService implements ReservationReader {
     /** 08 15번: 기간은 최대 42일(월 보기 6주), 시작·끝 날짜를 모두 포함해 센다. */
     static final int MAX_PERIOD_DAYS = 42;
 
+    /** P2-B2a: 노쇼 횟수를 세는 기간(개월). 이 값은 여기 한 곳에만 둔다. */
+    static final int NO_SHOW_WINDOW_MONTHS = 12;
+
     /** 같은 담당·같은 시작 시각을 막는 유효 예약의 상태: 예약·진행중 (08 16번, R15·R17). 취소·완료·노쇼는 막지 않는다. */
     private static final List<ReservationStatus> SLOT_BLOCKING_STATUSES =
         List.of(ReservationStatus.RESERVED, ReservationStatus.IN_PROGRESS);
@@ -71,6 +84,8 @@ public class ReservationService implements ReservationReader {
     private final CustomerWriter customerWriter;
     private final ItemReader itemReader;
     private final StaffReader staffReader;
+    private final BusinessHoursForBooking businessHours;
+    private final ContactReader contactReader;
     private final Clock clock;
 
     public ReservationService(ReservationRepository reservationRepository,
@@ -80,7 +95,10 @@ public class ReservationService implements ReservationReader {
                               CustomerWriter customerWriter,
                               ItemReader itemReader,
                               StaffReader staffReader,
+                              BusinessHoursForBooking businessHours,
+                              ContactReader contactReader,
                               Clock clock) {
+        this.contactReader = contactReader;
         this.reservationRepository = reservationRepository;
         this.reservationItemRepository = reservationItemRepository;
         this.reservationRevisionRepository = reservationRevisionRepository;
@@ -88,6 +106,7 @@ public class ReservationService implements ReservationReader {
         this.customerWriter = customerWriter;
         this.itemReader = itemReader;
         this.staffReader = staffReader;
+        this.businessHours = businessHours;
         this.clock = clock;
     }
 
@@ -107,6 +126,131 @@ public class ReservationService implements ReservationReader {
             active.putIfAbsent(r.getVehicleId(), new ReservationRef(r.getId(), r.getVehicleId(), r.getReservedAt()));
         }
         return active;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ReservationStat> findStatsInPeriod(long shopId, LocalDateTime from, LocalDateTime toExclusive) {
+        return reservationRepository.findInPeriod(shopId, from, toExclusive).stream().map(ReservationService::toStat).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ReservationStat> findStatsByContactLogIds(long shopId, Collection<Long> contactLogIds) {
+        if (contactLogIds == null || contactLogIds.isEmpty()) {
+            return List.of();
+        }
+        return reservationRepository.findByShopIdAndContactLogIdIn(shopId, contactLogIds).stream().map(ReservationService::toStat).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ReservationStat> findStatsByVehicleIds(long shopId, Collection<Long> vehicleIds) {
+        if (vehicleIds == null || vehicleIds.isEmpty()) {
+            return List.of();
+        }
+        return reservationRepository.findAllByVehicles(shopId, vehicleIds).stream().map(ReservationService::toStat).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ReservationStat> findNeedsAction(long shopId) {
+        // 근거: Reservation.needsAction(now)와 같은 조건(D-23) — RESERVED이고 예약 시각 < 지금. 쿼리로 거르려고 옮겨 적었다
+        // LIMIT: 날짜 하한 없이 지난 RESERVED 전부(처리하지 않은 예약이 수십 건 이하라는 가정, 넘으면 기간 하한을 둔다)
+        return reservationRepository.findNeedsAction(shopId, LocalDateTime.now(clock)).stream().map(ReservationService::toStat).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, ReservationStat> findCanceledNotRebooked(long shopId, Collection<ReservationStat> canceled,
+                                                             Map<Long, List<LocalDate>> visitDates) {
+        Set<Long> vehicleIds = canceled.stream().filter(ReservationStat::canceled).map(ReservationStat::vehicleId)
+            .collect(java.util.stream.Collectors.toSet());
+        if (vehicleIds.isEmpty()) {
+            return Map.of();
+        }
+        return CanceledFollowUp.notRebooked(canceled, findStatsByVehicleIds(shopId, vehicleIds), visitDates);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, ReservationStat> findNoShowNotRebooked(long shopId, Collection<ReservationStat> noShows,
+                                                           Map<Long, List<LocalDate>> visitDates) {
+        Set<Long> vehicleIds = noShows.stream().filter(ReservationStat::noShow).map(ReservationStat::vehicleId)
+            .collect(java.util.stream.Collectors.toSet());
+        if (vehicleIds.isEmpty()) {
+            return Map.of();
+        }
+        return CanceledFollowUp.notRebooked(ReservationStat::noShow, noShows, findStatsByVehicleIds(shopId, vehicleIds), visitDates);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CancellationSummary summarizeCancellations(long shopId, Collection<ReservationStat> canceled) {
+        // 취소 시각이 있는 취소의 차량만 읽는다(시각 없는 취소는 재예약 판정에 쓰지 않는다)
+        Set<Long> vehicleIds = canceled.stream().filter(r -> r.canceled() && r.canceledAt() != null).map(ReservationStat::vehicleId)
+            .collect(java.util.stream.Collectors.toSet());
+        return CancellationStats.summarize(canceled, findStatsByVehicleIds(shopId, vehicleIds));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<Long> findKeysBookedSince(long shopId, Map<Long, LocalDateTime> contactedAtByKey, Map<Long, List<Long>> vehiclesByKey) {
+        Set<Long> vehicleIds = new java.util.HashSet<>();
+        vehiclesByKey.values().forEach(vehicleIds::addAll);
+        if (vehicleIds.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> active = findActiveByVehicleIds(shopId, vehicleIds).keySet();
+        Map<Long, List<ReservationStat>> byVehicle = findStatsByVehicleIds(shopId, vehicleIds).stream()
+            .collect(java.util.stream.Collectors.groupingBy(ReservationStat::vehicleId));
+        Set<Long> booked = new java.util.HashSet<>();
+        vehiclesByKey.forEach((key, vehicles) -> {
+            LocalDateTime contactedAt = contactedAtByKey.get(key);
+            boolean any = vehicles.stream().anyMatch(v -> active.contains(v)
+                || byVehicle.getOrDefault(v, List.of()).stream().anyMatch(r -> contactedAt != null && r.createdAt().isAfter(contactedAt)));
+            if (any) {
+                booked.add(key);
+            }
+        });
+        return booked;
+    }
+
+    private static ReservationStat toStat(Reservation r) {
+        return new ReservationStat(r.getId(), r.getVehicleId(), r.getReservedAt(), r.getStatus().name(), r.getAssigneeStaffId(),
+            r.getCreatedAt(), r.getCanceledAt(), r.getCancelReason() == null ? null : r.getCancelReason().name(), r.getContactLogId());
+    }
+
+    /** 담당 정비사의 유효 예약 중 가장 이른 것(API 50 K10). 유효 예약의 정의는 {@link #activeCandidates}와 같다. */
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ReservationRef> findEarliestActiveByAssignee(long shopId, long assigneeId) {
+        Optional<Reservation> reserved = reservationRepository
+            .findFirstByShopIdAndAssigneeStaffIdAndStatusAndReservedAtGreaterThanEqualOrderByReservedAtAscIdAsc(
+                shopId, assigneeId, ReservationStatus.RESERVED, LocalDate.now(clock).atStartOfDay());
+        Optional<Reservation> inProgress = reservationRepository
+            .findFirstByShopIdAndAssigneeStaffIdAndStatusOrderByReservedAtAscIdAsc(shopId, assigneeId, ReservationStatus.IN_PROGRESS);
+        return Stream.of(reserved, inProgress)
+            .flatMap(Optional::stream)
+            .min(Comparator.comparing(Reservation::getReservedAt).thenComparing(Reservation::getId))
+            .map(r -> new ReservationRef(r.getId(), r.getVehicleId(), r.getReservedAt()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean existsAnyReservation(long shopId, Collection<Long> vehicleIds) {
+        return !vehicleIds.isEmpty() && reservationRepository.existsByShopIdAndVehicleIdIn(shopId, vehicleIds);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public int countRecentNoShows(long shopId, Collection<Long> vehicleIds) {
+        if (vehicleIds.isEmpty()) {
+            return 0;
+        }
+        LocalDateTime from = LocalDate.now(clock).minusMonths(NO_SHOW_WINDOW_MONTHS).atStartOfDay();
+        return Math.toIntExact(reservationRepository.countByShopIdAndVehicleIdInAndStatusAndReservedAtGreaterThanEqual(
+            shopId, vehicleIds, ReservationStatus.NO_SHOW, from));
     }
 
     /**
@@ -215,17 +359,21 @@ public class ReservationService implements ReservationReader {
 
     /**
      * API 16 예약 등록 (04 F-RSV-01, R1~R4·R15~R20·X4·X8·X11·X13). 08 16번의 순서: 차량 소유(404) → 입력 검증(30분 단위·항목·
-     * 담당, 400) → 날짜 ≥ 오늘(400) → 같은 차량 유효 예약 1건(409) → 같은 담당·같은 시작 시각 유효 예약(409
+     * 담당, 400) → 날짜 ≥ 오늘(400) → 운영시간(400 OUTSIDE_BUSINESS_HOURS, P2-E1) → 같은 차량 유효 예약 1건(409) → 같은 담당·같은 시작 시각 유효 예약(409
      * {@code MECHANIC_SLOT_CONFLICT}) → 저장. 예약 행과 예약 목적 행은 한 트랜잭션이다.
      * P0-나머지부터 담당은 요청의 {@code assigneeId}이고 등록한 계정({@code staffId})은 등록자로만 남는다(D-51).
      *
-     * <p>LIMIT: 같은 차량 유효 예약·같은 담당 시각 확인과 저장 사이에 다른 요청이 끼어들면 둘 다 저장된다(동시 요청 잠금은 P2,
-     * changelog D-22). 같은 차량·같은 담당에 거의 동시에 등록하는 일이 실제로 문제가 될 때 잠금을 더한다.
+     * <p>동시 요청(D-88, 04 R30·R31): 차량 소유 확인을 차량 행 잠금 읽기로 하고, 담당 검증 뒤 담당·등록자 직원 행을 id 순으로 잠근다
+     * (항상 차량 → 정비소(공유, P2-E1 운영시간) → 직원 순서. 등록자도 잠그는 이유는 {@link #lockStaffRows}). 같은 차량·같은 담당의 요청은 줄을 서고, 늦게 온 요청은 앞 요청이 커밋한 예약을 보고 409가 된다.
+     * 커밋된 예약을 보려면 잠금 뒤의 검사 조회가 최신 커밋을 읽어야 해서 이 트랜잭션은 READ COMMITTED다.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationCreateResponse create(long shopId, long staffId, ReservationCreateRequest request) {
         long vehicleId = request.vehicleId();
-        customerReader.getOwnedVehicle(shopId, vehicleId);
+        VehicleRef vehicle = customerWriter.getOwnedVehicleForVisit(shopId, vehicleId);
+        if (request.contactLogId() != null) {
+            requireLinkableContact(shopId, vehicle.customerId(), request.contactLogId());
+        }
 
         LocalDateTime reservedAt = request.reservedAt();
         requireHalfHour(reservedAt);
@@ -234,23 +382,47 @@ public class ReservationService implements ReservationReader {
         ReservationAssignee assignee = requireAssignee(shopId, request.assigneeId());
         long assigneeId = assignee.staffId();
         requireNotPastDate(reservedAt);
-        ReservationRef active = findActiveByVehicleIds(shopId, List.of(vehicleId)).get(vehicleId);
-        if (active != null) {
-            throw new BusinessException(ErrorCode.RESERVATION_ACTIVE_EXISTS,
-                Map.of("reservationId", active.reservationId()));
-        }
+        // P2-E1: 형식 검사 뒤·409 검사 전. 차량 행은 위에서 이미 잠갔으므로 순서는 차량 → 정비소(공유) → 직원
+        businessHours.lockForBooking(shopId);
+        requireWithinBusinessHours(shopId, reservedAt);
+        lockStaffRows(shopId, assigneeId, staffId);
+        requireActiveAssigneeLocked(shopId, assigneeId);
+        requireNoActiveReservation(shopId, vehicleId, null);
         requireNoSlotConflict(shopId, assigneeId, reservedAt, null);
 
         ReservationCreateRequest.Purpose purpose = request.purpose();
         boolean other = purpose != null && Boolean.TRUE.equals(purpose.other());
         String memo = purpose == null ? null : purpose.memo();
-        Reservation saved = reservationRepository.save(
-            Reservation.register(shopId, vehicleId, reservedAt, other, memo, assigneeId, staffId));
+        Reservation created = Reservation.register(shopId, vehicleId, reservedAt, other, memo, assigneeId, staffId);
+        if (request.contactLogId() != null) {
+            created.linkContact(request.contactLogId());
+        }
+        Reservation saved = reservationRepository.save(created);
         if (!itemIds.isEmpty()) {
             reservationItemRepository.saveAll(
                 itemIds.stream().map(itemId -> ReservationItem.of(shopId, saved.getId(), itemId)).toList());
         }
         return ReservationCreateResponse.of(saved, assignee);
+    }
+
+    /**
+     * 연락 → 예약 연결 확인 (P2-E2 3단계, API 16 {@code contactLogId}). 그 정비소의 기록(아니면 없는 것으로 봄, 격리) → 이 차량 고객의 기록 →
+     * 결과가 「예약함」 → 아직 다른 예약과 연결되지 않음. 어긋나면 400 {@code field contactLogId}.
+     */
+    private void requireLinkableContact(long shopId, long customerId, long contactLogId) {
+        // 근거: 같은 연락 = 같은 고객이라 getOwnedVehicleForVisit의 고객 행 잠금(PESSIMISTIC_WRITE)으로 같은 연락의 동시 연결이 줄을 선다
+        //       → 뒤 요청은 앞 요청의 커밋을 보고 아래 「이미 연결됨」 400이 된다(UNIQUE uk_reservation_contact_log_id는 마지막 방어선)
+        ContactLink contact = contactReader.findOwnedContact(shopId, contactLogId)
+            .orElseThrow(() -> BusinessException.invalidField("contactLogId", "연락 기록을 찾을 수 없습니다."));
+        if (contact.customerId() != customerId) {
+            throw BusinessException.invalidField("contactLogId", "이 차량 고객의 연락 기록이 아닙니다.");
+        }
+        if (!"RESERVED".equals(contact.result())) {
+            throw BusinessException.invalidField("contactLogId", "「예약함」 연락 기록만 연결할 수 있습니다.");
+        }
+        if (reservationRepository.existsByShopIdAndContactLogId(shopId, contactLogId)) {
+            throw BusinessException.invalidField("contactLogId", "이미 다른 예약과 연결된 연락 기록입니다.");
+        }
     }
 
     /**
@@ -294,8 +466,23 @@ public class ReservationService implements ReservationReader {
      */
     @Transactional
     public ReservationResponse cancel(long shopId, long reservationId, int expectedVersion) {
+        return cancel(shopId, reservationId, expectedVersion, null);
+    }
+
+    /**
+     * API 20 취소 + 선택 취소 사유(P2-E2 3단계). 사유 형식(400 {@code cancelReason})은 소유 확인보다 먼저다(바꿀 값 형식 → 소유 → 상태 → version).
+     */
+    @Transactional
+    public ReservationResponse cancel(long shopId, long reservationId, int expectedVersion, String cancelReason) {
+        CancelReason reason = null;
+        if (cancelReason != null && !cancelReason.isEmpty()) {
+            reason = CancelReason.parse(cancelReason);
+            if (reason == null) {
+                throw BusinessException.invalidField("cancelReason", "허용하지 않는 값입니다.");
+            }
+        }
         Reservation reservation = getOwned(shopId, reservationId);
-        reservation.cancel(expectedVersion);
+        reservation.cancel(expectedVersion, LocalDateTime.now(clock), reason);
         reservationRepository.saveAndFlush(reservation);
         return ReservationResponse.statusChanged(reservation);
     }
@@ -319,7 +506,8 @@ public class ReservationService implements ReservationReader {
      * 같은 차량 유효 예약 1건(자기 자신 제외, 409) → 담당 중복(새 담당·새 시각, 자기 자신 제외, 409) → 변경.
      * 하나라도 어긋나면 아무것도 바꾸지 않는다.
      *
-     * <p>날짜 규칙과 같은 차량 유효 예약 확인은 <b>일시({@code reservedAt})를 보낼 때만</b> 한다(08 19번). 예약 목적·메모만 바꿀 때는
+     * <p>비활성·익명화 고객 또는 비활성 차량의 예약은 무엇을 바꾸든 409 {@code INVALID_STATUS_TRANSITION}이다(08 8.5).
+     * 날짜 규칙과 같은 차량 유효 예약 확인은 <b>일시({@code reservedAt})를 보낼 때만</b> 한다(08 19번). 예약 목적·메모만 바꿀 때는
      * 유효 예약이 늘지 않으므로 하지 않아, 지난 날짜 예약의 메모도 다른 예약 때문에 막히지 않는다. 담당 중복은 일시를 바꾸거나 담당을
      * 바꿀 때만 본다. 예약 목적 항목은 지운 뒤 다시 넣고, 그 항목만 바뀌어도 {@code version}이 오르도록 {@code Reservation.change}가
      * 수정 시각을 갱신한다(R11). 일시·메모와 함께 바뀌어도 {@code version}은 한 번만 오른다({@code @Version}, flush의 UPDATE).
@@ -327,8 +515,12 @@ public class ReservationService implements ReservationReader {
      * <p>재배정은 예약 날짜 전날까지(사장·정비사), 당일은 사장만·사유 필수, 지난 날짜는 불가다. 마감 기준은 변경 전 예약 날짜다.
      * 담당이 지금과 같으면 바꾸는 것이 아니라서 마감 판정도 이력도 남기지 않고, 그 밖에 바뀐 것이 없으면 400이다(R14).
      * 재배정은 {@code reservation_revision}에 같은 트랜잭션으로 남긴다(조회는 API 41).
+     *
+     * <p>동시 요청(D-88, 04 R32): 일시를 바꾸면 같은 차량 유효 예약 검사 전에 차량 행을, 일시·담당이 바뀌면 담당 중복 검사 전에 담당
+     * 직원 행을 잠근다(등록과 같은 차량 → 담당 순서). 등록(16)과 같은 이유로 READ COMMITTED다.
+     * 일시가 바뀌면(P2-E1) 날짜 400 뒤·재배정 마감 앞에서 운영시간 400을 보고, 차량 행 잠금 뒤 정비소를 공유 잠금하고 한 번 더 본다(차량 → 정비소 → 직원).
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationResponse update(LoginStaff staff, long reservationId, ReservationUpdateRequest request) {
         if (!request.hasChange()) {
             throw BusinessException.invalidField("reservedAt", "바꿀 항목을 하나 이상 보내 주세요.");
@@ -361,21 +553,40 @@ public class ReservationService implements ReservationReader {
         if (reservedAt != null) {
             requireNotPastDate(reservedAt);
         }
+        // P2-E1: 일시가 바뀔 때만 운영시간을 본다 — 담당·메모만 고치는 변경은 걸린 예약을 정리할 수 있어야 하므로 막지 않는다(계약 기본값 2)
+        boolean hoursCheck = reservedAt != null && !reservedAt.equals(reservation.getReservedAt());
+        if (hoursCheck) {
+            requireWithinBusinessHours(shopId, reservedAt);
+        }
         if (newAssignee != null) {
             // 근거: 08 19번·R24 — 마감 기준은 변경 전 예약 날짜(일시를 같이 보내도 바뀌기 전 날짜)
             AssigneeChangePolicy.requireAllowed(staff.isOwner(), LocalDate.now(clock),
                 reservation.getReservedAt().toLocalDate(), request.reassignReason());
         }
+        // 일시만이 아니라 어떤 변경이든 비활성·익명화 고객·차량이면 409다(08 8.5, 04 F-CUS-10 K16). 차량 → 고객 잠금 순서도 이 호출이 지킨다
+        customerWriter.getOwnedVehicleForVisit(shopId, reservation.getVehicleId());
+        if (hoursCheck) {
+            // 차량 행 잠금 뒤 정비소를 공유 잠금하고 다시 본다(등록과 같은 차량 → 정비소 → 직원 순서). 위 검사와 이 사이에 70·71이 커밋했을 때만 결과가 다르다
+            businessHours.lockForBooking(shopId);
+            requireWithinBusinessHours(shopId, reservedAt);
+        }
+        // 담당 활성 확인은 assigneeId를 보내 재배정할 때만 한다(08 8.1 50 「막지 않는다」, chagok-docs#216 PM 답).
+        // 일시·목적만 바꾸는 변경은 담당이 비활성이어도 막지 않는다 — 비활성 정비사가 담당인 지난 예약은 사장이 재배정으로 정리한다.
+        if (reservedAt != null || newAssignee != null) {
+            long target = newAssignee != null ? newAssignee : reservation.getAssigneeStaffId();
+            // 재배정이면 이력 행(changed_by_staff_id FK)이 요청한 직원 행도 건드리므로 함께 잠근다
+            if (newAssignee != null) {
+                lockStaffRows(shopId, target, staff.staffId());
+                requireActiveAssigneeLocked(shopId, target);
+            } else {
+                // 일시만 바꾸는 변경: 행은 같은 순서로 잠그되 활성 확인은 하지 않는다(담당이 비활성이어도 200)
+                lockStaffRows(shopId, target, target);
+            }
+        }
         if (reservedAt != null) {
             // 근거: 08 19번 — 유효 예약이 둘이 되는 길은 일시를 바꿔 지난 예약을 오늘 이후로 옮기는 것뿐이다.
             // 메모·항목만 바꾸면 유효 여부가 그대로라 검사하지 않는다(지난 예약의 메모가 다른 예약 때문에 막히지 않게).
-            activeCandidates(shopId, List.of(reservation.getVehicleId())).stream()
-                .filter(r -> !r.getId().equals(reservation.getId()))
-                .findFirst()
-                .ifPresent(existing -> {
-                    throw new BusinessException(ErrorCode.RESERVATION_ACTIVE_EXISTS,
-                        Map.of("reservationId", existing.getId()));
-                });
+            requireNoActiveReservation(shopId, reservation.getVehicleId(), reservation.getId());
         }
         if (reservedAt != null || newAssignee != null) {
             // 근거: 08 19번·R18 — 일시나 담당이 바뀌어 같은 담당·같은 시작 시각의 유효 예약과 겹치면 409(자기 자신 제외).
@@ -408,10 +619,32 @@ public class ReservationService implements ReservationReader {
     }
 
     /**
+     * 예약 등록·재배정이 쓰는 직원 행을 잠근다(D-88). 담당만 잠그면, INSERT가 등록자({@code created_by_staff_id})·재배정 이력이
+     * 요청자({@code changed_by_staff_id})의 FK를 검사하며 그 직원 행에 공유 잠금을 거는 순간 교착이 생길 수 있다(Q가 P에게 맡기는
+     * 등록과 P가 Q에게 맡기는 등록이 동시에 오면 서로의 행을 기다림). 그래서 두 행을 <b>id 오름차순</b>으로 먼저 잠가 같은 순서로 줄 세운다.
+     */
+    private void lockStaffRows(long shopId, long assigneeId, long requesterId) {
+        long first = Math.min(assigneeId, requesterId);
+        long second = Math.max(assigneeId, requesterId);
+        staffReader.lockForAssignment(shopId, first);
+        if (second != first) {
+            staffReader.lockForAssignment(shopId, second);
+        }
+    }
+
+    /**
+     * 담당으로 맡는 직원이 활성인지 행을 잠근 뒤 잠금 읽기로 다시 본다: 정비사 비활성화(API 50)가 먼저 커밋됐다면 400이다(D-62·D-88). 등록과
+     * assigneeId를 보내는 재배정이 쓴다. 일시·목적·메모·항목만 바꾸는 변경은 보지 않는다 — 비활성이 된 정비사가 담당인 예약도
+     * 고칠 수 있어야 한다(08 8.1 50).
+     */
+    private void requireActiveAssigneeLocked(long shopId, long assigneeId) {
+        staffReader.requireActiveAssignee(shopId, assigneeId);
+    }
+
+    /**
      * 08 16번 입력 검증의 담당: 요청의 {@code assigneeId}가 그 정비소의 사장·정비사여야 한다. 없음·없는 id·다른 정비소 직원은
      * 400 {@code INVALID_INPUT}(필드 {@code assigneeId}, R19·R20·X13). 담당 후보는 {@code account.api}의 한 곳에서 가져온다.
      */
-    // LIMIT: staff.active는 P1(V3)이라 지금은 모든 직원이 활성이다(08 8행). P1에서 비활성 직원은 후보에서 빠져 여기서도 거절된다
     private ReservationAssignee requireAssignee(long shopId, Long assigneeId) {
         if (assigneeId == null) {
             throw BusinessException.invalidField("assigneeId", "필수 입력입니다.");
@@ -427,11 +660,8 @@ public class ReservationService implements ReservationReader {
      * 응답의 {@code assignee}(08 15·17·04·16·19번)를 만드는 재료: 그 정비소의 담당 후보를 staffId로 찾게 모은다. 이름과
      * {@code colorIndex}는 {@code account.api}(API 36)와 같은 값이라 계산은 account 한 곳이고 여기서는 옮겨 담는다.
      */
-    // LIMIT: staff.active는 P1(V3)이라 지금은 모든 직원이 담당 후보다. P1에서 비활성이 된 정비사의 과거 예약은 후보 목록에 없어
-    // 이 조회로는 이름을 못 찾아 assigneeOf가 IllegalStateException(500)을 내고, 그 예약이 한 건만 있어도 15·04·17·19 응답 전체로 번진다
-    // — 그때(P1 착수 전) 비활성 직원도 id로 조회하는 account.api 메서드를 더해야 한다(colorIndex는 비활성 포함 순번, 08 7.1)
     private Map<Long, ReservationAssignee> assigneesByStaffId(long shopId) {
-        return staffReader.findAssignees(shopId).stream()
+        return staffReader.findAssigneesIncludingInactive(shopId).stream()
             .collect(Collectors.toMap(AssigneeRef::staffId, ReservationService::toAssignee));
     }
 
@@ -446,6 +676,30 @@ public class ReservationService implements ReservationReader {
             throw new IllegalStateException("예약 " + reservation.getId() + "의 담당 " + reservation.getAssigneeStaffId() + " 정보가 없다");
         }
         return assignee;
+    }
+
+    /**
+     * P2-E1 16·19: 운영시간이 설정된 정비소에서 영업시간 밖·정기 휴무·임시 휴무·휴게면 400 {@code OUTSIDE_BUSINESS_HOURS} + {@code details.reason}.
+     * 미설정이면 지금처럼 제한 없음. 판정은 shop이 한 곳에서 하고, 예약 쪽은 {@link BusinessHoursForBooking} 창구(구현은 screen)로만 본다.
+     */
+    private void requireWithinBusinessHours(long shopId, LocalDateTime reservedAt) {
+        businessHours.findConflict(shopId, reservedAt).ifPresent(reason -> {
+            throw new BusinessException(ErrorCode.OUTSIDE_BUSINESS_HOURS, Map.of("reason", reason));
+        });
+    }
+
+    /**
+     * 08 16·19번 R3 (D-22·D-52): 같은 차량에 유효 예약({@link #activeCandidates})이 이미 있으면 409
+     * {@code RESERVATION_ACTIVE_EXISTS}와 가장 이른 유효 예약의 번호. 등록과 변경이 이 한 곳을 쓴다.
+     * {@code excludeReservationId}는 변경할 때 자기 자신을 빼려는 값이다(등록은 null). 담당 중복({@link #requireNoSlotConflict})과 짝이다.
+     */
+    private void requireNoActiveReservation(long shopId, long vehicleId, Long excludeReservationId) {
+        activeCandidates(shopId, List.of(vehicleId)).stream()
+            .filter(r -> !r.getId().equals(excludeReservationId))
+            .findFirst()
+            .ifPresent(existing -> {
+                throw new BusinessException(ErrorCode.RESERVATION_ACTIVE_EXISTS, Map.of("reservationId", existing.getId()));
+            });
     }
 
     /**
@@ -464,7 +718,7 @@ public class ReservationService implements ReservationReader {
 
     /**
      * API 40 지난 예약 정정 (04 F-RSV-10, R25~R29, X14, D-53). 순서(08 7.1 40번): 형식(400: 정정할 수 없는 상태 값) → 정비소 소유
-     * (404) → 끝난 예약인지(409) → {@code version}(409) → 권한({@link ReservationCorrectionPolicy}, 403) → 지금 값과 같은 필드를
+     * (404) → 익명화한 고객(409, K22) → 끝난 예약인지(409) → {@code version}(409) → 권한({@link ReservationCorrectionPolicy}, 403) → 지금 값과 같은 필드를
      * 뺀 뒤 바뀐 것이 있는지(400, 둘 다 안 보낸 요청도 여기) → 상태 허용표(409) → {@code @Version} 조건으로 저장. 하나라도 어긋나면 상태·메모·{@code version}·이력
      * 모두 그대로다. 상태와 메모를 함께 고치면 둘 다 허용될 때만 적용하고, 이력은 {@code STATUS}·{@code MEMO} 두 행을 같은
      * 사유·수정자로 같은 트랜잭션에 남긴다.
@@ -477,6 +731,8 @@ public class ReservationService implements ReservationReader {
         }
         long shopId = staff.shopId();
         Reservation reservation = getOwned(shopId, reservationId);
+        // 익명화한 고객 차량의 예약은 정정하지 않는다(409, K22, chagok-docs#305). 끝난 예약·version 확인보다 먼저
+        customerWriter.lockVehicleForRecordEdit(shopId, reservation.getVehicleId());
         reservation.assertCorrectable(request.version());
         ReservationCorrectionPolicy.requireAllowed(staff.isOwner(), staff.staffId() == reservation.getAssigneeStaffId(),
             target != null, request.purposeMemo() != null, LocalDate.now(clock), reservation.getReservedAt().toLocalDate());
@@ -492,7 +748,7 @@ public class ReservationService implements ReservationReader {
         ReservationStatus prevStatus = reservation.getStatus();
         String prevMemo = reservation.getPurposeMemo();
         if (statusChanges) {
-            reservation.correctStatus(target); // 허용표 밖이면 여기서 409 — 메모는 아직 바뀌지 않았다
+            reservation.correctStatus(target, LocalDateTime.now(clock)); // 허용표 밖이면 여기서 409 — 메모는 아직 바뀌지 않았다
         }
         if (memoChanges) {
             reservation.correctMemo(request.purposeMemo());
@@ -556,8 +812,13 @@ public class ReservationService implements ReservationReader {
             .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
     }
 
-    /** 08 15번: {@code from}이 {@code to}보다 늦거나, 시작·끝을 포함해 42일을 넘으면 400 {@code INVALID_INPUT}. 월 요약(42)도 같은 규칙이라 같은 패키지에서 쓴다. */
+    /**
+     * 08 15번: {@code from}이 {@code to}보다 늦거나, 시작·끝을 포함해 42일을 넘으면 400 {@code INVALID_INPUT}. 월 요약(42)도 같은 규칙이라 같은 패키지에서 쓴다.
+     * 그 전에 DB로 바꿀 수 있는 날짜인지({@link QueryDateRange}) — {@code to = 9999-12-31}이면 쿼리 끝이 10000-01-01이 되어 500이 났다.
+     */
     static void validatePeriod(LocalDate from, LocalDate to) {
+        QueryDateRange.require("from", from);
+        QueryDateRange.require("to", to);
         if (from.isAfter(to)) {
             throw BusinessException.invalidField("from", "시작일은 종료일보다 늦을 수 없습니다.");
         }

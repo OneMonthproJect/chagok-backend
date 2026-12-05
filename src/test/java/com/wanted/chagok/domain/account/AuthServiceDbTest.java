@@ -7,20 +7,33 @@ import com.wanted.chagok.domain.account.dto.AdminLoginResponse;
 import com.wanted.chagok.domain.account.dto.LoginRequest;
 import com.wanted.chagok.domain.account.dto.LoginResponse;
 import com.wanted.chagok.domain.account.dto.MeResponse;
+import com.wanted.chagok.domain.account.repository.PlatformAdminRepository;
+import com.wanted.chagok.domain.account.repository.StaffRepository;
+import com.wanted.chagok.domain.account.service.AccountStatusService;
 import com.wanted.chagok.domain.account.service.AuthService;
+import com.wanted.chagok.domain.account.service.LoginAttemptLimiter;
+import com.wanted.chagok.domain.account.service.TermsPolicy;
+import com.wanted.chagok.domain.shop.api.ShopReader;
+import com.wanted.chagok.global.auth.JwtIssuer;
 import com.wanted.chagok.global.auth.LoginAdmin;
 import com.wanted.chagok.global.auth.LoginStaff;
 import com.wanted.chagok.global.auth.StaffRole;
 import com.wanted.chagok.global.auth.TokenClaims;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -53,6 +66,27 @@ class AuthServiceDbTest {
 
     @Autowired
     private JwtDecoder jwtDecoder;
+
+    @Autowired
+    private StaffRepository staffRepository;
+
+    @Autowired
+    private PlatformAdminRepository platformAdminRepository;
+
+    @Autowired
+    private ShopReader shopReader;
+
+    @Autowired
+    private AccountStatusService accountStatusService;
+
+    @Autowired
+    private TermsPolicy termsPolicy;
+
+    @Autowired
+    private Clock clock;
+
+    @Value("${chagok.jwt.secret}")
+    private String jwtSecret;
 
     private final String suffix = UUID.randomUUID().toString().substring(0, 8);
     private final String ownerLoginId = "t_owner_" + suffix;
@@ -103,9 +137,9 @@ class AuthServiceDbTest {
     @Test
     @DisplayName("01 사장 로그인: 실제 표에서 읽은 정비소명·이름·역할, 토큰은 그 계정·정비소·역할")
     void ownerLogin() {
-        LoginResponse response = authService.login(new LoginRequest(ownerLoginId, PASSWORD));
+        LoginResponse response = authService.login(new LoginRequest(ownerLoginId, PASSWORD), "127.0.0.1");
 
-        assertThat(response.staff()).isEqualTo(new MeResponse(ownerId, "박사장", StaffRole.OWNER, shopId, "테스트카센터" + suffix));
+        assertThat(response.staff()).isEqualTo(new MeResponse(ownerId, "박사장", StaffRole.OWNER, shopId, "테스트카센터" + suffix, false, true, "2026-11-23", true));
         assertThat(response.tokenType()).isEqualTo("Bearer");
         assertThat(response.expiresIn()).isEqualTo(43_200);
         Jwt jwt = jwtDecoder.decode(response.accessToken());
@@ -115,7 +149,7 @@ class AuthServiceDbTest {
     @Test
     @DisplayName("01 정비사 로그인: 토큰 role = MECHANIC")
     void mechanicLogin() {
-        LoginResponse response = authService.login(new LoginRequest(mechanicLoginId, PASSWORD));
+        LoginResponse response = authService.login(new LoginRequest(mechanicLoginId, PASSWORD), "127.0.0.1");
 
         assertThat(TokenClaims.principalOf(jwtDecoder.decode(response.accessToken())))
             .contains(new LoginStaff(mechanicId, shopId, StaffRole.MECHANIC));
@@ -124,15 +158,15 @@ class AuthServiceDbTest {
     @Test
     @DisplayName("01 비밀번호 틀림·없는 아이디 → 둘 다 LOGIN_FAILED")
     void loginFailures() {
-        assertCode(() -> authService.login(new LoginRequest(ownerLoginId, "wrong")), ErrorCode.LOGIN_FAILED);
-        assertCode(() -> authService.login(new LoginRequest("t_nobody_" + suffix, PASSWORD)), ErrorCode.LOGIN_FAILED);
-        assertCode(() -> authService.login(new LoginRequest(ownerLoginId, "a".repeat(100))), ErrorCode.LOGIN_FAILED);
+        assertCode(() -> authService.login(new LoginRequest(ownerLoginId, "wrong"), "127.0.0.1"), ErrorCode.LOGIN_FAILED);
+        assertCode(() -> authService.login(new LoginRequest("t_nobody_" + suffix, PASSWORD), "127.0.0.1"), ErrorCode.LOGIN_FAILED);
+        assertCode(() -> authService.login(new LoginRequest(ownerLoginId, "a".repeat(100)), "127.0.0.1"), ErrorCode.LOGIN_FAILED);
     }
 
     @Test
     @DisplayName("02 서비스 관리자 로그인: admin.role = ADMIN, 토큰에 shopId 없음 (07 I-5)")
     void adminLogin() {
-        AdminLoginResponse response = authService.adminLogin(new LoginRequest(adminLoginId, PASSWORD));
+        AdminLoginResponse response = authService.adminLogin(new LoginRequest(adminLoginId, PASSWORD), "127.0.0.1");
 
         assertThat(response.admin()).isEqualTo(new AdminLoginResponse.AdminInfo(adminId, "운영관리자", "ADMIN"));
         Jwt jwt = jwtDecoder.decode(response.accessToken());
@@ -143,9 +177,72 @@ class AuthServiceDbTest {
     @Test
     @DisplayName("계정 표가 다르다: 사장·정비사 아이디는 02로, 서비스 관리자 아이디는 01로 로그인할 수 없다 (LOGIN_FAILED)")
     void accountsAreSeparatedByLoginApi() {
-        assertCode(() -> authService.adminLogin(new LoginRequest(ownerLoginId, PASSWORD)), ErrorCode.LOGIN_FAILED);
-        assertCode(() -> authService.adminLogin(new LoginRequest(mechanicLoginId, PASSWORD)), ErrorCode.LOGIN_FAILED);
-        assertCode(() -> authService.login(new LoginRequest(adminLoginId, PASSWORD)), ErrorCode.LOGIN_FAILED);
+        assertCode(() -> authService.adminLogin(new LoginRequest(ownerLoginId, PASSWORD), "127.0.0.1"), ErrorCode.LOGIN_FAILED);
+        assertCode(() -> authService.adminLogin(new LoginRequest(mechanicLoginId, PASSWORD), "127.0.0.1"), ErrorCode.LOGIN_FAILED);
+        assertCode(() -> authService.login(new LoginRequest(adminLoginId, PASSWORD), "127.0.0.1"), ErrorCode.LOGIN_FAILED);
+    }
+
+    // ---------- 로그인 시도 제한의 없는 아이디 키 = DB 콜레이션 (D-97, 08 0.1, chagok-backend#201 PM 사후 리뷰) ----------
+
+    @Test
+    @DisplayName("login_id 콜레이션은 두 표 모두 utf8mb4_0900_ai_ci — collationKeyOf가 같은 콜레이션을 쓴다(바뀌면 여기서 실패)")
+    void loginIdCollationIsWhatCollationKeyAssumes() {
+        String sql = "SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'login_id'";
+        assertThat(jdbc.queryForObject(sql, String.class, "staff")).isEqualTo("utf8mb4_0900_ai_ci");
+        assertThat(jdbc.queryForObject(sql, String.class, "platform_admin")).isEqualTo("utf8mb4_0900_ai_ci");
+    }
+
+    @Test
+    @DisplayName("DB가 같은 아이디로 찾는 변형(제로폭·ß·æ·œ·ø·다른 문자 숫자·대문자·전각)은 비교 키도 같고, DB가 다르게 보는 값은 키도 다르다")
+    void collationKeyMatchesLoginLookup() {
+        String base = "t_ssaeoe1_" + suffix;
+        insertStaff(shopId, base, "변형시험", "MECHANIC");
+        insertAdmin(base, "변형시험");
+        Map<String, Boolean> variants = new LinkedHashMap<>();
+        variants.put(base + "\u200B", true);                      // ZERO WIDTH SPACE (PM 확인 SQL 1)
+        variants.put("t_\u00ADssaeoe1_" + suffix, true);           // SOFT HYPHEN
+        variants.put("\uFEFF" + base, true);                       // ZERO WIDTH NO-BREAK SPACE
+        variants.put(base.toUpperCase(Locale.ROOT), true);
+        variants.put("\uFF54" + base.substring(1), true);          // 전각 ｔ
+        variants.put(base.replace("ss", "\u00DF"), true);          // ß = ss (PM 확인 SQL 2)
+        variants.put(base.replace("ae", "\u00E6"), true);          // æ = ae
+        variants.put(base.replace("oe", "\u0153"), true);          // œ = oe
+        variants.put(base.replace("oe", "\u00F8e"), true);         // ø = o
+        variants.put(base.replace("ae", "\u00E1e"), true);         // á (미리 합친 악센트, 08 0.1 ① 예시 ówner_a와 같은 경우)
+        variants.put(base.replace("ae", "a\u0301e"), true);        // a + 결합 악센트(U+0301)
+        variants.put(base.replace("1_", "\u0661_"), true);         // ARABIC-INDIC DIGIT ONE = 1
+        variants.put(base.replace("1_", "\u0967_"), true);         // DEVANAGARI DIGIT ONE = 1
+        variants.put(base + "\uE000", false);                      // 사용자 정의 영역: DB는 무시하지 않는다
+        variants.put(base + "\u0E31", false);                      // 태국 결합 모음: DB는 무시하지 않는다
+        variants.put(base + "x", false);
+
+        String baseStaffKey = staffRepository.collationKeyOf(base);
+        String baseAdminKey = platformAdminRepository.collationKeyOf(base);
+        assertThat(baseStaffKey).isNotBlank().isEqualTo(baseAdminKey);
+        variants.forEach((variant, sameInDb) -> {
+            assertThat(staffRepository.findByLoginId(variant).isPresent()).as("staff 조회 %s", variant.codePoints().mapToObj(Integer::toHexString).toList()).isEqualTo(sameInDb);
+            assertThat(platformAdminRepository.findByLoginId(variant).isPresent()).as("admin 조회 %s", variant).isEqualTo(sameInDb);
+            assertThat(staffRepository.collationKeyOf(variant).equals(baseStaffKey)).as("staff 키 %s", variant).isEqualTo(sameInDb);
+            assertThat(platformAdminRepository.collationKeyOf(variant).equals(baseAdminKey)).as("admin 키 %s", variant).isEqualTo(sameInDb);
+        });
+    }
+
+    @Test
+    @DisplayName("없는 아이디 nobody_x를 5회 틀린 뒤 제로폭 문자 변형도 429 — 있는 계정(같은 계정으로 찾힘)과 응답이 같아 계정 존재가 드러나지 않는다")
+    void zeroWidthVariantOfUnknownLoginIdIsLimitedLikeExistingAccount() {
+        // dbTest는 한도를 1,000,000으로 올려 둔다(build.gradle). 이 시험만 기본값(5회·5분·15분·30회·1분) limiter를 붙인 AuthService를 만든다
+        AuthService limited = new AuthService(staffRepository, platformAdminRepository, shopReader, passwordEncoder,
+            new JwtIssuer(jwtSecret, clock), accountStatusService, termsPolicy,
+            new LoginAttemptLimiter(clock, 5, Duration.ofMinutes(5), Duration.ofMinutes(15), 30, Duration.ofMinutes(1), 10_000));
+        String nobody = "t_nobody_x_" + suffix;
+        String zeroWidth = "\u200B";
+        for (int i = 0; i < 5; i++) {
+            assertCode(() -> limited.login(new LoginRequest(nobody, "wrong"), "192.0.2.1"), ErrorCode.LOGIN_FAILED);
+            assertCode(() -> limited.login(new LoginRequest(ownerLoginId, "wrong"), "192.0.2.1"), ErrorCode.LOGIN_FAILED);
+        }
+
+        assertCode(() -> limited.login(new LoginRequest(nobody + zeroWidth, "wrong"), "192.0.2.2"), ErrorCode.LOGIN_TOO_MANY_ATTEMPTS);
+        assertCode(() -> limited.login(new LoginRequest(ownerLoginId + zeroWidth, PASSWORD), "192.0.2.2"), ErrorCode.LOGIN_TOO_MANY_ATTEMPTS);
     }
 
     @Test
@@ -153,7 +250,7 @@ class AuthServiceDbTest {
     void me() {
         MeResponse me = authService.me(new LoginStaff(mechanicId, shopId, StaffRole.MECHANIC));
 
-        assertThat(me).isEqualTo(new MeResponse(mechanicId, "김정비", StaffRole.MECHANIC, shopId, "테스트카센터" + suffix));
+        assertThat(me).isEqualTo(new MeResponse(mechanicId, "김정비", StaffRole.MECHANIC, shopId, "테스트카센터" + suffix, false, false, null, false));
     }
 
     @Test

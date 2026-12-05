@@ -29,6 +29,7 @@ import com.wanted.chagok.global.auth.StaffRole;
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
+import com.wanted.chagok.domain.reservation.api.BusinessHoursForBooking;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -64,10 +65,12 @@ class ReservationAssigneeServiceTest {
     // 2026-11-24 15:00 (Asia/Seoul)
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-24T06:00:00Z"), ClockConfig.SEOUL);
     private final ReservationService service =
-        new ReservationService(repository, itemRepository, revisionRepository, customerReader, mock(CustomerWriter.class), itemReader, staffReader, clock);
+        new ReservationService(repository, itemRepository, revisionRepository, customerReader, mock(CustomerWriter.class), itemReader, staffReader, mock(BusinessHoursForBooking.class), null, clock);
 
     private void thisShopStaff() {
         when(staffReader.findAssignees(SHOP)).thenReturn(List.of(
+            new AssigneeRef(OWNER, "박사장", StaffRole.OWNER, 0), new AssigneeRef(MECHANIC, "김정비", StaffRole.MECHANIC, 1)));
+        when(staffReader.findAssigneesIncludingInactive(SHOP)).thenReturn(List.of(
             new AssigneeRef(OWNER, "박사장", StaffRole.OWNER, 0), new AssigneeRef(MECHANIC, "김정비", StaffRole.MECHANIC, 1)));
     }
 

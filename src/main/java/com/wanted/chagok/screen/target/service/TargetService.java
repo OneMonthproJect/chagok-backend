@@ -1,5 +1,6 @@
 package com.wanted.chagok.screen.target.service;
 
+import com.wanted.chagok.domain.contact.api.ContactReader;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.cycle.api.CycleNoteKind;
@@ -54,15 +55,17 @@ public class TargetService {
     private final MaintenanceReader maintenanceReader;
     private final ItemReader itemReader;
     private final ReservationReader reservationReader;
+    private final ContactReader contactReader;
     private final Clock clock;
     private final ItemCycleCalculator calculator = ItemCycleCalculator.standard();
 
     public TargetService(CustomerReader customerReader, MaintenanceReader maintenanceReader, ItemReader itemReader,
-                         ReservationReader reservationReader, Clock clock) {
+                         ReservationReader reservationReader, ContactReader contactReader, Clock clock) {
         this.customerReader = customerReader;
         this.maintenanceReader = maintenanceReader;
         this.itemReader = itemReader;
         this.reservationReader = reservationReader;
+        this.contactReader = contactReader;
         this.clock = clock;
     }
 
@@ -78,10 +81,13 @@ public class TargetService {
         List<ItemRef> items = itemReader.findActiveItems(shopId);
         Map<Long, List<MaintenanceRecordRef>> recordsByVehicle = maintenanceReader.findRecordsByVehicle(shopId, vehicleIds);
         Map<Long, ReservationRef> activeByVehicle = reservationReader.findActiveByVehicleIds(shopId, vehicleIds);
+        // "연락함(날짜)" 꼬리표 값: 고객 단위라 고객 id 묶음으로 한 번에 읽는다(차량·고객마다 부르지 않는다, chagok-docs#263 (a))
+        Map<Long, LocalDate> contactedAtByCustomer = contactReader.findRecentContactDates(shopId,
+            vehicles.stream().map(VehicleSummary::customerId).distinct().toList());
 
         List<TargetListResponse.Item> targets = vehicles.stream()
             .map(vehicle -> toRow(vehicle, items, recordsByVehicle.getOrDefault(vehicle.vehicleId(), List.of()),
-                activeByVehicle.get(vehicle.vehicleId()), today))
+                activeByVehicle.get(vehicle.vehicleId()), contactedAtByCustomer.get(vehicle.customerId()), today))
             .filter(Objects::nonNull)
             .sorted(ORDER)
             .map(Row::item)
@@ -91,9 +97,11 @@ public class TargetService {
 
     /** 도래·임박 항목이 하나도 없으면(미확인·여유뿐) 대상이 아니므로 null. */
     private Row toRow(VehicleSummary vehicle, List<ItemRef> items, List<MaintenanceRecordRef> records,
-                      ReservationRef activeReservation, LocalDate today) {
+                      ReservationRef activeReservation, LocalDate contactedAt, LocalDate today) {
         Map<Long, List<MaintenanceRecordRef>> recordsByItem = records.stream()
             .collect(Collectors.groupingBy(MaintenanceRecordRef::itemId));
+        // 월평균 주행거리(F-CYC-03)는 차량 단위라 그 차량의 모든 기록을 한 번 변환해 모든 항목 계산에 같이 넘긴다
+        List<CycleRecord> vehicleRecords = records.stream().map(TargetService::toCycleRecord).toList();
 
         List<TargetListResponse.TargetItem> targetItems = new ArrayList<>();
         boolean hasDue = false;
@@ -101,7 +109,7 @@ public class TargetService {
         for (ItemRef item : items) {
             List<MaintenanceRecordRef> itemRecords = recordsByItem.getOrDefault(item.itemId(), List.of());
             ItemCycleResult result = calculator.calculate(new CycleRule(item.cycleMonths(), item.cycleKm()),
-                itemRecords.stream().map(TargetService::toCycleRecord).toList(), today, null);
+                itemRecords.stream().map(TargetService::toCycleRecord).toList(), today, null, vehicleRecords);
             if (result.status() != ItemStatus.DUE && result.status() != ItemStatus.SOON) {
                 continue;
             }
@@ -121,7 +129,7 @@ public class TargetService {
             : new TargetListResponse.ActiveReservation(activeReservation.reservationId(), activeReservation.reservedAt());
         return new Row(new TargetListResponse.Item(vehicle.customerId(), vehicle.customerName(),
             customerReader.maskPhone(vehicle.phone()),
-            vehicle.vehicleId(), vehicle.plateNumber(), targetItems, reservation), hasDue, earliestDueDate);
+            vehicle.vehicleId(), vehicle.plateNumber(), targetItems, reservation, contactedAt), hasDue, earliestDueDate);
     }
 
     private static CycleRecord toCycleRecord(MaintenanceRecordRef r) {

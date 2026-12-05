@@ -74,6 +74,22 @@ public class Reservation {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
+    /**
+     * 취소 처리 시각 (V5, ㉑ chagok-backend#224, 계약 chagok-docs#317 issuecomment-7371208653). 취소({@code CANCELED})일 때만 값이 있고
+     * (DB CHECK), V5 전에 취소된 예약·시연 시드는 NULL(「취소 시각 기록 없음」)이다. 노쇼 → 취소 정정이면 정정한 시각이다.
+     */
+    @Column(name = "canceled_at")
+    private LocalDateTime canceledAt;
+
+    /** 취소 사유 (V8, P2-E2 3단계). 취소일 때만 값이 있을 수 있고(DB CHECK) 고르지 않으면 NULL(「미입력」). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cancel_reason", length = 20)
+    private CancelReason cancelReason;
+
+    /** 이 예약을 만든 「예약함」 연락 기록 (V8, API 16 {@code contactLogId}, 같은 정비소 복합 FK). 연락 하나에 예약 하나. 바꾸지 않는다. */
+    @Column(name = "contact_log_id", updatable = false)
+    private Long contactLogId;
+
     protected Reservation() {
     }
 
@@ -157,11 +173,28 @@ public class Reservation {
     /**
      * 취소 (08 20번, 04 F-RSV-07). {@code RESERVED}·{@code IN_PROGRESS}에서 시각 전·후 모두 가능하고, 끝난 예약(완료·취소·노쇼)은
      * 409 {@code INVALID_STATUS_TRANSITION}. 순서는 18과 같다: 상태 → {@code version}(409 {@code CONCURRENT_MODIFICATION}).
-     * 취소 사유는 받지 않는다 (POL-100).
+     * 취소 시각({@code canceledAt})을 남긴다(㉑). 취소 사유는 선택값이다(P2-E2 3단계, POL-100 개정 — 없으면 「미입력」).
+     *
+     * @param now    호출하는 쪽이 {@code Clock}에서 꺼내 넘긴다(Entity는 시각을 직접 읽지 않는다)
+     * @param reason 고른 사유. 없으면 null
      */
-    public void cancel(int expectedVersion) {
+    public void cancel(int expectedVersion, LocalDateTime now, CancelReason reason) {
         assertCompletable(expectedVersion);
         this.status = ReservationStatus.CANCELED;
+        this.canceledAt = now;
+        this.cancelReason = reason;
+    }
+
+    /** 사유 없이 취소(시험·기존 호출) */
+    public void cancel(int expectedVersion, LocalDateTime now) {
+        cancel(expectedVersion, now, null);
+    }
+
+    /** 「예약함」 연락 기록에서 등록한 예약이면 그 연락을 가리킨다(API 16, 등록 직후 한 번만). */
+    public void linkContact(long contactLogId) {
+        if (this.contactLogId == null) {
+            this.contactLogId = contactLogId;
+        }
     }
 
     /**
@@ -221,14 +254,20 @@ public class Reservation {
     /**
      * 상태 정정 (08 40번 허용표, D-53): 취소→노쇼, 노쇼→취소, 취소→완료, 노쇼→완료. 완료에서는 어디로도 못 바꾸고(완료→취소·노쇼 R26),
      * 허용표 밖은 모두 409 {@code INVALID_STATUS_TRANSITION}이다. 사장 전용·같은 값 제외는 service가 먼저 판정한 전제다.
+     * 취소 시각(㉑): 취소로 정정하면 정정한 시각을 남기고, 취소에서 다른 상태로 정정하면 비운다(DB CHECK — 취소에만 값).
+     *
+     * @param now 호출하는 쪽이 {@code Clock}에서 꺼내 넘긴다
      */
-    public void correctStatus(ReservationStatus target) {
+    public void correctStatus(ReservationStatus target, LocalDateTime now) {
         boolean fromCancelOrNoShow = status == ReservationStatus.CANCELED || status == ReservationStatus.NO_SHOW;
         boolean allowed = fromCancelOrNoShow && target != status && isCorrectTarget(target);
         if (!allowed) {
             throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION);
         }
         this.status = target;
+        this.canceledAt = target == ReservationStatus.CANCELED ? now : null;
+        // 정정으로 취소가 되면 사유는 「미입력」, 취소에서 벗어나면 비운다(DB CHECK: 취소일 때만)
+        this.cancelReason = null;
     }
 
     /** 정정(API 40)의 대상이 될 수 있는 상태 (08 40번): 완료·취소·노쇼. 예약·진행중으로 정정하는 것은 허용표에 없다. service의 형식 검사와 {@link #correctStatus}가 같이 쓴다. */
@@ -291,11 +330,29 @@ public class Reservation {
         return assigneeStaffId;
     }
 
+    /** 등록 시각 (운영 집계 04의 「연락 뒤 예약」 판정 재료) */
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
+
     public Long getCreatedByStaffId() {
         return createdByStaffId;
     }
 
     public Integer getVersion() {
         return version;
+    }
+
+    /** 취소 처리 시각(㉑). 취소가 아니거나 V5 전 취소면 null */
+    public CancelReason getCancelReason() {
+        return cancelReason;
+    }
+
+    public Long getContactLogId() {
+        return contactLogId;
+    }
+
+    public LocalDateTime getCanceledAt() {
+        return canceledAt;
     }
 }

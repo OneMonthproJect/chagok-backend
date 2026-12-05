@@ -31,6 +31,7 @@ import com.wanted.chagok.global.auth.StaffRole;
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
+import com.wanted.chagok.domain.reservation.api.BusinessHoursForBooking;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -67,7 +68,7 @@ class ReservationReassignServiceTest {
     private final ReservationRevisionRepository revisions = mock(ReservationRevisionRepository.class);
     private final StaffReader staffReader = mock(StaffReader.class);
     private final ReservationService service = new ReservationService(repository, mock(ReservationItemRepository.class),
-        revisions, mock(CustomerReader.class), mock(CustomerWriter.class), mock(ItemReader.class), staffReader, clock);
+        revisions, mock(CustomerReader.class), mock(CustomerWriter.class), mock(ItemReader.class), staffReader, mock(BusinessHoursForBooking.class), null, clock);
 
     private Reservation existing(LocalDateTime at, ReservationStatus status) {
         Reservation r = Reservation.register(SHOP, VEHICLE, at, false, "기존 메모", OWNER_ID, OWNER_ID);
@@ -76,6 +77,10 @@ class ReservationReassignServiceTest {
         ReflectionTestUtils.setField(r, "version", 0);
         when(repository.findByIdAndShopId(RES_ID, SHOP)).thenReturn(Optional.of(r));
         when(staffReader.findAssignees(SHOP)).thenReturn(List.of(
+            new AssigneeRef(OWNER_ID, "박사장", StaffRole.OWNER, 0),
+            new AssigneeRef(MECHANIC_ID, "김정비", StaffRole.MECHANIC, 1),
+            new AssigneeRef(THIRD_ID, "이정비", StaffRole.MECHANIC, 2)));
+        when(staffReader.findAssigneesIncludingInactive(SHOP)).thenReturn(List.of(
             new AssigneeRef(OWNER_ID, "박사장", StaffRole.OWNER, 0),
             new AssigneeRef(MECHANIC_ID, "김정비", StaffRole.MECHANIC, 1),
             new AssigneeRef(THIRD_ID, "이정비", StaffRole.MECHANIC, 2)));

@@ -165,6 +165,15 @@ class InsightsDbTest {
             + "VALUES (?, ?, ?, 'RESERVED', ?, ?, NOW(), NOW())", shopA, rebookedVehicle, today.plusDays(3).atTime(10, 0), a.staff, a.staff);
         long oldVehicle = vehicleOfNewCustomer(shopA, "ns-old");
         reservation(a, oldVehicle, today.minusDays(30).atTime(10, 0), "NO_SHOW");
+        // 경계(자가 점검): 29일 전(범위 안 끝)은 남음 / 노쇼 날짜 뒤 방문이 있으면 빠짐 / 비활성 고객의 노쇼는 빠짐
+        long edgeVehicle = vehicleOfNewCustomer(shopA, "ns-edge");
+        reservation(a, edgeVehicle, today.minusDays(29).atTime(10, 0), "NO_SHOW");
+        long visitedVehicle = vehicleOfNewCustomer(shopA, "ns-visit");
+        reservation(a, visitedVehicle, today.minusDays(7).atTime(10, 0), "NO_SHOW");
+        record(a, visitedVehicle, today.minusDays(2), "REPLACE");
+        long inactiveVehicle = vehicleOfNewCustomer(shopA, "ns-inactive");
+        reservation(a, inactiveVehicle, today.minusDays(3).atTime(10, 0), "NO_SHOW");
+        jdbc.update("UPDATE customer SET status = 'INACTIVE' WHERE id = ?", customerOf(inactiveVehicle));
 
         // 재고: A 품절 1·부족 2(현재고 = 안전재고 포함)·정상 1(안전재고 0이면 부족 없음)·사용 안 함 품절 1 / B 품절 1
         part(shopA, "P-1", 0, 2, true);
@@ -191,7 +200,7 @@ class InsightsDbTest {
             .containsEntry("RESERVED", 0).containsEntry("IN_PROGRESS", 0).containsEntry("NO_SHOW", 0);
         assertThat(briefing.today().contacts()).isEqualTo(1);
         assertThat(tasks.get("TODAY_RESERVATIONS").count()).isEqualTo(1);
-        assertThat(tasks.get("NO_SHOW_NOT_FOLLOWED").items()).extracting(BriefingResponse.TaskItem::vehicleId).containsExactly(kept);
+        assertThat(tasks.get("NO_SHOW_NOT_FOLLOWED").items()).extracting(BriefingResponse.TaskItem::vehicleId).containsExactly(kept, edgeVehicle);
         assertThat(tasks.get("NO_SHOW_NOT_FOLLOWED").items().get(0).date()).isEqualTo(today.minusDays(5));
         assertThat(briefing.inventory()).isEqualTo(new BriefingResponse.Inventory(4, 1, 2));
         java.time.LocalDate sunday = today.plusDays(1).with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SUNDAY));

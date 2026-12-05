@@ -26,6 +26,8 @@ public class PartStockService implements PartStockReader {
         return new StockSummary(count(shopId, null), count(shopId, StockStatus.OUT), count(shopId, StockStatus.LOW));
     }
 
+    // LIMIT: BE#255(Draft)와 충돌을 피하려고 PartRepository를 고치지 않고 75 목록 쿼리를 건수로 재사용한다(호출당 쿼리 3~6개, 본문 1행은 버림).
+    //        BE#255 머지 뒤 PartRepository에 건수 쿼리 하나로 바꾼다(PR 본문 「단순화 기록」).
     private long count(long shopId, StockStatus stock) {
         return partRepository.search(shopId, true, null, null, stock == null ? null : stock.name(), PageRequest.of(0, 1))
             .getTotalElements();

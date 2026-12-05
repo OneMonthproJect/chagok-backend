@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.wanted.chagok.domain.part.api.PartUsageInput;
@@ -309,6 +310,23 @@ class PartUsageServiceTest {
                     "parts[3].quantity");
             });
         verify(partRepository, never()).findByShopIdAndIdInOrderByIdAsc(anyLong(), anyCollection());
+    }
+
+    @Test
+    @DisplayName("requireUsageFormat: replaceUsage의 첫 형식 검사와 같은 400·칸을 DB를 읽지 않고 낸다(84가 404·403보다 먼저 부름). 맞으면 통과")
+    void requireUsageFormatChecksWithoutReading() {
+        assertThatThrownBy(() -> service.requireUsageFormat(
+            List.of(in(5L, "0", "STOCK"), in(5L, "1", "UNKNOWN"), in(6L, "1.234", "STOCK"), in(null, null, "STOCK"))))
+            .isInstanceOfSatisfying(BusinessException.class, e -> {
+                assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT);
+                assertThat(e.fieldErrors()).extracting(FieldErrorDetail::field).containsExactly(
+                    "parts[0].quantity", "parts[1].partId", "parts[1].source", "parts[2].quantity", "parts[3].partId",
+                    "parts[3].quantity");
+            });
+
+        service.requireUsageFormat(List.of(in(5L, "1.5", "STOCK"), in(6L, "2", "EXTERNAL")));
+        service.requireUsageFormat(List.of());
+        verifyNoInteractions(partRepository, movementRepository, usageRepository);
     }
 
     @Test

@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -135,6 +136,11 @@ class VisitPartsServiceTest {
         return (BusinessException) assertThatThrownBy(call::run).isInstanceOf(BusinessException.class).actual();
     }
 
+    /** 84는 형식 검사(requireUsageFormat)를 먼저 부르므로, 막힌 경우는 「교체를 부르지 않음」으로 본다 */
+    private void verifyNoReplace() {
+        verify(partWriter, never()).replaceUsage(anyLong(), anyLong(), anyLong(), anyString(), anyList(), any(PartUsageMode.class));
+    }
+
     // ---------- API 83 ----------
 
     @Test
@@ -227,7 +233,7 @@ class VisitPartsServiceTest {
 
         assertThat(thrown(() -> service().replaceVisitParts(MECHANIC, VEHICLE, VISIT, parts(usage(5, "1", "STOCK"))))
             .code()).isEqualTo(ErrorCode.EDIT_PERIOD_EXPIRED);
-        verifyNoInteractions(partWriter);
+        verifyNoReplace();
     }
 
     @Test
@@ -238,7 +244,7 @@ class VisitPartsServiceTest {
 
         assertThat(thrown(() -> service().replaceVisitParts(MECHANIC, VEHICLE, VISIT, parts(usage(5, "1", "STOCK"))))
             .code()).isEqualTo(ErrorCode.FORBIDDEN);
-        verifyNoInteractions(partWriter);
+        verifyNoReplace();
     }
 
     @Test
@@ -264,7 +270,7 @@ class VisitPartsServiceTest {
         assertThat(thrown(() -> service().replaceVisitParts(OWNER, VEHICLE, VISIT, parts(usage(5, "1", "STOCK"))))
             .code()).isEqualTo(ErrorCode.INVALID_STATUS_TRANSITION);
         verify(repository, never()).findByShopIdAndVisitKeyOrderByIdAsc(anyLong(), anyString());
-        verifyNoInteractions(partWriter);
+        verifyNoReplace();
     }
 
     @Test
@@ -275,7 +281,7 @@ class VisitPartsServiceTest {
         assertThat(thrown(() -> service().replaceVisitParts(OWNER, VEHICLE, VISIT, parts())).code())
             .isEqualTo(ErrorCode.NOT_FOUND);
         verify(vehicleWriter).lockVehicleForRecordEdit(SHOP, VEHICLE);
-        verifyNoInteractions(partWriter);
+        verifyNoReplace();
     }
 
     @Test
@@ -289,7 +295,7 @@ class VisitPartsServiceTest {
 
         assertThat(thrown(() -> service().replaceVisitParts(OWNER, VEHICLE, VISIT, parts())).code())
             .isEqualTo(ErrorCode.NOT_FOUND);
-        verifyNoInteractions(partWriter);
+        verifyNoReplace();
     }
 
     @Test
@@ -300,7 +306,7 @@ class VisitPartsServiceTest {
         assertThat(thrown(() -> service().replaceVisitParts(OWNER, VEHICLE, VISIT, parts())).code())
             .isEqualTo(ErrorCode.NOT_FOUND);
         verify(repository, never()).findByShopIdAndVisitKeyOrderByIdAsc(anyLong(), anyString());
-        verifyNoInteractions(partWriter);
+        verifyNoReplace();
     }
 
     @Test
@@ -310,6 +316,38 @@ class VisitPartsServiceTest {
 
         assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT);
         verifyNoInteractions(repository, vehicleWriter, partWriter);
+    }
+
+    @Test
+    @DisplayName("84: parts[i] 형식 400(part.api requireUsageFormat)은 차량 404·익명화 409·방문 404·권한 403보다 먼저 — 차량·방문을 읽지 않는다(계약 4장)")
+    void replace_partsFormatBeforeOwnership() {
+        // 다른 정비소 차량(404)이어도 형식이 틀리면 400이 먼저다
+        lenient().doThrow(new BusinessException(ErrorCode.NOT_FOUND)).when(vehicleWriter).lockVehicleForRecordEdit(SHOP, VEHICLE);
+        doThrow(BusinessException.invalidField("parts[0].source", "출처를 골라 주세요.")).when(partWriter).requireUsageFormat(anyList());
+
+        BusinessException e = thrown(() -> service().replaceVisitParts(MECHANIC, VEHICLE, VISIT, parts(usage(5, "1", "BAD"))));
+
+        assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT);
+        assertThat(e.fieldErrors()).extracting(f -> f.field()).containsExactly("parts[0].source");
+        verifyNoInteractions(vehicleWriter, repository);
+        verifyNoReplace();
+    }
+
+    @Test
+    @DisplayName("84: 형식 검사는 요청 그대로의 입력으로 visitKey 형식 다음·차량 잠금 전에 한 번 부르고, 같은 입력으로 교체한다")
+    void replace_formatCheckedFirstWithSameInputs() {
+        visitLocked(record(1, MECHANIC_ID, TODAY));
+        when(partWriter.replaceUsage(anyLong(), anyLong(), anyLong(), anyString(), anyList(), any(PartUsageMode.class)))
+            .thenReturn(List.of());
+
+        service().replaceVisitParts(OWNER, VEHICLE, VISIT, parts(usage(5, "3", "STOCK")));
+
+        List<PartUsageInput> expected = List.of(new PartUsageInput(5L, new BigDecimal("3"), "STOCK"));
+        var order = inOrder(partWriter, vehicleWriter, repository);
+        order.verify(partWriter).requireUsageFormat(expected);
+        order.verify(vehicleWriter).lockVehicleForRecordEdit(SHOP, VEHICLE);
+        order.verify(repository).findByShopIdAndVisitKeyOrderByIdAsc(SHOP, VISIT);
+        order.verify(partWriter).replaceUsage(SHOP, OWNER_ID, VEHICLE, VISIT, expected, PartUsageMode.VISIT_EDIT);
     }
 
     @Test

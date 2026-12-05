@@ -202,6 +202,9 @@ class VisitPartsHttpDbTest {
         mvc.perform(get("/api/vehicles/" + vehicle + "/visits/" + visitKey + "/parts").header("Authorization", ownerB))
             .andExpect(status().isNotFound());
         putParts(ownerB, visitKey, "{\"parts\":[]}").andExpect(status().isNotFound());
+        // 형식 400이 소유 404보다 먼저(계약 4장·08 0.1): 다른 정비소 토큰이어도 parts[i] 형식이 틀리면 400
+        putParts(ownerB, visitKey, "{\"parts\":[{\"partId\":" + mine + ",\"quantity\":1,\"source\":\"BAD\"}]}")
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.fieldErrors[0].field").value("parts[0].source"));
         putParts(ownerA, visitKey, "{\"parts\":[{\"partId\":" + foreign + ",\"quantity\":1,\"source\":\"STOCK\"}]}")
             .andExpect(status().isNotFound());
         saveVisit(ownerA, "[{\"partId\":" + foreign + ",\"quantity\":1,\"source\":\"STOCK\"}]").andExpect(status().isNotFound());

@@ -14,6 +14,13 @@ import java.util.List;
 public interface PartUsageWriter {
 
     /**
+     * 부품을 읽지 않고 볼 수 있는 형식만 확인한다(출처 값·수량 형식·같은 {@code partId} 중복, 틀린 칸은 모아서 400).
+     * {@link #replaceUsage}의 첫 검사와 같다. 84는 차량·방문 404·권한 403보다 먼저 부른다(계약 4장·08 0.1 「400 형식 → 404 소유」).
+     * DB를 읽지 않으므로 잠금 순서(차량 → 방문 행 → 부품 행)에 영향이 없다.
+     */
+    void requireUsageFormat(List<PartUsageInput> usages);
+
+    /**
      * 그 방문의 사용 부품 <b>전체를</b> {@code usages}로 바꾼다. 이전 목록과 비교해 {@code STOCK} 수량 차이만 재고 이동으로 남기므로
      * 같은 요청을 두 번 보내도 두 번째는 차이가 0이라 중복 차감이 없다. 빈 목록이면 사용 부품을 모두 지우고 {@code STOCK}분을 되돌린다.
      *

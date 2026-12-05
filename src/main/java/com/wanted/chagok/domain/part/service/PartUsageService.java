@@ -65,6 +65,11 @@ public class PartUsageService implements PartUsageWriter, PartUsageReader {
     }
 
     @Override
+    public void requireUsageFormat(List<PartUsageInput> usages) {
+        parse(usages == null ? List.of() : usages);
+    }
+
+    @Override
     @Transactional
     public List<PartUsageRef> replaceUsage(long shopId, long staffId, long vehicleId, String visitKey,
                                            List<PartUsageInput> usages, PartUsageMode mode) {

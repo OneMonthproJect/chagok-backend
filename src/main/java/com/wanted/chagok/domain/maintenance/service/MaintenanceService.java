@@ -467,9 +467,10 @@ public class MaintenanceService implements MaintenanceReader {
     }
 
     /**
-     * API 84 방문의 사용 부품 전체 교체 (chagok-docs#335 P2-E4 계약 2·3장). 순서: 형식 400({@code @Valid}·{@code visitKey}) →
+     * API 84 방문의 사용 부품 전체 교체 (chagok-docs#335 P2-E4 계약 2·3장). 순서: 형식 400({@code @Valid}·{@code visitKey}·
+     * {@code parts[i]}의 출처·수량 형식·중복 — {@code part.api requireUsageFormat}) →
      * 소유 404(차량, 다른 정비소 포함) + 익명화한 고객 차량 409(K22) → 방문 404(그 차량에 없는 방문, 다른 정비소 포함) →
-     * 권한({@link MaintenanceEditRule}, 403) → {@code part.api}의 교체(400 형식·404 부품·400 사용 안 함 부품·409 재고 부족).
+     * 권한({@link MaintenanceEditRule}, 403) → {@code part.api}의 교체(404 부품·400 EA 정수·400 사용 안 함 부품·409 재고 부족).
      * 하나라도 어긋나면 사용 목록·재고·이동 이력이 모두 그대로다.
      *
      * <p>권한은 37과 같은 규칙을 <b>방문 단위</b>로 쓴다: 사장은 전부, 정비사는 그 방문의 기록 중 하나라도 본인 담당이고 방문일 기준
@@ -484,6 +485,9 @@ public class MaintenanceService implements MaintenanceReader {
     public VisitPartsResponse replaceVisitParts(LoginStaff staff, long vehicleId, String visitKey, VisitPartsRequest request) {
         long shopId = staff.shopId();
         requireVisitKeyFormat(visitKey);
+        // 부품 입력 형식(출처·수량·중복) 400도 소유 404·권한 403보다 먼저 본다(계약 4장·08 0.1). DB를 읽지 않아 아래 잠금 순서와 무관하다
+        List<PartUsageInput> inputs = toPartInputs(request.parts());
+        partUsageWriter.requireUsageFormat(inputs);
         // 익명화한 고객 차량의 방문 부품은 고치지 않는다(409, K22). 권한보다 먼저(37과 같은 순서). 차량 → 고객 순으로 잠근다.
         // 다른 정비소·없는 차량은 여기서 404다. 이 트랜잭션의 첫 읽기가 잠금 읽기여야 한다(위 설명)
         vehicleWriter.lockVehicleForRecordEdit(shopId, vehicleId);
@@ -497,7 +501,7 @@ public class MaintenanceService implements MaintenanceReader {
         MaintenanceEditRule.requireAllowed(staff.isOwner(), assignee, LocalDate.now(clock), baseDate);
 
         return VisitPartsResponse.of(visitKey, partUsageWriter.replaceUsage(shopId, staff.staffId(), vehicleId, visitKey,
-            toPartInputs(request.parts()), PartUsageMode.VISIT_EDIT));
+            inputs, PartUsageMode.VISIT_EDIT));
     }
 
     private static void requireVisitKeyFormat(String visitKey) {

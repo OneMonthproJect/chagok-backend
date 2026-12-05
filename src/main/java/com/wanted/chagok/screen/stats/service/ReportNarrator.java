@@ -84,15 +84,20 @@ final class ReportNarrator {
 
     /**
      * 영업시간 기준(E1 연동, chagok-backend#233): 1문장 = 영업일 기준 요일 평균(가장 많은 요일, 같으면 앞 요일), 2문장 = 영업시간 밖·휴게·휴무일 예약 →
-     * 없으면 저장 전이라 뺀 날 → 둘 다 없으면 1문장만. 미설정·저장 전 기간이면 영업일 기준으로 보지 않았다는 한 문장.
+     * 없으면 운영시간을 몰라 뺀 날 → 둘 다 없으면 1문장만. 예약 0건이면 「…없습니다」 한 문장(08 8.10 summaries 공통),
+     * 미설정·모르는 날만 있는 기간이면 영업일 기준으로 보지 않았다는 한 문장.
      */
     private static ChartSummary businessHours(ReportResponse r) {
         ReportResponse.BusinessHours b = r.businessHours();
+        if (b.reservationsBySlot().values().stream().mapToLong(Long::longValue).sum() == 0) {
+            return one("BUSINESS_HOURS", "이 기간 취소를 뺀 예약이 없습니다.");
+        }
         if (!b.configured()) {
             return one("BUSINESS_HOURS", "운영시간이 아직 설정되지 않아 영업일 기준으로 보지 않았습니다.");
         }
         if (b.knownDays() == 0) {
-            return one("BUSINESS_HOURS", "운영시간을 저장한 " + monthDay(b.effectiveFrom()) + " 전 기간이라 영업일 기준으로 보지 않았습니다.");
+            return one("BUSINESS_HOURS", "이 기간은 운영시간을 알 수 없는 날(처음 저장한 " + monthDay(b.effectiveFrom())
+                + " 전 등)이라 영업일 기준으로 보지 않았습니다.");
         }
         long openLive = b.byWeekday().stream().mapToLong(ReportResponse.BusinessWeekday::count).sum();
         String first;
@@ -130,8 +135,8 @@ final class ReportNarrator {
                 List.of());
         }
         if (b.unknownDays() > 0) {
-            return two("BUSINESS_HOURS", first, "운영시간을 저장한 " + monthDay(b.effectiveFrom()) + " 전 " + b.unknownDays() + "일은 영업일 기준에서 뺐습니다.",
-                List.of());
+            return two("BUSINESS_HOURS", first, "운영시간을 알 수 없는 " + b.unknownDays() + "일(처음 저장한 " + monthDay(b.effectiveFrom())
+                + " 전 등)은 영업일 기준에서 뺐습니다.", List.of());
         }
         return one("BUSINESS_HOURS", first);
     }

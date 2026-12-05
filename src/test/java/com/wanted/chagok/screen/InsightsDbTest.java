@@ -319,6 +319,20 @@ class InsightsDbTest {
         jdbc.update("INSERT INTO shop_closure (shop_id, closure_date, reason, created_at) VALUES (?, ?, '공사', NOW())", shopC, y);
         LocalDate sunday = today.minusDays(12).with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SUNDAY));
 
+        // 격리용 D: 운영시간 설정됨, 같은 X 요일 이력(다른 값)과 C 기간 안 X 날짜의 임시 휴무 — shopId 조건이 빠지면 C의 X 판정이 바뀐다
+        jdbc.update("INSERT INTO shop (name, phone, status, created_at, hours_effective_from) VALUES ('운영D정비소', '02-900-0574', 'ACTIVE', NOW(), ?)",
+            today.minusDays(30));
+        long shopD = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        Shop dShop = shop(shopD, "ins-d");
+        for (java.time.DayOfWeek d : java.time.DayOfWeek.values()) {
+            jdbc.update("INSERT INTO shop_business_hours (shop_id, weekday, closed, open_time, close_time, break_start, break_end, created_at, updated_at) "
+                + "VALUES (?, ?, FALSE, '07:00:00', '08:00:00', NULL, NULL, NOW(), NOW())", shopD, d.name());
+        }
+        changeLog(shopD, dShop.staff, field, null, "07:00-08:00", today.minusDays(30).atTime(9, 0));
+        changeLog(shopD, dShop.staff, field, "07:00-08:00", "07:00-08:00 휴게 07:30-08:00", today.minusDays(12).atTime(9, 0));
+        changeLog(shopD, dShop.staff, field, "07:00-08:00 휴게 07:30-08:00", "07:00-08:00", today.minusDays(4).atTime(9, 0));
+        jdbc.update("INSERT INTO shop_closure (shop_id, closure_date, reason, created_at) VALUES (?, ?, '공사', NOW())", shopD, x);
+
         reservation(c, c.vehicle1, x.atTime(18, 30), "COMPLETED"); // 그때 운영시간 안(지금 값이면 밖)
         reservation(c, c.vehicle2, x.atTime(9, 30), "COMPLETED");  // 그때 운영시간 밖(지금 값이면 안)
         reservation(c, c.vehicle1, x.atTime(10, 0), "CANCELED");   // 취소는 세지 않음
@@ -348,6 +362,12 @@ class InsightsDbTest {
             .singleElement().satisfies(h -> assertThat(h.openDays()).isEqualTo(1));
         assertThat(report.summaries()).filteredOn(sm -> sm.chart().equals("BUSINESS_HOURS")).singleElement()
             .satisfies(sm -> assertThat(sm.sentences().get(1)).isEqualTo("그날 운영시간 밖에 잡힌 예약이 3건 있습니다(영업시간 밖 1건 · 휴무일 2건)."));
+
+        // 다른 정비소 D: C의 휴무(y)가 섞이지 않고 자기 휴무(x)만, C는 위 단언으로 D의 이력·휴무가 섞이지 않음을 확인했다
+        ReportResponse.BusinessHours d = reportService.report(shopD, today.minusDays(20), today).businessHours();
+        assertThat(d.closureDays()).isEqualTo(1);
+        assertThat(d.knownDays()).isEqualTo(21);
+        assertThat(d.openHours()).allSatisfy(h -> assertThat(h.hour()).isEqualTo(7));
 
         // 다른 정비소: A는 운영시간 미설정 — C의 운영시간·이력·휴무가 섞이지 않는다
         ReportResponse.BusinessHours other = reportService.report(shopA, today.minusDays(20), today).businessHours();

@@ -238,6 +238,7 @@ class ReportNarratorTest {
     private static ReportResponse.BusinessHours hours(int known, int unknown, int open, long[] counts, Double[] averages, long outside,
                                                       long rest, long closed) {
         Map<String, Long> slots = ReportResponse.BusinessHours.zeroSlots();
+        slots.put("IN_HOURS", java.util.Arrays.stream(counts).sum());
         slots.put("OUTSIDE_HOURS", outside);
         slots.put("BREAK", rest);
         slots.put("CLOSED_DAY", closed);
@@ -257,17 +258,21 @@ class ReportNarratorTest {
     }
 
     @Test
-    @DisplayName("E1 연동 BUSINESS_HOURS: 미설정·저장 전 기간이면 영업일 기준으로 보지 않았다는 한 문장")
+    @DisplayName("E1 연동 BUSINESS_HOURS: 예약 0건이면 「…없습니다」, 미설정·모르는 날만 있는 기간이면 영업일 기준으로 보지 않았다는 한 문장")
     void businessHoursNotApplied() {
-        assertThat(businessSummary(ReportResponse.BusinessHours.NOT_CONFIGURED).sentences())
-            .containsExactly("운영시간이 아직 설정되지 않아 영업일 기준으로 보지 않았습니다.");
-        ReportResponse.BusinessHours before = new ReportResponse.BusinessHours(true, LocalDate.of(2026, 12, 4), 0, 7, 0, 0, 0,
-            ReportResponse.BusinessHours.zeroSlots(), List.of(), List.of());
-        assertThat(businessSummary(before).sentences()).containsExactly("운영시간을 저장한 12월 4일 전 기간이라 영업일 기준으로 보지 않았습니다.");
+        assertThat(businessSummary(ReportResponse.BusinessHours.NOT_CONFIGURED).sentences()).containsExactly("이 기간 취소를 뺀 예약이 없습니다.");
+        Map<String, Long> unknown = ReportResponse.BusinessHours.zeroSlots();
+        unknown.put("UNKNOWN", 3L);
+        ReportResponse.BusinessHours notConfigured = new ReportResponse.BusinessHours(false, null, 0, 7, 0, 0, 0, unknown, List.of(), List.of());
+        assertThat(businessSummary(notConfigured).sentences()).containsExactly("운영시간이 아직 설정되지 않아 영업일 기준으로 보지 않았습니다.");
+        ReportResponse.BusinessHours before = new ReportResponse.BusinessHours(true, LocalDate.of(2026, 12, 4), 0, 7, 0, 0, 0, unknown, List.of(),
+            List.of());
+        assertThat(businessSummary(before).sentences())
+            .containsExactly("이 기간은 운영시간을 알 수 없는 날(처음 저장한 12월 4일 전 등)이라 영업일 기준으로 보지 않았습니다.");
     }
 
     @Test
-    @DisplayName("E1 연동 BUSINESS_HOURS: 영업일 평균이 가장 높은 요일(같으면 앞 요일) + 운영시간 밖 예약 → 없으면 저장 전 뺀 날 → 둘 다 없으면 한 문장")
+    @DisplayName("E1 연동 BUSINESS_HOURS: 영업일 평균이 가장 높은 요일(같으면 앞 요일) + 운영시간 밖 예약 → 없으면 모르는 날 → 둘 다 없으면 한 문장")
     void businessHoursSentences() {
         Double[] avg = {1.5, 2.5, 2.5, null, 1.0, 0.0, null};
         long[] cnt = {3, 5, 5, 0, 2, 0, 0};
@@ -276,14 +281,16 @@ class ReportNarratorTest {
             "그날 운영시간 밖에 잡힌 예약이 4건 있습니다(영업시간 밖 1건 · 휴게 2건 · 휴무일 1건).");
         assertThat(businessSummary(hours(5, 2, 5, cnt, avg, 0, 0, 0)).sentences()).containsExactly(
             "영업일 5일 기준 하루 평균 예약은 화요일이 2.5건으로 가장 많습니다.",
-            "운영시간을 저장한 11월 26일 전 2일은 영업일 기준에서 뺐습니다.");
+            "운영시간을 알 수 없는 2일(처음 저장한 11월 26일 전 등)은 영업일 기준에서 뺐습니다.");
         assertThat(businessSummary(hours(7, 0, 5, cnt, avg, 0, 0, 0)).sentences()).hasSize(1);
         long[] few = {1, 1, 0, 0, 0, 0, 0};
         assertThat(businessSummary(hours(7, 0, 5, few, avg, 0, 0, 0)).sentences())
             .containsExactly("영업일 5일 동안 예약이 2건뿐이라 요일 쏠림은 판단하지 않습니다.");
-        assertThat(businessSummary(hours(7, 0, 5, new long[7], avg, 0, 0, 0)).sentences()).containsExactly("영업일 5일 동안 취소를 뺀 예약이 없습니다.");
-        assertThat(businessSummary(hours(2, 0, 0, new long[7], new Double[7], 0, 0, 0)).sentences())
-            .containsExactly("이 기간 운영시간을 아는 날은 모두 휴무일입니다.");
+        assertThat(businessSummary(hours(7, 0, 5, new long[7], avg, 0, 0, 0)).sentences()).containsExactly("이 기간 취소를 뺀 예약이 없습니다.");
+        assertThat(businessSummary(hours(7, 0, 5, new long[7], avg, 0, 0, 2)).sentences()).containsExactly(
+            "영업일 5일 동안 취소를 뺀 예약이 없습니다.", "그날 운영시간 밖에 잡힌 예약이 2건 있습니다(휴무일 2건).");
+        assertThat(businessSummary(hours(2, 0, 0, new long[7], new Double[7], 0, 0, 1)).sentences()).containsExactly(
+            "이 기간 운영시간을 아는 날은 모두 휴무일입니다.", "그날 운영시간 밖에 잡힌 예약이 1건 있습니다(휴무일 1건).");
     }
 
     private static ReportResponse build(ReportResponse.Reservations res, List<ReportResponse.DayCount> days,

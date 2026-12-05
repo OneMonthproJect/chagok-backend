@@ -291,12 +291,13 @@ public record ReportResponse(
      * @param configured         운영시간을 한 번이라도 저장했는가({@code effectiveFrom != null})
      * @param effectiveFrom      운영시간을 처음 저장한 날(69와 같은 값). 미설정이면 null
      * @param knownDays          기간 중 그날 운영시간을 아는 날 수
-     * @param unknownDays        기간 중 모르는 날 수({@code period.days − knownDays})
+     * @param unknownDays        기간 중 모르는 날 수({@code period.days − knownDays}) — 처음 저장 전, 이력 값을 읽지 못한 날. 미설정이면 기간 전체
      * @param openDays           아는 날 중 영업일 수
      * @param regularClosedDays  아는 날 중 정기 휴무 요일 수(임시 휴무와 겹치면 임시 휴무로 센다)
      * @param closureDays        아는 날 중 임시 휴무 수
-     * @param reservationsBySlot 기간 안 예약 시각인 예약(취소 제외, {@code byWeekday[].count} 합과 같다)의 그날 운영시간 판정 6개 → 건수(0 포함):
-     *                           IN_HOURS · BREAK · OUTSIDE_HOURS · CLOSED_DAY · CLOSURE · UNKNOWN
+     * @param reservationsBySlot 기간 안 예약 시각인 예약(취소 제외, 응답 최상위 {@link ReportResponse#byWeekday()}의 {@code count} 합과 같다)의
+     *                           그날 운영시간 판정 6개 → 건수(0 포함): IN_HOURS · BREAK · OUTSIDE_HOURS · CLOSED_DAY · CLOSURE · UNKNOWN.
+     *                           미설정이면 전부 UNKNOWN
      * @param byWeekday          7개(MONDAY~SUNDAY), 영업일만 센 요일별 평균
      * @param openHours          요일×시 중 영업한 날이 하루라도 있는 칸만 {@code {weekday, hour, openDays}} — 그 시(時)의 정시·30분 칸 중 하나라도 영업이면 연 것
      */

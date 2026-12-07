@@ -3,6 +3,7 @@ package com.wanted.chagok.screen.stats.controller;
 import com.wanted.chagok.global.auth.CurrentStaff;
 import com.wanted.chagok.global.auth.LoginStaff;
 import com.wanted.chagok.global.response.ApiResponse;
+import com.wanted.chagok.global.web.ShopResponseCache;
 import com.wanted.chagok.screen.stats.dto.CustomerStatsResponse;
 import com.wanted.chagok.screen.stats.service.CustomerStatsService;
 import java.time.LocalDate;
@@ -21,15 +22,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class CustomerStatsController {
 
     private final CustomerStatsService customerStatsService;
+    private final ShopResponseCache cache;
 
-    public CustomerStatsController(CustomerStatsService customerStatsService) {
+    public CustomerStatsController(CustomerStatsService customerStatsService, ShopResponseCache cache) {
         this.customerStatsService = customerStatsService;
+        this.cache = cache;
     }
 
     @GetMapping
     public ApiResponse<CustomerStatsResponse> stats(@CurrentStaff LoginStaff staff,
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return ApiResponse.ok(customerStatsService.stats(staff.shopId(), from, to));
+        // 정비소·기간별로 짧게 캐시하고 그 정비소에 쓰기가 오면 비운다(ShopResponseCache). 잘못된 기간(400)은 예외라 저장되지 않는다
+        return ApiResponse.ok(cache.get(staff.shopId(), "customerStats", from + "|" + to, () -> customerStatsService.stats(staff.shopId(), from, to)));
     }
 }

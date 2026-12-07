@@ -77,7 +77,7 @@ public class ShopProfileService {
         checkBeforeSave(shop, request.version(), brn);
 
         // 외부 상태조회는 행을 잠그기 전에 한다(조회가 느려도 다른 저장을 붙잡지 않는다). 잠근 뒤 version은 다시 비교한다.
-        // BRN 중복 재확인은 잠근 뒤 최신 커밋을 읽지만 다른 정비소 행은 잠그지 않아 앱 검사 수준이다(동시에 같은 번호면 둘 다 통과) — 07 3.2 알려진 한계, DB 보장은 chagok-docs#349 인계
+        // BRN 중복 재확인은 잠근 뒤 최신 커밋을 읽지만 다른 정비소 행은 잠그지 않는다. 동시에 같은 번호면 둘 다 이 검사는 통과하고, 저장 때 DB UNIQUE(V10, 07 3.2)가 막아 409로 바꾼다
         // 저장된 번호도 숫자만으로 비교한다(32·54는 숫자만 저장하지만, 옛 행에 하이픈이 있어도 「변경」으로 보지 않게)
         boolean brnChanged = !brn.equals(Shop.digitsOnly(shop.getBrn()));
         BrnCheck brnCheck = brnChanged ? checkBusinessStatus(brn) : null;
@@ -92,6 +92,7 @@ public class ShopProfileService {
         recordChanges(shop, staff.staffId(), request, brn, brnCheck);
         shop.changeProfile(request.name(), request.phone(), request.ownerName(), request.ownerPhone(), brn, request.shopAddress());
         shop.completeProfileIfReady(shop.isHoursConfigured(), LocalDateTime.now(clock));
+        brnDuplicateCheck.flushOrConflict(); // 같은 번호를 다른 정비소가 동시에 저장한 경합은 DB UNIQUE(V10)가 막고 409로 바꾼다
         AuditLog.ok(Event.SHOP_UPDATED, AuditLog.shop(shopId));
         return ShopProfileSaveResponse.of(toResponse(shop, true), brnCheck);
     }

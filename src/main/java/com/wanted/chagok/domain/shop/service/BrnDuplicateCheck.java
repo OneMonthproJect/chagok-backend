@@ -8,6 +8,7 @@ import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.global.response.ApiResponse.FieldErrorDetail;
 import java.util.List;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
 /**
@@ -21,11 +22,14 @@ import org.springframework.stereotype.Component;
  *   <li>자기 정비소의 지금 번호를 그대로 두는 저장은 묻지 않고 통과한다(이미 같은 번호가 둘 있던 정비소도 다른 칸은 고칠 수 있게).
  * </ul>
  *
- * <p>LIMIT: 앱 검사다. DB UNIQUE가 없고 다른 정비소 행을 잠그지 않아, 두 요청이 같은 번호를 동시에 저장하면 둘 다 통과할 수 있다
- * (M4 동결 전 DB 변경에 넣지 않음 — 07 3.2 알려진 한계, DB 담당 인계는 chagok-docs#349).
+ * <p>앱 검사는 다른 정비소 행을 잠그지 않아, 두 요청이 같은 번호를 동시에 저장하면 둘 다 통과할 수 있다. 그 경합은 DB UNIQUE
+ * ({@code uk_shop_brn_key}, V10 — 07 3.2)가 막고, {@link #saveOrConflict}·{@link #flushOrConflict}가 그 위반(MySQL 1062)을 같은
+ * 409 {@code CONFLICT} + {@code fieldErrors} {@code brn}으로 바꾼다. 다른 제약 위반은 그대로 던진다(08 0.3 M1 결정 A).
  */
 @Component
 class BrnDuplicateCheck {
+
+    private static final String BRN_UNIQUE = "uk_shop_brn_key";
 
     private final ShopRepository shopRepository;
 
@@ -50,6 +54,37 @@ class BrnDuplicateCheck {
         if (shopRepository.existsByBrnAndIdNot(digits, shop.getId())) {
             throw taken();
         }
+    }
+
+    /** 새 정비소(32): 저장하고 바로 내보내(flush) DB UNIQUE 위반을 이 자리에서 409로 바꾼다. */
+    Shop saveOrConflict(Shop shop) {
+        try {
+            Shop saved = shopRepository.save(shop);
+            shopRepository.flush();
+            return saved;
+        } catch (DataIntegrityViolationException e) {
+            throw translate(e);
+        }
+    }
+
+    /** 이미 있는 정비소(54·68): 바뀐 칸을 바로 내보내(flush) DB UNIQUE 위반을 이 자리에서 409로 바꾼다. 커밋 때 터지면 서비스 밖이라 못 바꾼다. */
+    void flushOrConflict() {
+        try {
+            shopRepository.flush();
+        } catch (DataIntegrityViolationException e) {
+            throw translate(e);
+        }
+    }
+
+    /** 사업자등록번호 UNIQUE 위반만 409다. 다른 제약 위반은 번호 중복이 아니므로 그대로 던진다. */
+    private static RuntimeException translate(DataIntegrityViolationException e) {
+        for (Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            String message = t.getMessage();
+            if (message != null && message.contains(BRN_UNIQUE)) {
+                return taken();
+            }
+        }
+        return e;
     }
 
     private static BusinessException taken() {

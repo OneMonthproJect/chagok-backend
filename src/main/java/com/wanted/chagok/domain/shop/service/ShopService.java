@@ -79,7 +79,7 @@ public class ShopService implements ShopReader, ShopRegistrar {
     @Transactional
     public long register(String name, String phone, String brn, String shopAddress, long createdByAdminId) {
         brnDuplicateCheck.checkNew(brn);
-        return shopRepository.save(Shop.open(name, phone, brn, shopAddress, createdByAdminId)).getId();
+        return brnDuplicateCheck.saveOrConflict(Shop.open(name, phone, brn, shopAddress, createdByAdminId)).getId();
     }
 
     /** API 31: 모든 정비소(정지 포함), {@code shopId} 오름차순. 없으면 빈 목록. */
@@ -129,7 +129,9 @@ public class ShopService implements ShopReader, ShopRegistrar {
         // 사업자등록번호는 68과 같이 값 대신 「변경됨」만(07 4.6, 사용자 결정 2026-12-04)
         changeRecorder.byAdminMasked(shopId, adminId, "brn", Shop.digitsOnly(shop.getBrn()), Shop.digitsOnly(request.brn()));
         changeRecorder.byAdmin(shopId, adminId, "shopAddress", shop.getShopAddress(), request.shopAddress());
-        if (shop.changeInfo(request.name(), request.phone(), request.brn(), request.shopAddress())) {
+        boolean changed = shop.changeInfo(request.name(), request.phone(), request.brn(), request.shopAddress());
+        brnDuplicateCheck.flushOrConflict(); // 같은 번호를 다른 정비소가 동시에 저장한 경합은 DB UNIQUE(V10)가 막고 409로 바꾼다
+        if (changed) {
             AuditLog.ok(Event.SHOP_UPDATED, AuditLog.shop(shopId));
         }
         return ShopInfoResponse.from(shop);

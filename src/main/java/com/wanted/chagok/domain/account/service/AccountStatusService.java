@@ -2,6 +2,7 @@ package com.wanted.chagok.domain.account.service;
 
 import com.wanted.chagok.domain.account.entity.Staff;
 import com.wanted.chagok.domain.account.repository.StaffRepository;
+import com.wanted.chagok.domain.account.repository.StaffTermsRow;
 import com.wanted.chagok.domain.account.repository.TermsAgreementRepository;
 import com.wanted.chagok.domain.shop.api.ShopReader;
 import com.wanted.chagok.domain.shop.api.ShopRef;
@@ -39,10 +40,12 @@ public class AccountStatusService implements AccountStatusReader {
 
     @Override
     public AccountStatus read(long staffId) {
-        Staff staff = staffRepository.findById(staffId).orElse(null);
-        if (staff == null) {
+        // 직원 행과 약관 동의 유무를 한 쿼리로(chagok-backend#269 — 사장 요청 3 → 2쿼리). 정비소는 shop.api로 따로(도메인 경계), 캐시 없음
+        StaffTermsRow row = staffRepository.findWithTermsAgreed(staffId, termsPolicy.currentVersion()).orElse(null);
+        if (row == null) {
             return AccountStatus.NOT_FOUND;
         }
+        Staff staff = row.staff();
         ShopRef shop = shopReader.findById(staff.getShopId()).orElse(null);
         if (shop == null) {
             return AccountStatus.NOT_FOUND; // FK상 없을 수 없지만 없으면 인증 실패로 본다(401)
@@ -56,8 +59,8 @@ public class AccountStatusService implements AccountStatusReader {
         if (staff.isPasswordChangeRequired()) {
             return AccountStatus.PASSWORD_CHANGE_REQUIRED;
         }
-        if (termsAgreementRequired(staff)) {
-            return AccountStatus.TERMS_AGREEMENT_REQUIRED;
+        if (staff.getRole() == StaffRole.OWNER && !row.termsAgreed()) {
+            return AccountStatus.TERMS_AGREEMENT_REQUIRED; // termsAgreementRequired(Staff)와 같은 판정(사장만, 현재 버전, D-61)
         }
         if (staff.getRole() == StaffRole.OWNER && !shop.profileCompleted()) {
             return AccountStatus.SHOP_PROFILE_REQUIRED; // 08 0.6 새 5번(P2-E1): 사장만, 3·4번 다음. 정비사는 업무 계속
@@ -67,7 +70,7 @@ public class AccountStatusService implements AccountStatusReader {
 
     /**
      * 사장이고 그 정비소에 현재 약관 버전 동의 기록이 없으면 true. 정비사는 항상 false (08 03·0.6 4번, D-61). 01·03 응답의
-     * {@code termsAgreementRequired}도 이 한 곳의 판정을 쓴다.
+     * {@code termsAgreementRequired}가 쓴다. 요청마다의 {@link #read}는 같은 조건을 {@link StaffRepository#findWithTermsAgreed} 한 쿼리로 본다.
      */
     public boolean termsAgreementRequired(Staff staff) {
         return staff.getRole() == StaffRole.OWNER

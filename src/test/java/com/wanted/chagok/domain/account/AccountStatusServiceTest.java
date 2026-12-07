@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 
 import com.wanted.chagok.domain.account.entity.Staff;
 import com.wanted.chagok.domain.account.repository.StaffRepository;
+import com.wanted.chagok.domain.account.repository.StaffTermsRow;
 import com.wanted.chagok.domain.account.repository.TermsAgreementRepository;
 import com.wanted.chagok.domain.account.service.AccountStatusService;
 import com.wanted.chagok.domain.account.service.TermsPolicy;
@@ -32,6 +33,8 @@ class AccountStatusServiceTest {
     private final AccountStatusService service =
         new AccountStatusService(staffRepository, terms, new TermsPolicy(VERSION), shopReader);
 
+    private boolean agreed;
+
     {
         shopSuspended(1L, false); // 기본은 정지 아님. 정지를 보는 시험만 바꾼다
     }
@@ -46,13 +49,14 @@ class AccountStatusServiceTest {
         ReflectionTestUtils.setField(staff, "shopId", 1L);
         ReflectionTestUtils.setField(staff, "role", role);
         ReflectionTestUtils.setField(staff, "passwordChangeRequired", passwordChangeRequired);
-        when(staffRepository.findById(7L)).thenReturn(Optional.of(staff));
+        // 동의 유무는 한 쿼리의 두 번째 값(#269) — 시험마다 agreed를 바꾸면 그 값이 나온다
+        when(staffRepository.findWithTermsAgreed(7L, VERSION)).thenAnswer(inv -> Optional.of(new StaffTermsRow(staff, agreed)));
         return staff;
     }
 
     @Test
     void 계정_행이_없으면_NOT_FOUND() {
-        when(staffRepository.findById(7L)).thenReturn(Optional.empty());
+        when(staffRepository.findWithTermsAgreed(7L, VERSION)).thenReturn(Optional.empty());
         assertThat(service.read(7)).isEqualTo(AccountStatus.NOT_FOUND);
     }
 
@@ -64,28 +68,28 @@ class AccountStatusServiceTest {
 
         Staff owner = staff(StaffRole.OWNER, true);
         ReflectionTestUtils.setField(owner, "active", false);
-        when(terms.existsByShopIdAndTermsVersion(1L, VERSION)).thenReturn(false);
+        agreed = false;
         assertThat(service.read(7)).isEqualTo(AccountStatus.INACTIVE);
     }
 
     @Test
     void 임시_비밀번호가_약관보다_먼저다() {
         staff(StaffRole.OWNER, true);
-        when(terms.existsByShopIdAndTermsVersion(1L, VERSION)).thenReturn(false);
+        agreed = false;
         assertThat(service.read(7)).isEqualTo(AccountStatus.PASSWORD_CHANGE_REQUIRED);
     }
 
     @Test
     void 약관_동의_기록이_없는_사장은_TERMS_AGREEMENT_REQUIRED() {
         staff(StaffRole.OWNER, false);
-        when(terms.existsByShopIdAndTermsVersion(1L, VERSION)).thenReturn(false);
+        agreed = false;
         assertThat(service.read(7)).isEqualTo(AccountStatus.TERMS_AGREEMENT_REQUIRED);
     }
 
     @Test
     void 현재_버전에_동의한_정비소의_사장은_OK() {
         staff(StaffRole.OWNER, false);
-        when(terms.existsByShopIdAndTermsVersion(1L, VERSION)).thenReturn(true);
+        agreed = true;
         assertThat(service.read(7)).isEqualTo(AccountStatus.OK);
     }
 
@@ -112,7 +116,7 @@ class AccountStatusServiceTest {
         assertThat(service.read(7)).isEqualTo(AccountStatus.SHOP_SUSPENDED); // 01 로그인과 같은 순서 (계약 ⓐ)
 
         staff(StaffRole.OWNER, true);
-        when(terms.existsByShopIdAndTermsVersion(1L, VERSION)).thenReturn(false);
+        agreed = false;
         assertThat(service.read(7)).isEqualTo(AccountStatus.SHOP_SUSPENDED);
     }
 
@@ -137,7 +141,7 @@ class AccountStatusServiceTest {
         Staff staff = staff(StaffRole.OWNER, false);
         ReflectionTestUtils.setField(staff, "shopId", 5L);
         shopSuspended(5L, true);
-        when(terms.existsByShopIdAndTermsVersion(5L, VERSION)).thenReturn(true);
+        agreed = true;
         assertThat(service.read(7)).isEqualTo(AccountStatus.SHOP_SUSPENDED);
         verify(shopReader).findById(5L);
         verify(shopReader, never()).findById(1L);
@@ -145,7 +149,7 @@ class AccountStatusServiceTest {
 
     @Test
     void 정비소_정지는_계정_행이_없으면_조회하지_않는다() {
-        when(staffRepository.findById(7L)).thenReturn(Optional.empty());
+        when(staffRepository.findWithTermsAgreed(7L, VERSION)).thenReturn(Optional.empty());
         assertThat(service.read(7)).isEqualTo(AccountStatus.NOT_FOUND);
         verifyNoInteractions(shopReader);
     }
@@ -160,7 +164,7 @@ class AccountStatusServiceTest {
     void 사업장정보가_미완료인_사장은_SHOP_PROFILE_REQUIRED() {
         shopIncomplete();
         staff(StaffRole.OWNER, false);
-        when(terms.existsByShopIdAndTermsVersion(1L, VERSION)).thenReturn(true);
+        agreed = true;
         assertThat(service.read(7)).isEqualTo(AccountStatus.SHOP_PROFILE_REQUIRED);
     }
 
@@ -175,7 +179,7 @@ class AccountStatusServiceTest {
     void 임시_비밀번호와_약관이_사업장정보보다_먼저다() {
         shopIncomplete();
         staff(StaffRole.OWNER, true);
-        when(terms.existsByShopIdAndTermsVersion(1L, VERSION)).thenReturn(false);
+        agreed = false;
         assertThat(service.read(7)).isEqualTo(AccountStatus.PASSWORD_CHANGE_REQUIRED);
         staff(StaffRole.OWNER, false);
         assertThat(service.read(7)).isEqualTo(AccountStatus.TERMS_AGREEMENT_REQUIRED);
@@ -190,5 +194,15 @@ class AccountStatusServiceTest {
         Staff inactive = staff(StaffRole.OWNER, false);
         ReflectionTestUtils.setField(inactive, "active", false);
         assertThat(service.read(7)).isEqualTo(AccountStatus.INACTIVE);
+    }
+
+    @Test
+    void 요청마다의_확인은_약관을_따로_조회하지_않는다() {
+        staff(StaffRole.OWNER, false);
+        agreed = true;
+        assertThat(service.read(7)).isEqualTo(AccountStatus.OK);
+        verify(staffRepository).findWithTermsAgreed(7L, VERSION); // 현재 버전으로 한 쿼리
+        verifyNoInteractions(terms);
+        verify(staffRepository, never()).findById(7L);
     }
 }

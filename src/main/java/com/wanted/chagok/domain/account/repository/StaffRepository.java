@@ -24,6 +24,19 @@ public interface StaffRepository extends JpaRepository<Staff, Long> {
     @Query(value = "SELECT HEX(WEIGHT_STRING(CONVERT(:loginId USING utf8mb4) COLLATE utf8mb4_0900_ai_ci))", nativeQuery = true)
     String collationKeyOf(@Param("loginId") String loginId);
 
+    /**
+     * 계정 상태 확인용(08 0.6, 요청마다 한 번): 직원 한 행과 그 직원 정비소의 {@code termsVersion} 동의 기록 유무를 <b>한 쿼리</b>로 읽는다
+     * (chagok-backend#269 — 사장 요청 3 → 2쿼리). 동의 기록은 토큰이 아니라 {@code staff.shop_id}로 찾는다(격리, chagok-docs#323 ⓕ). 캐시 없음.
+     */
+    @Query("""
+        select new com.wanted.chagok.domain.account.repository.StaffTermsRow(s,
+            case when exists (select t.id from TermsAgreement t where t.shopId = s.shopId and t.termsVersion = :termsVersion)
+                 then true else false end)
+        from Staff s
+        where s.id = :staffId
+        """)
+    Optional<StaffTermsRow> findWithTermsAgreed(@Param("staffId") Long staffId, @Param("termsVersion") String termsVersion);
+
     /** 내 계정용. 정비소 데이터는 토큰의 shopId 조건과 함께만 조회한다 (CONVENTIONS 5장, 07 I-3). */
     Optional<Staff> findByIdAndShopId(Long id, Long shopId);
 

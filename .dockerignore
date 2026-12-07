@@ -1,0 +1,12 @@
+# 이미지 빌드에 보낼 필요 없는 것(비밀값·빌드 결과·Git) — 빌드가 빨라지고 .env가 이미지에 들어가지 않는다
+.git
+.gradle
+build
+.env
+.env.*
+!.env.example
+.claude
+.run
+.idea
+*.iml
+db/seed

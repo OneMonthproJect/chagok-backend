@@ -101,6 +101,31 @@ class AccountStatusFilterTest {
         assertThat(run("POST", "/api/me/terms-agreement").passed()).isFalse();
     }
 
+    /** 앱을 컨텍스트 경로(예: /chagok) 아래에 둘 때. #298: 커버리지 리포트에서 이 분기(pathOf)가 한 번도 실행되지 않았다. */
+    private Result runUnderContext(String method, String uri) throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, uri);
+        request.setContextPath("/chagok");
+        request.setServletPath(uri.substring("/chagok".length()));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+        filter.doFilter(request, response, chain);
+        return new Result(response, chain.getRequest() != null);
+    }
+
+    @Test
+    void 컨텍스트_경로가_있어도_열어_둔_API_표는_컨텍스트를_뺀_경로로_비교하고_나머지는_막는다() throws Exception {
+        status(AccountStatus.PASSWORD_CHANGE_REQUIRED);
+        assertThat(runUnderContext("GET", "/chagok/api/me").passed()).isTrue();
+        assertThat(runUnderContext("POST", "/chagok/api/me/password").passed()).isTrue();
+
+        Result blocked = runUnderContext("GET", "/chagok/api/customers");
+        assertThat(blocked.passed()).isFalse();
+        assertThat(blocked.response().getStatus()).isEqualTo(403);
+        assertThat(blocked.body()).contains("PASSWORD_CHANGE_REQUIRED");
+        // 끝 슬래시 변형은 열어 둔 표와 같지 않으므로 막힌다(컨텍스트가 있어도 원문 경로로 비교)
+        assertThat(runUnderContext("GET", "/chagok/api/me/").passed()).isFalse();
+    }
+
     @Test
     void 약관_동의_전_상태는_me_비밀번호_약관동의를_연다() throws Exception {
         status(AccountStatus.TERMS_AGREEMENT_REQUIRED);

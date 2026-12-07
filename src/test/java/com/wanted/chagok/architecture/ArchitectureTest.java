@@ -141,6 +141,21 @@ class ArchitectureTest {
             .check(classes);
     }
 
+    /**
+     * 도메인 사이 계약(Port)인 {@code api}는 값(record·enum·인터페이스)만 주고받는다. {@code api}가 Entity·Repository를 쓰면 다른 도메인이
+     * api를 거쳐 Entity를 받게 되어(지연 로딩·변경 감지까지 같이 넘어감) "다른 도메인은 ID 참조 + api"가 무너진다. 지금 위반은 0이고, 이 규칙은
+     * 그 상태를 지킨다 (#298, CONVENTIONS 1장 1번·3장).
+     */
+    @Test
+    void api는_Entity와_Repository를_쓰지_않는다() {
+        requireClassesIn("..domain.*.api..");
+        noClasses().that().resideInAPackage("..domain.*.api..")
+            .should().dependOnClassesThat().areAnnotatedWith("jakarta.persistence.Entity")
+            .orShould().dependOnClassesThat().haveSimpleNameEndingWith("Repository")
+            .because("api는 도메인 사이 계약이라 값만 주고받는다 — Entity를 넘기면 다른 도메인이 영속성 상태까지 알게 된다 (CONVENTIONS 1장 1번)")
+            .check(classes);
+    }
+
     @Test
     void Controller는_Repository를_직접_쓰지_않는다() {
         requireClassesMatching(c -> c.getSimpleName().endsWith("Controller"), "*Controller");

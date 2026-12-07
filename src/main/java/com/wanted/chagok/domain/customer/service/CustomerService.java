@@ -25,6 +25,7 @@ import com.wanted.chagok.domain.customer.entity.CustomerConsentHistory;
 import com.wanted.chagok.domain.customer.entity.Vehicle;
 import com.wanted.chagok.domain.customer.repository.CustomerConsentHistoryRepository;
 import com.wanted.chagok.domain.customer.repository.CustomerRepository;
+import com.wanted.chagok.domain.customer.repository.VehicleCustomerId;
 import com.wanted.chagok.domain.customer.repository.VehicleRepository;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
@@ -180,8 +181,8 @@ public class CustomerService implements CustomerReader, CustomerWriter {
     // LIMIT: 정비소당 차량 수백~수천 대 가정(전부 읽음). 넘으면 기간 안 방문 차량만 읽는 집계 쿼리로 바꾼다
     @Override
     public Map<Long, Long> findVehicleCustomerIds(long shopId) {
-        return vehicles.findByShopId(shopId).stream()
-            .collect(Collectors.toMap(Vehicle::getId, Vehicle::getCustomerId));
+        return vehicles.findVehicleCustomerIds(shopId).stream()
+            .collect(Collectors.toMap(VehicleCustomerId::vehicleId, VehicleCustomerId::customerId));
     }
 
     /** API 61 응답 상한 (chagok-docs#317 issuecomment-7364602686, PM 승인 300) */

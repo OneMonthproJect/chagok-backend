@@ -113,6 +113,7 @@ class AuditEventsDbTest {
             jdbc.update("DELETE FROM service_item WHERE shop_id = ?", shop);
             jdbc.update("DELETE FROM terms_agreement WHERE shop_id = ?", shop);
             jdbc.update("DELETE FROM staff WHERE shop_id = ?", shop);
+            jdbc.update("DELETE FROM shop_change_log WHERE shop_id = ?", shop); // 54가 ADMIN 이력을 남긴다(D-104)
             jdbc.update("DELETE FROM shop WHERE id = ?", shop);
         }
         jdbc.update("DELETE FROM platform_admin WHERE id = ?", adminId);

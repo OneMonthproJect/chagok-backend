@@ -428,6 +428,10 @@ class ShopAdminDbTest {
                 .content(openBody(" " + TestBrns.hyphenated(taken) + " ", ownerALogin)))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.error.fieldErrors[0].field").value("brn"));
+        // 번호 409는 정비소 행을 만들기 전에 막힌다. 아이디 409는 정비소 행을 만든 뒤 롤백되는데, 이 테스트는 트랜잭션 안이라 롤백이 보이지 않으므로
+        // 개수는 여기서 본다(아이디 409의 롤백은 ShopOpenRollbackDbTest)
+        em.flush();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shop", Long.class)).isEqualTo(shopsBefore);
         // 번호가 새것이면 아이디 중복 409는 지금처럼 fieldErrors 없이
         mvc.perform(post("/api/admin/shops").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
                 .content(openBody(TestBrns.unique(), ownerALogin)))
@@ -435,7 +439,6 @@ class ShopAdminDbTest {
             .andExpect(jsonPath("$.error.code").value("CONFLICT"))
             .andExpect(jsonPath("$.error.fieldErrors.length()").value(0));
         em.flush();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shop", Long.class)).isEqualTo(shopsBefore);
         Map<String, Object> a = jdbc.queryForMap("SELECT name, brn, profile_version FROM shop WHERE id = ?", shopA);
         assertThat(a.get("name")).isEqualTo("A정비소" + suffix);
         assertThat(a.get("brn")).isEqualTo("");
@@ -476,6 +479,8 @@ class ShopAdminDbTest {
                 .content(infoBody("A정비소" + suffix, brn, 0)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.version").value(1));
+        // 실제로는 요청마다 커밋된다. 테스트 트랜잭션 안에서는 68의 행 잠금(refresh)이 DB 값을 다시 읽으므로 54의 변경을 먼저 내보낸다
+        em.flush();
         // 사장이 그 전에 읽은 version 0으로 68 → 409, 이름·번호 그대로
         mvc.perform(put("/api/shop/profile").header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
                 .content(profile.formatted(0).replace("\"brn\":\"\"", "\"brn\":\"" + brn + "\"")))

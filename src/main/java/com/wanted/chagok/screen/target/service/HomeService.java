@@ -45,7 +45,7 @@ public class HomeService {
             .count();
 
         List<HomeResponse.TodayReservation> reservations = day.reservations().stream()
-            .map(r -> new HomeResponse.TodayReservation(r.reservationId(), r.reservedAt(), r.status(), r.needsAction(),
+            .map(r -> new HomeResponse.TodayReservation(r.reservationId(), r.reservedAt(), r.slotCount(), r.status(), r.needsAction(),
                 r.version(), r.vehicleId(), r.plateNumber(), r.customerId(), r.customerName(), r.phone(),
                 r.purposeSummary(), r.assignee()))
             .toList();

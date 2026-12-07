@@ -22,12 +22,14 @@ public record HomeResponse(
     List<TodayReservation> todayReservations) {
 
     /**
+     * @param slotCount   소요 칸 수 1~4 (D-21 개정, 15번 항목과 같음)
      * @param status      예약 상태 이름
      * @param needsAction "처리 필요" (D-23, 서버가 판정한 값을 그대로)
      */
     public record TodayReservation(
         long reservationId,
         LocalDateTime reservedAt,
+        int slotCount,
         String status,
         boolean needsAction,
         int version,

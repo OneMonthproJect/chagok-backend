@@ -1,4 +1,4 @@
-"""JaCoCo XML 리포트를 GitHub 작업 요약(Markdown)으로 만든다 (개선 스터디 2회차 영역 3·4).
+"""JaCoCo XML 리포트를 GitHub 작업 요약(Markdown)으로 만든다 (#299).
 전체 줄·분기 커버리지와, 줄 커버리지가 가장 낮은 클래스 10개(15줄 이상)를 보여 준다. 실패 기준은 두지 않는다(보고만).
 
 사용: python3 coverage-summary.py <jacoco xml> <제목>

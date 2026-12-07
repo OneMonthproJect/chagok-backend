@@ -16,10 +16,10 @@ on:
 permissions:
   contents: read
 
-# 같은 PR(또는 브랜치)에 새 커밋이 오면 아직 도는 이전 실행을 취소한다 — 결과를 볼 일이 없는 실행이 러너 시간을 쓰지 않게.
-# develop·main push는 취소하지 않는다(머지마다 결과를 남긴다). 개선 스터디 2회차 영역 4
+# 같은 PR에 새 커밋이 오면 아직 도는 이전 실행을 취소한다 — 결과를 볼 일이 없는 실행이 러너 시간을 쓰지 않게 (#299).
+# develop·main push는 커밋마다 group이 달라(github.sha) 취소되지 않고, 대기 중인 실행이 새 실행으로 바뀌어 사라지는 일도 없다(frontend-ci와 같음)
 concurrency:
-  group: backend-ci-${{ github.event.pull_request.number || github.ref }}
+  group: backend-ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

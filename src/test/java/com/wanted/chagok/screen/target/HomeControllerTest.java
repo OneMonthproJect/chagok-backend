@@ -58,9 +58,9 @@ class HomeControllerTest {
     @DisplayName("04 성공: 08 응답 모양(오늘 예약 줄마다 assignee 포함), shopId는 토큰의 값")
     void success() throws Exception {
         when(service.getHome(3L)).thenReturn(new HomeResponse(LocalDate.of(2026, 11, 24), 2, 5, List.of(
-            new HomeResponse.TodayReservation(1L, LocalDateTime.of(2026, 11, 24, 10, 0), "RESERVED", false, 0, 4L,
+            new HomeResponse.TodayReservation(1L, LocalDateTime.of(2026, 11, 24, 10, 0), 3, "RESERVED", false, 0, 4L,
                 "78라0004", 4L, "최지은", "010-0000-0004", "엔진오일", new ReservationAssignee(1L, "박사장", 0)),
-            new HomeResponse.TodayReservation(2L, LocalDateTime.of(2026, 11, 24, 14, 30), "RESERVED", false, 0, 7L,
+            new HomeResponse.TodayReservation(2L, LocalDateTime.of(2026, 11, 24, 14, 30), 1, "RESERVED", false, 0, 7L,
                 "22사0007", 7L, "서민준", "010-0000-0007", null, new ReservationAssignee(2L, "김정비", 1)))));
 
         mvc.perform(get("/api/home"))
@@ -72,6 +72,8 @@ class HomeControllerTest {
             .andExpect(jsonPath("$.data.todayReservations.length()").value(2))
             .andExpect(jsonPath("$.data.todayReservations[0].reservationId").value(1))
             .andExpect(jsonPath("$.data.todayReservations[0].reservedAt").value("2026-11-24T10:00:00"))
+            .andExpect(jsonPath("$.data.todayReservations[0].slotCount").value(3))
+            .andExpect(jsonPath("$.data.todayReservations[1].slotCount").value(1))
             .andExpect(jsonPath("$.data.todayReservations[0].status").value("RESERVED"))
             .andExpect(jsonPath("$.data.todayReservations[0].needsAction").value(false))
             .andExpect(jsonPath("$.data.todayReservations[0].version").value(0))

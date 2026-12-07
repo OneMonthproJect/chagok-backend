@@ -120,21 +120,25 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
                                              @Param("toExclusive") LocalDateTime toExclusive);
 
     /**
-     * 담당 중복 확인(API 16·19, R15~R18): 같은 담당이 같은 시작 시각에 가진 예약 중 상태가 {@code statuses}인 것.
-     * 시작 시각만 비교한다(소요 시간이 없다, 08 16번). 겹친 예약 번호를 돌려주려고 이른 id 순으로 읽는다.
+     * 담당 중복 확인의 후보(API 16·19, R15~R18·R34·R35, D-21 개정): 같은 담당이 {@code [from, toExclusive)}에 시작하는 예약 중 상태가
+     * {@code statuses}인 것. 시간 겹침은 칸 수를 보고 service가 {@code ReservationSlots.overlaps}로 거른다 — 범위는 새 예약 시작에서
+     * (상한 − 1)칸 앞부터 새 예약 끝까지라 겹칠 수 있는 예약은 모두 들어온다. 인덱스 (shop_id, assignee_staff_id, reserved_at)를 쓴다.
+     * 여럿이 겹치면 시작이 가장 이른 예약 번호를 주려고 시작·id 순으로 읽는다(08 0.3).
      */
     @Query("""
         select r from Reservation r
         where r.shopId = :shopId
           and r.assigneeStaffId = :assigneeId
-          and r.reservedAt = :reservedAt
+          and r.reservedAt >= :from
+          and r.reservedAt < :toExclusive
           and r.status in :statuses
-        order by r.id asc
+        order by r.reservedAt asc, r.id asc
         """)
-    List<Reservation> findSlotConflicts(@Param("shopId") Long shopId,
-                                        @Param("assigneeId") Long assigneeId,
-                                        @Param("reservedAt") LocalDateTime reservedAt,
-                                        @Param("statuses") Collection<ReservationStatus> statuses);
+    List<Reservation> findSlotCandidates(@Param("shopId") Long shopId,
+                                         @Param("assigneeId") Long assigneeId,
+                                         @Param("from") LocalDateTime from,
+                                         @Param("toExclusive") LocalDateTime toExclusive,
+                                         @Param("statuses") Collection<ReservationStatus> statuses);
 
     /**
      * 월 요약(API 42)용: 기간 안 예약의 예약 일시와 상태 이름만. 상태는 문자열로 읽는다 — {@code IN_PROGRESS}·{@code NO_SHOW}는

@@ -19,8 +19,14 @@ public record ReservationStat(
     LocalDateTime createdAt,
     LocalDateTime canceledAt,
     String cancelReason,
-    Long contactLogId
+    Long contactLogId,
+    int slotCount
 ) {
+    /** 소요 칸 1칸(V9 전 모양, 시험) */
+    public ReservationStat(long reservationId, long vehicleId, LocalDateTime reservedAt, String status, long assigneeId,
+                           LocalDateTime createdAt, LocalDateTime canceledAt, String cancelReason, Long contactLogId) {
+        this(reservationId, vehicleId, reservedAt, status, assigneeId, createdAt, canceledAt, cancelReason, contactLogId, 1);
+    }
 
     /** 취소 사유·연락 연결 없이(P2-E2 3단계 전 호출·시험) */
     public ReservationStat(long reservationId, long vehicleId, LocalDateTime reservedAt, String status, long assigneeId,

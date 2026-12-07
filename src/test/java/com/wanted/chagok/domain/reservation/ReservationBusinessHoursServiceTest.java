@@ -123,6 +123,19 @@ class ReservationBusinessHoursServiceTest {
     }
 
     @Test
+    @DisplayName("16 소요 칸(D-21 개정, R36): 칸마다 보고 가장 이른 걸린 칸의 이유 — 19:00 3칸에서 20:00 칸만 걸리면 400, 저장 없음")
+    void createOutsideHoursAtLaterSlot() {
+        lenient().when(hours.findConflict(anyLong(), any())).thenReturn(Optional.empty());
+        when(hours.findConflict(SHOP, AT.plusMinutes(60))).thenReturn(Optional.of("OUTSIDE_HOURS"));
+
+        assertOutside(() -> service().create(SHOP, STAFF, new ReservationCreateRequest(VEHICLE, AT, null, STAFF, null, 3)), "OUTSIDE_HOURS");
+
+        verify(hours).findConflict(SHOP, AT);
+        verify(hours).findConflict(SHOP, AT.plusMinutes(30));
+        verify(repository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("16: 잠금 순서는 차량 → 정비소(공유) → 검사 → 직원 (70·71과 교착 없이 줄 서기)")
     void createLockOrder() {
         when(repository.save(any(Reservation.class))).thenAnswer(inv -> {

@@ -243,7 +243,7 @@ class ReservationReassignServiceTest {
         assertInvalidInput(() -> service.update(MECHANIC, RES_ID, reassign(OTHER_SHOP_STAFF, "사유")), "assigneeId");
 
         assertNothingSaved(r, OWNER_ID);
-        verify(repository, never()).findSlotConflicts(anyLong(), anyLong(), any(), any());
+        verify(repository, never()).findSlotCandidates(anyLong(), anyLong(), any(), any(), any());
     }
 
     @Test
@@ -252,7 +252,7 @@ class ReservationReassignServiceTest {
         Reservation r = tomorrow();
         Reservation busy = Reservation.register(SHOP, 6L, r.getReservedAt(), false, null, MECHANIC_ID, OWNER_ID);
         ReflectionTestUtils.setField(busy, "id", 77L);
-        when(repository.findSlotConflicts(eq(SHOP), eq(MECHANIC_ID), eq(r.getReservedAt()), any())).thenReturn(List.of(busy));
+        when(repository.findSlotCandidates(eq(SHOP), eq(MECHANIC_ID), eq(r.getReservedAt().minusMinutes(90)), eq(r.getReservedAt().plusMinutes(30)), any())).thenReturn(List.of(busy));
 
         assertThatThrownBy(() -> service.update(OWNER, RES_ID, reassign(MECHANIC_ID, null)))
             .isInstanceOfSatisfying(BusinessException.class, e -> {
@@ -271,7 +271,7 @@ class ReservationReassignServiceTest {
 
         service.update(OWNER, RES_ID, new ReservationUpdateRequest(0, newTime, null, THIRD_ID, null));
 
-        verify(repository).findSlotConflicts(eq(SHOP), eq(THIRD_ID), eq(newTime), any());
+        verify(repository).findSlotCandidates(eq(SHOP), eq(THIRD_ID), eq(newTime.minusMinutes(90)), eq(newTime.plusMinutes(30)), any());
     }
 
     @Test
@@ -284,6 +284,6 @@ class ReservationReassignServiceTest {
 
         verify(repository).saveAndFlush(r);
         verify(revisions, never()).save(any());
-        verify(repository, never()).findSlotConflicts(anyLong(), anyLong(), any(), any());
+        verify(repository, never()).findSlotCandidates(anyLong(), anyLong(), any(), any(), any());
     }
 }

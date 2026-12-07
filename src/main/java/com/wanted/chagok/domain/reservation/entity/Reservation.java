@@ -90,6 +90,10 @@ public class Reservation {
     @Column(name = "contact_log_id", updatable = false)
     private Long contactLogId;
 
+    /** 소요 칸 수 1~4 (V9, D-21 개정). 끝 시각 = {@code reservedAt} + 칸 수 × 30분. V9 전 행은 기본값 1 */
+    @Column(name = "slot_count", nullable = false)
+    private byte slotCount = 1;
+
     protected Reservation() {
     }
 
@@ -113,6 +117,14 @@ public class Reservation {
     public static Reservation register(long shopId, long vehicleId, LocalDateTime reservedAt, boolean purposeOther,
                                        String purposeMemo, long assigneeStaffId, long createdByStaffId) {
         return new Reservation(shopId, vehicleId, reservedAt, purposeOther, purposeMemo, assigneeStaffId, createdByStaffId);
+    }
+
+    /** 소요 칸 수를 정한 새 예약 (D-21 개정, 16 {@code slotCount}). 범위(1~4)·24:00 검증은 service가 먼저 한다. */
+    public static Reservation register(long shopId, long vehicleId, LocalDateTime reservedAt, int slotCount, boolean purposeOther,
+                                       String purposeMemo, long assigneeStaffId, long createdByStaffId) {
+        Reservation r = new Reservation(shopId, vehicleId, reservedAt, purposeOther, purposeMemo, assigneeStaffId, createdByStaffId);
+        r.slotCount = (byte) slotCount;
+        return r;
     }
 
     /** 담당이 등록한 계정과 같은 예약(P0-핵심의 모양). 담당을 따로 고르지 않는 곳(테스트 자료 등)에서 쓴다. */
@@ -225,6 +237,18 @@ public class Reservation {
      * @param purposeMemo  null이면 그대로(비우려면 빈 문자열)
      */
     public void change(LocalDateTime now, LocalDateTime reservedAt, Boolean purposeOther, String purposeMemo) {
+        change(now, reservedAt, null, purposeOther, purposeMemo);
+    }
+
+    /**
+     * {@link #change(LocalDateTime, LocalDateTime, Boolean, String)}에 소요 칸 수(D-21 개정, 19 {@code slotCount})를 더한 것.
+     *
+     * @param slotCount null이면 그대로. 범위·24:00·겹침·운영시간 검증은 service가 먼저 한다
+     */
+    public void change(LocalDateTime now, LocalDateTime reservedAt, Integer slotCount, Boolean purposeOther, String purposeMemo) {
+        if (slotCount != null) {
+            this.slotCount = slotCount.byteValue();
+        }
         // 예약 목적 항목만 바뀌면 이 행의 칼럼은 그대로라 @Version이 오르지 않는다(R11). 그래서 수정 시각을 항상 앞으로 밀어
         // 행을 확실히 "바뀐 것"으로 만든다 — 08 19번이 허용한 updated_at 갱신 방식. 같은 초에 겹쳐도 한 칸 앞으로 둔다.
         this.updatedAt = updatedAt != null && !now.isAfter(updatedAt) ? updatedAt.plusSeconds(1) : now;
@@ -308,6 +332,11 @@ public class Reservation {
 
     public Long getVehicleId() {
         return vehicleId;
+    }
+
+    /** 소요 칸 수 1~4 (V9, D-21 개정) */
+    public int getSlotCount() {
+        return slotCount;
     }
 
     public LocalDateTime getReservedAt() {

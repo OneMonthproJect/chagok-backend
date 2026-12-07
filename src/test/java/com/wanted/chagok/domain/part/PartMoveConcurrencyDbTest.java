@@ -13,7 +13,6 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -33,8 +32,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * API 81 입출고를 같은 부품에 두 요청이 동시에 보낼 때 (chagok-docs#335 계약 3장 — 동시 출고에도 음수 재고 없음, chagok-backend#235).
  * 서비스는 부품 행을 잠근 뒤({@code SELECT … FOR UPDATE}) version·현재고를 본다. 두 요청이 같은 {@code version}을 들고 오면 먼저 잠근 쪽만
- * 반영되고 다른 쪽은 409 {@code CONCURRENT_MODIFICATION}(서버 오류·음수 재고 아님)이다. 차례로 실행돼도 같은 결과라 통과하고, 겹치면 잠금이
- * 실제로 막는 것을 증명한다(잠금을 빼면 겹칠 때 낙관적 잠금 예외 500이나 이력 두 줄이 생겨 실패한다).
+ * 반영되고 다른 쪽은 409 {@code CONCURRENT_MODIFICATION}(서버 오류·음수 재고 아님)이다. 시험 스레드가 부품 행을 쥔 채 두 요청을 모두 대기시킨 뒤 풀어
+ * 트랜잭션이 반드시 겹치게 한다(차례로 실행돼도 통과하던 이전 방식은 잠금을 빼도 실패하지 않았다, chagok-backend#279).
  *
  * <p>스레드마다 별도 트랜잭션이어야 하므로 클래스에 {@code @Transactional}을 붙이지 않고, 넣은 행은 {@code @AfterEach}에서 지운다.
  * 빈 MySQL이 필요하다({@code ./gradlew dbTest}, CI db-test).
@@ -89,7 +88,7 @@ class PartMoveConcurrencyDbTest {
     void sameVersionOutflows_onlyOneApplied() throws Exception {
         MovementCreateRequest dispose = new MovementCreateRequest("DISPOSE", new BigDecimal("3"), null, 0);
 
-        List<Throwable> results = runTogether(
+        List<Throwable> results = runBlockedBehindPartLock(
             () -> partService.move(shop, staff, part, dispose),
             () -> partService.move(shop, staff, part, dispose));
 
@@ -109,7 +108,7 @@ class PartMoveConcurrencyDbTest {
     void retryAfterConflict_insufficientStock() throws Exception {
         partService.move(shop, staff, part, new MovementCreateRequest("DISPOSE", new BigDecimal("3"), null, 0));
 
-        List<Throwable> results = runTogether(
+        List<Throwable> results = runBlockedBehindPartLock(
             () -> partService.move(shop, staff, part, new MovementCreateRequest("DISPOSE", new BigDecimal("3"), null, 1)),
             () -> partService.move(shop, staff, part, new MovementCreateRequest("SUPPLIER_RETURN", new BigDecimal("2"), null, 1)));
 
@@ -125,24 +124,33 @@ class PartMoveConcurrencyDbTest {
     // 참고: 81은 version이 순서를 세우므로 이 시험만으로는 「행 잠금이 음수를 막는다」를 따로 증명하지 못한다.
     // version 없이 차감하는 정비 사용(12·84)의 동시 차감은 VisitPartsDbTest가 본다.
 
-    /** 두 호출을 같은 순간에 시작한다. 각 결과는 성공이면 null, 실패면 던져진 예외. */
-    private static List<Throwable> runTogether(Runnable first, Runnable second) throws Exception {
-        CyclicBarrier start = new CyclicBarrier(2);
+    /**
+     * 시험 스레드가 그 부품 행을 {@code FOR UPDATE}로 쥔 채 두 호출을 시작해 둘 다 행 잠금 앞에서 기다리게 하고, 잠시 뒤 놓는다.
+     * 두 트랜잭션이 반드시 겹치므로, 차례로 실행돼도 통과하던 시험과 달리 행 잠금을 빼면 실패한다. 각 결과는 성공이면 null, 실패면 던져진 예외.
+     */
+    private List<Throwable> runBlockedBehindPartLock(Runnable first, Runnable second) throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             List<Future<Throwable>> futures = new ArrayList<>();
-            for (Runnable call : List.of(first, second)) {
-                Callable<Throwable> task = () -> {
-                    start.await(10, TimeUnit.SECONDS);
-                    try {
-                        call.run();
-                        return null;
-                    } catch (Throwable t) {
-                        return t;
-                    }
-                };
-                futures.add(pool.submit(task));
-            }
+            tx.executeWithoutResult(status -> {
+                jdbc.queryForObject("SELECT id FROM part WHERE id = ? FOR UPDATE", Long.class, part);
+                for (Runnable call : List.of(first, second)) {
+                    Callable<Throwable> task = () -> {
+                        try {
+                            call.run();
+                            return null;
+                        } catch (Throwable t) {
+                            return t;
+                        }
+                    };
+                    futures.add(pool.submit(task));
+                }
+                try {
+                    Thread.sleep(1000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
             List<Throwable> results = new ArrayList<>();
             for (Future<Throwable> f : futures) {
                 results.add(f.get(30, TimeUnit.SECONDS));

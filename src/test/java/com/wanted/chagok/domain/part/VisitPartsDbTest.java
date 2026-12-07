@@ -11,6 +11,7 @@ import com.wanted.chagok.domain.maintenance.dto.VisitSaveRequest.RecordInput;
 import com.wanted.chagok.domain.maintenance.dto.VisitSaveResponse;
 import com.wanted.chagok.domain.maintenance.entity.RecordType;
 import com.wanted.chagok.domain.maintenance.service.MaintenanceService;
+import com.wanted.chagok.domain.part.dto.MovementCreateRequest;
 import com.wanted.chagok.domain.part.dto.PartCreateRequest;
 import com.wanted.chagok.domain.part.entity.Part;
 import com.wanted.chagok.domain.part.entity.Part.PartInfo;
@@ -353,7 +354,7 @@ class VisitPartsDbTest {
         long part = createPart(shopA, ownerA, "SAME-1", "EA", "10");
         String visit = saveVisit(ownerA, List.of()).visitKey();
 
-        List<Throwable> results = runBlockedBehindVehicleLock(vehicleA,
+        List<Throwable> results = runBlockedBehindRowLock("vehicle", vehicleA,
             () -> maintenance.replaceVisitParts(owner(), vehicleA, visit, new VisitPartsRequest(List.of(stock(part, "3")))),
             () -> maintenance.replaceVisitParts(owner(), vehicleA, visit, new VisitPartsRequest(List.of(stock(part, "3")))));
 
@@ -382,6 +383,25 @@ class VisitPartsDbTest {
         assertThat(quantity(part)).isEqualByComparingTo("7"); // 전체 칼럼 UPDATE였다면 10으로 되돌아간다
         assertThat(jdbc.queryForObject("SELECT name FROM part WHERE id = ?", String.class, part)).isEqualTo("이름만 바꿈");
         assertThat(version(part)).isEqualTo(1); // 사람이 바꾼 정보 수정은 version을 올린다
+    }
+
+    @Test
+    @DisplayName("81 입출고와 84 정비 사용이 같은 부품에 동시에 와도 한쪽만 반영되고 음수 재고가 없다 — 부품 행을 쥔 채 둘 다 대기시킨 뒤 풀어 반드시 겹친다 (chagok-backend#279)")
+    void movementAndVisitPartsOnSamePart_neverNegative() throws Exception {
+        long part = createPart(shopA, ownerA, "MIX-1", "EA", "5");
+        String visit = saveVisit(ownerA, List.of()).visitKey();
+
+        List<Throwable> results = runBlockedBehindRowLock("part", part,
+            () -> partService.move(shopA, ownerA, part, new MovementCreateRequest("DISPOSE", new BigDecimal("3"), null, 0)),
+            () -> maintenance.replaceVisitParts(owner(), vehicleA, visit, new VisitPartsRequest(List.of(stock(part, "3")))));
+
+        // 어느 쪽이 먼저 잠가도 3개를 두 번 뺄 수는 없다: 먼저 잠근 쪽만 반영되고(현재고 2), 다른 쪽은 재고 부족이다
+        assertThat(results.stream().filter(t -> t == null)).hasSize(1);
+        Throwable failed = results.stream().filter(t -> t != null).findFirst().orElseThrow();
+        assertThat(businessError(failed).code()).isIn(ErrorCode.INSUFFICIENT_STOCK, ErrorCode.CONCURRENT_MODIFICATION);
+        assertThat(quantity(part)).isEqualByComparingTo("2");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stock_movement WHERE part_id = ? AND type IN ('DISPOSE', 'MAINTENANCE_CORRECTION')",
+            Integer.class, part)).isEqualTo(1);
     }
 
     @Test
@@ -433,15 +453,15 @@ class VisitPartsDbTest {
     }
 
     /**
-     * 시험 스레드가 그 차량 행을 {@code FOR UPDATE}로 쥔 채 두 호출을 시작해 둘 다 차량 잠금 앞에서 기다리게 하고, 잠시 뒤 놓는다.
+     * 시험 스레드가 그 행(차량·부품)을 {@code FOR UPDATE}로 쥔 채 두 호출을 시작해 둘 다 행 잠금 앞에서 기다리게 하고, 잠시 뒤 놓는다.
      * 두 요청이 같은 순간 겹치는 것이 보장되므로, 방문 행 잠금·잠금 이후 읽기를 빼면 중복 차감이 드러난다.
      */
-    private List<Throwable> runBlockedBehindVehicleLock(long vehicle, Runnable first, Runnable second) throws Exception {
+    private List<Throwable> runBlockedBehindRowLock(String table, long id, Runnable first, Runnable second) throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             List<Future<Throwable>> futures = new ArrayList<>();
             tx.executeWithoutResult(status -> {
-                jdbc.queryForObject("SELECT id FROM vehicle WHERE id = ? FOR UPDATE", Long.class, vehicle);
+                jdbc.queryForObject("SELECT id FROM " + table + " WHERE id = ? FOR UPDATE", Long.class, id); // table은 시험이 정한 리터럴(vehicle·part)
                 for (Runnable call : List.of(first, second)) {
                     Callable<Throwable> task = () -> {
                         try {

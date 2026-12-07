@@ -60,15 +60,17 @@ class ShopProfileConcurrencyDbTest {
     private PlatformTransactionManager txManager;
 
     private long shopId;
+    private String brn;
     private final ExecutorService pool = Executors.newFixedThreadPool(2);
 
     @BeforeEach
     void data() {
+        brn = TestBrns.unique(); // 커밋하는 시험이라 다른 시험이 남긴 정비소와 겹치지 않게(D-104)
         // 기본 정보 다섯 칸은 채웠고 운영시간만 없는 정비소(완료 전, version 0)
         jdbc.update("""
             INSERT INTO shop (name, phone, brn, shop_address, owner_name, owner_phone, created_at)
-            VALUES (?, '02-000-0000', '1234567890', '서울 중구', '김대표', '010-0000-0000', NOW())
-            """, "동시시험" + UUID.randomUUID().toString().substring(0, 8));
+            VALUES (?, '02-000-0000', ?, '서울 중구', '김대표', '010-0000-0000', NOW())
+            """, "동시시험" + UUID.randomUUID().toString().substring(0, 8), brn);
         shopId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
     }
 
@@ -98,7 +100,7 @@ class ShopProfileConcurrencyDbTest {
 
     private ShopProfileRequest profileRequest() {
         // 사업자등록번호는 그대로(하이픈만 다름) — 외부 상태조회를 부르지 않는다
-        return new ShopProfileRequest("차곡정비", "02-000-0000", "김대표", "010-0000-0000", "123-45-67890", "서울 중구", 0);
+        return new ShopProfileRequest("차곡정비", "02-000-0000", "김대표", "010-0000-0000", TestBrns.hyphenated(brn), "서울 중구", 0);
     }
 
     @Test

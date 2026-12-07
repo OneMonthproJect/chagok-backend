@@ -60,6 +60,7 @@ import org.springframework.transaction.annotation.Transactional;
  * V8(P2 확장 스키마 통합 — 재고 #235·사업장정보 #232·취소 사유/연락 연결 #233, 사용자 결정으로 한 파일)에서 옮긴 것: V1-1(표 21개, 버전 목록에 8)·
  * V1-2(복합 FK 17·단일 28·UNIQUE·인덱스)·V1-12(칼럼 목록, CHECK 이름)·V1-13(타임스탬프 칼럼 28개). 값 규칙은 v8_ 테스트가 따로 본다.
  * V9(예약 칸 수 #264)에서 옮긴 것: V1-1(버전 목록에 9)·V1-12(slot_count 칼럼, ck_reservation_slot_count). 값 규칙은 v9_ 테스트가 따로 본다.
+ * V10(shop.brn UNIQUE, chagok-docs#349)에서 옮긴 것: V1-1(버전 목록에 10)·V1-2(UNIQUE uk_shop_brn_key)·V1-12(brn_key 칼럼). 값 규칙은 v10_ 테스트가 따로 본다.
  * 명세가 바뀐 만큼만 옮기는 것이고 검증을 약하게 하는 것이 아니다(CONVENTIONS 12장).
  */
 @Tag("db")
@@ -149,10 +150,10 @@ class V1InitMigrationTest {
     }
 
     @Test
-    @DisplayName("V1-1 빈 DB에 V1→V9 적용·앱 기동(validate) 성공, 테이블 21개")
+    @DisplayName("V1-1 빈 DB에 V1→V10 적용·앱 기동(validate) 성공, 테이블 21개")
     void v1_1_appliedAndFifteenTables() {
         // 이 테스트가 실행된다는 것 자체가 Spring 컨텍스트(Flyway 적용 + ddl-auto: validate) 기동 성공이다
-        for (String version : List.of("1", "2", "3", "4", "5", "6", "7", "8", "9")) {
+        for (String version : List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10")) {
             Map<String, Object> history = jdbc.queryForMap(
                 "SELECT version, success FROM flyway_schema_history WHERE version = ?", version);
             assertThat(history.get("success")).as("flyway V%s success", version).isIn(true, 1, (byte) 1);
@@ -302,7 +303,9 @@ class V1InitMigrationTest {
             Map.entry("uk_shop_closure_shop_id_closure_date", "shop_closure(shop_id,closure_date)"),
             // V8 연락 연결 (#233): 연락 하나에 예약 하나 (NULL은 여러 개 가능), 복합 FK의 부모 키
             Map.entry("uk_reservation_contact_log_id", "reservation(contact_log_id)"),
-            Map.entry("uk_contact_log_shop_id_id", "contact_log(shop_id,id)"))));
+            Map.entry("uk_contact_log_shop_id_id", "contact_log(shop_id,id)"),
+            // V10 BRN 중복 금지: 빈 값은 brn_key NULL 이라 여러 개 허용
+            Map.entry("uk_shop_brn_key", "shop(brn_key)"))));
         assertThat(actualUniques.values().stream().filter(v -> v.endsWith("(shop_id,id)")))
             .containsExactlyInAnyOrder("staff(shop_id,id)", "customer(shop_id,id)", "service_item(shop_id,id)",
                 "vehicle(shop_id,id)", "maintenance_record(shop_id,id)", "reservation(shop_id,id)", "part(shop_id,id)",
@@ -497,7 +500,7 @@ class V1InitMigrationTest {
     }
 
     @Test
-    @DisplayName("V1-12 V9까지의 표·칼럼·값이 있고(D-56 칼럼·취소 시각·문자 템플릿·동의 이력·재고·사업장정보·취소 사유·예약 칸 수 포함), 있어야 할 칼럼(assignee_staff_id 등)은 있음")
+    @DisplayName("V1-12 V10까지의 표·칼럼·값이 있고(D-56 칼럼·취소 시각·문자 템플릿·동의 이력·재고·사업장정보·취소 사유·예약 칸 수·BRN 키 포함), 있어야 할 칼럼(assignee_staff_id 등)은 있음")
     void v1_12_noLaterStageColumnsOrValues() {
         Map<String, List<String>> expectedColumns = Map.ofEntries(
             Map.entry("platform_admin", List.of("id", "login_id", "password_hash", "name", "created_at")),
@@ -505,7 +508,9 @@ class V1InitMigrationTest {
             Map.entry("shop", List.of("id", "name", "phone", "status", "created_by_admin_id", "created_at",
                 "brn", "shop_address",
                 // V8 사업장정보 (#232): 대표자·version 두 개·운영시간 적용 시작일·필수정보 완료 시각
-                "owner_name", "owner_phone", "profile_version", "hours_version", "hours_effective_from", "profile_completed_at")),
+                "owner_name", "owner_phone", "profile_version", "hours_version", "hours_effective_from", "profile_completed_at",
+                // V10 BRN 중복 금지의 DB 보장 (생성 칼럼)
+                "brn_key")),
             Map.entry("staff", List.of("id", "shop_id", "login_id", "password_hash", "name", "role",
                 "password_change_required", "created_at", "active")),
             // V2: customer·vehicle에 version
@@ -804,14 +809,41 @@ class V1InitMigrationTest {
             "UPDATE reservation SET contact_log_id = ? WHERE id = ?", contactB, reservationA);
     }
 
+    // ---------- V10 shop.brn UNIQUE (chagok-docs#349) ----------
+
+    @Test
+    @DisplayName("V10 shop.brn: 같은 번호 두 번째 정비소는 1062 uk_shop_brn_key, 빈 값 '' 은 여러 개 가능, 다른 번호는 저장, 같은 행의 수정은 가능")
+    void v10_brnUniqueRules() {
+        String sql = "INSERT INTO shop (name, phone, brn, shop_address, created_at) VALUES (?, ?, ?, ?, ?)";
+        // 양성 대조: setUp 의 두 정비소는 둘 다 brn '' 인데 이미 저장돼 있다. 빈 값은 더 있어도 된다
+        insert(sql, "V10 빈 값 C", "02-0000-0011", "", "", NOW);
+        insert(sql, "V10 빈 값 D", "02-0000-0012", "", "", NOW);
+        long first = insert(sql, "V10 번호 E", "02-0000-0013", "1234567890", "", NOW);
+        insert(sql, "V10 번호 F", "02-0000-0014", "1234567891", "", NOW);
+
+        assertThat(jdbc.queryForObject("SELECT brn_key FROM shop WHERE id = ?", String.class, first))
+            .isEqualTo("1234567890");
+        assertThat(jdbc.queryForObject("SELECT brn_key FROM shop WHERE id = ?", String.class, shopA)).isNull();
+
+        // 같은 번호
+        assertRejectedBy(DUPLICATE_KEY, "uk_shop_brn_key", sql, "V10 중복 G", "02-0000-0015", "1234567890", "", NOW);
+        assertRejectedBy(DUPLICATE_KEY, "uk_shop_brn_key",
+            "UPDATE shop SET brn = ? WHERE id = ?", "1234567890", shopA);
+        // 자기 번호를 그대로 두는 저장은 막지 않는다
+        jdbc.update("UPDATE shop SET brn = ? WHERE id = ?", "1234567890", first);
+        // 번호를 비우면(빈 값) 다시 여러 개 허용 상태가 된다
+        jdbc.update("UPDATE shop SET brn = '' WHERE id = ?", first);
+        assertThat(jdbc.queryForObject("SELECT brn_key FROM shop WHERE id = ?", String.class, first)).isNull();
+    }
+
     @Test
     @DisplayName("같은 DB 재실행: 기동 때 적용된 DB에 Flyway를 다시 돌리면 validate 통과, 실행 0건, 남은 마이그레이션 없음")
     void flywayRerunIsUpToDate() {
-        // 이 테스트 DB는 컨텍스트 기동 때 V1~V9가 이미 적용된 상태다(V1-1). 앱과 같은 설정(Spring의 Flyway 빈)으로 다시 돌린다
+        // 이 테스트 DB는 컨텍스트 기동 때 V1~V10이 이미 적용된 상태다(V1-1). 앱과 같은 설정(Spring의 Flyway 빈)으로 다시 돌린다
         flyway.validate();
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(flyway.info().pending()).isEmpty();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("9");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("10");
     }
 
     @Test

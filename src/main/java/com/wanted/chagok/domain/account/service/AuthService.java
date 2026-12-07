@@ -27,7 +27,6 @@ import com.wanted.chagok.global.error.ErrorCode;
 import java.util.UUID;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -73,11 +72,10 @@ public class AuthService {
     /**
      * API 01. {@code clientIp}는 서버가 받은 연결 주소(요청 헤더 값이 아님).
      *
-     * <p>트랜잭션 없이 돈다(NOT_SUPPORTED): BCrypt 비교(약 70ms)를 DB 커넥션을 쥔 채 하면 동시 로그인이 풀(기본 10)을 말려 다른 요청이
-     * 커넥션을 기다린다. 조회는 Repository 호출마다 짧은 읽기 트랜잭션으로 끝난다. 측정: 전에는 로그인 71ms 중 98.5%가 커넥션 사용 중
-     * ({@code LoginConnectionHoldDbTest}, #278).
+     * <p>LIMIT: 클래스 트랜잭션 안에서 BCrypt 비교를 한다. CI MySQL에서 잰 값: 로그인 약 85ms 중 약 99%가 DB 커넥션 사용 중(표본 1ms, 유휴 기준선 0).
+     * 풀 기본 10이라 동시 로그인이 10개를 넘으면 다른 요청이 커넥션을 기다릴 수 있다 / 시연 규모(정비소 몇 곳)에서는 닿기 어렵다. {@code NOT_SUPPORTED}로
+     * 바꿔 봤으나 점유 비율이 줄지 않았고(적용 전 98.5% → 후 98.7%) 테스트 트랜잭션에 기대는 DB 시험이 깨져 되돌렸다(#278, 후속 #289).
      */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public LoginResponse login(LoginRequest request, String clientIp) {
         loginAttemptLimiter.checkIp(clientIp);
         Staff staff = staffRepository.findByLoginId(request.loginId()).orElse(null);
@@ -111,7 +109,6 @@ public class AuthService {
     }
 
     /** API 02. 토큰에 shopId가 없다 (07 I-5). 로그인 시도 제한은 01과 같고 계정 기록은 따로 센다 (08 02). */
-    @Transactional(propagation = Propagation.NOT_SUPPORTED) // 01과 같은 이유(BCrypt 동안 커넥션을 쥐지 않는다, #278)
     public AdminLoginResponse adminLogin(LoginRequest request, String clientIp) {
         loginAttemptLimiter.checkIp(clientIp);
         PlatformAdmin admin = platformAdminRepository.findByLoginId(request.loginId()).orElse(null);

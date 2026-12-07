@@ -619,7 +619,7 @@ class V1InitMigrationTest {
         assertThat(checkClause("ck_reservation_cancel_reason")).contains("cancel_reason", "CANCELED",
             "CUSTOMER_SCHEDULE", "DONE_ELSEWHERE", "NOT_NEEDED", "SHOP_SCHEDULE", "OTHER");
         // 14) V9 예약 칸 수 CHECK (#264): 1~4 (값 거부는 v9_slotCountRules)
-        assertThat(checkClause("ck_reservation_slot_count")).contains("slot_count");
+        assertThat(checkClause("ck_reservation_slot_count")).contains("slot_count", "1", "4");
     }
 
     @Test

@@ -70,6 +70,11 @@ class PartHttpDbTest {
 
         shopA = jdbc.queryForObject("SELECT id FROM shop WHERE name = '차곡카센터'", Long.class);
         shopB = jdbc.queryForObject("SELECT id FROM shop WHERE name = '바른카센터'", Long.class);
+        // 시드(#259)는 A 정비소 재고(정상·부족·품절·EA·L)를 갖고 있다. 이 시험은 자기가 만든 부품만으로 목록·필터 경계를 정확히 비교하므로
+        // 시드 재고는 시험 트랜잭션 안에서 지우고 시작한다(끝나면 롤백). 시드 재고 자체의 모양은 DemoSeedBoostTest가 본다
+        jdbc.update("DELETE FROM maintenance_part_usage WHERE shop_id = ?", shopA);
+        jdbc.update("DELETE FROM stock_movement WHERE shop_id = ?", shopA);
+        jdbc.update("DELETE FROM part WHERE shop_id = ?", shopA);
         ownerA = login("owner_a");
         ownerB = login("owner_b");
         mechA = login("mech_a");
@@ -106,11 +111,6 @@ class PartHttpDbTest {
     @Test
     @DisplayName("75 검색은 품번·이름 대소문자 무시, 재고 상태 필터 OUT·LOW·OK 경계, 사용 안 함은 active=false로만 보인다")
     void listFilters() throws Exception {
-        // 시드(#259)는 A 정비소 재고(정상·부족·품절·EA·L)를 갖고 있다. 이 시험은 자기가 만든 부품만으로 필터 경계를 정확히 비교하므로
-        // 시드 재고는 시험 트랜잭션 안에서 지운다(끝나면 롤백). 시드 재고 자체의 모양은 DemoSeedBoostTest가 본다
-        jdbc.update("DELETE FROM maintenance_part_usage WHERE shop_id = ?", shopA);
-        jdbc.update("DELETE FROM stock_movement WHERE shop_id = ?", shopA);
-        jdbc.update("DELETE FROM part WHERE shop_id = ?", shopA);
         long oil = create(ownerA, "EO-1", "엔진오일", "OIL", "L", "0", "2");
         long filter = create(ownerA, "of-2", "오일필터", "FILTER", "EA", "2", "2");
         long pad = create(ownerA, "BP-3", "브레이크 패드", "BRAKE", "EA", "9", "2");

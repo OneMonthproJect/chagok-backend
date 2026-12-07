@@ -38,6 +38,8 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>{@code GET /actuator/health} — 공개</li>
  *   <li>{@code POST /api/auth/login}(01)·{@code POST /api/admin/auth/login}(02) — 공개. 이 두 경로·POST만이고,
  *       {@code /api/admin/**}보다 먼저 둔다(순서가 바뀌면 관리자 로그인이 403이 된다)</li>
+ *   <li>{@code HEAD /api/**} — 모두 거부. Spring MVC가 HEAD를 GET 핸들러에 연결하므로, GET에만 건 사장 전용 규칙을 HEAD가 지나가지 못하게
+ *       {@code /api/admin/**}보다 먼저 둔다(#274)</li>
  *   <li>{@code /api/admin/**} — 서비스 관리자(ADMIN)만. {@code /api/**}보다 먼저 둔다(순서가 바뀌면 관리자 API가 정비소 계정에 열린다)</li>
  *   <li>{@code /api/**} — 사장·정비사(OWNER·MECHANIC). 서비스 관리자 토큰은 403 (08 X9)</li>
  *   <li>그 밖 — 모두 거부. <b>새 API 경로는 여기 등록하지 않으면 닫혀 있다</b></li>
@@ -144,6 +146,10 @@ public class SecurityConfig {
                 .requestMatchers(errorDispatchOfErrorPath()).permitAll()
                 .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                 .requestMatchers(HttpMethod.POST, LOGIN_PATHS).permitAll()
+                // 정비소·관리자 API는 HEAD를 받지 않는다(08 API 번호표에 HEAD 호출이 없고 CORS 허용 메서드에도 없다). Spring MVC는 HEAD를 GET 핸들러에 연결하므로,
+                // 아래 사장 전용 규칙처럼 GET에만 건 규칙은 HEAD가 지나가 정비사 토큰으로 사장 전용 핸들러가 실행된다(#274).
+                // 규칙이 늘어도 같은 구멍이 생기지 않게 /api/** 전체를 먼저 막는다(토큰 없음 401, 토큰이 있으면 403). /api/** 밖은 바꾸지 않는다
+                .requestMatchers(HttpMethod.HEAD, "/api/**").denyAll()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 // 52 약관 동의는 사장만(정비사에게는 필수 동의가 없다, D-61). /api/** 규칙보다 먼저 둔다
                 .requestMatchers(HttpMethod.POST, "/api/me/terms-agreement").hasRole("OWNER")

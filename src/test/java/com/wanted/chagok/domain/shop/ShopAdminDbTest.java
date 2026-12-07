@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -261,6 +262,7 @@ class ShopAdminDbTest {
     @DisplayName("53·54: V2 이전 정비소(빈 brn·주소)를 불러와 고치면 네 칸만 저장 — 정지 상태·생성일·개설 관리자·계정·고객·차량·다른 정비소는 그대로")
     void legacySuspendedShopInfoUpdate() throws Exception {
         String admin = adminToken();
+        String brn = TestBrns.unique();
         long customer = insertCustomer(shopA);
         long vehicle = insertVehicle(shopA, customer);
         jdbc.update("UPDATE shop SET status = 'SUSPENDED' WHERE id = ?", shopA);
@@ -277,21 +279,22 @@ class ShopAdminDbTest {
 
         // 네 칸 밖의 필드(id·상태·생성일·계정)는 보내도 무시한다
         mvc.perform(patch("/api/admin/shops/" + shopA).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
-                .content("{ \"name\": \" 새이름" + suffix + " \", \"phone\": \"02-1234-5678\", \"brn\": \"123-45-67890\","
-                    + " \"shopAddress\": \"서울시 새길구 새길로 2\", \"shopId\": " + shopB + ", \"status\": \"ACTIVE\","
+                .content("{ \"name\": \" 새이름" + suffix + " \", \"phone\": \"02-1234-5678\", \"brn\": \"" + TestBrns.hyphenated(brn) + "\","
+                    + " \"shopAddress\": \"서울시 새길구 새길로 2\", \"version\": 0, \"shopId\": " + shopB + ", \"status\": \"ACTIVE\","
                     + " \"createdAt\": \"2020-01-01T00:00:00\", \"createdByAdminId\": 1, \"owner\": { \"loginId\": \"hijack01\" } }"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.shopId").value(shopA))
             .andExpect(jsonPath("$.data.name").value("새이름" + suffix))
-            .andExpect(jsonPath("$.data.brn").value("1234567890"))
-            .andExpect(jsonPath("$.data.shopAddress").value("서울시 새길구 새길로 2"));
+            .andExpect(jsonPath("$.data.brn").value(brn))
+            .andExpect(jsonPath("$.data.shopAddress").value("서울시 새길구 새길로 2"))
+            .andExpect(jsonPath("$.data.version").value(1));
         em.flush();
 
         Map<String, Object> after = jdbc.queryForMap(
             "SELECT name, phone, brn, shop_address, status, created_at, created_by_admin_id FROM shop WHERE id = ?", shopA);
         assertThat(after.get("name")).isEqualTo("새이름" + suffix);
         assertThat(after.get("phone")).isEqualTo("02-1234-5678");
-        assertThat(after.get("brn")).isEqualTo("1234567890");
+        assertThat(after.get("brn")).isEqualTo(brn);
         assertThat(after.get("shop_address")).isEqualTo("서울시 새길구 새길로 2");
         assertThat(after.get("status")).isEqualTo(before.get("status")).isEqualTo("SUSPENDED");
         assertThat(after.get("created_at")).isEqualTo(before.get("created_at"));
@@ -324,19 +327,27 @@ class ShopAdminDbTest {
     }
 
     @Test
-    @DisplayName("54: 같은 값이면 200·값 그대로, 형식 오류 400·없는 정비소 404·경로 형식 400이면 아무것도 바꾸지 않는다")
+    @DisplayName("54: 같은 값이면 200·값·version·이력 그대로, 형식 오류 400·없는 정비소 404·경로 형식 400이면 아무것도 바꾸지 않는다")
     void sameValuesAndErrors() throws Exception {
         String admin = adminToken();
-        String body = "{ \"name\": \"A정비소" + suffix + "\", \"phone\": \"02-000-0000\", \"brn\": \"1234567890\", \"shopAddress\": \"주소 1\" }";
-        mvc.perform(patch("/api/admin/shops/" + shopA).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content(body))
-            .andExpect(status().isOk());
+        String brn = TestBrns.unique();
+        String first = "{ \"name\": \"A정비소" + suffix + "\", \"phone\": \"02-000-0000\", \"brn\": \"" + brn + "\", \"shopAddress\": \"주소 1\", \"version\": 0 }";
+        String body = first.replace("\"version\": 0", "\"version\": 1");
+        mvc.perform(patch("/api/admin/shops/" + shopA).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content(first))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.version").value(1));
+        em.flush();
+        long logs = jdbc.queryForObject("SELECT COUNT(*) FROM shop_change_log WHERE shop_id = ?", Long.class, shopA);
         mvc.perform(patch("/api/admin/shops/" + shopA).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content(body))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.name").value("A정비소" + suffix))
-            .andExpect(jsonPath("$.data.shopAddress").value("주소 1"));
+            .andExpect(jsonPath("$.data.shopAddress").value("주소 1"))
+            .andExpect(jsonPath("$.data.version").value(1));
+        em.flush();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shop_change_log WHERE shop_id = ?", Long.class, shopA)).isEqualTo(logs);
 
         mvc.perform(patch("/api/admin/shops/" + shopA).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
-                .content("{ \"name\": \"바뀌면안됨\", \"phone\": \"02-000-0000\", \"brn\": \"\", \"shopAddress\": \"주소 1\" }"))
+                .content("{ \"name\": \"바뀌면안됨\", \"phone\": \"02-000-0000\", \"brn\": \"\", \"shopAddress\": \"주소 1\", \"version\": 1 }"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
             .andExpect(jsonPath("$.error.fieldErrors[0].field").value("brn"))
@@ -356,7 +367,7 @@ class ShopAdminDbTest {
     @Test
     @DisplayName("X18: 사장·정비사 토큰으로 53·54 → 403 FORBIDDEN이고 값은 그대로, 토큰 없음 401")
     void infoForbiddenForShopAccounts() throws Exception {
-        String body = "{ \"name\": \"빼앗김\", \"phone\": \"02-000-0000\", \"brn\": \"1234567890\", \"shopAddress\": \"주소\" }";
+        String body = "{ \"name\": \"빼앗김\", \"phone\": \"02-000-0000\", \"brn\": \"1234567890\", \"shopAddress\": \"주소\", \"version\": 0 }";
         for (String token : List.of(login(ownerALogin), login(mechanicALogin))) {
             mvc.perform(get("/api/admin/shops/" + shopA).header("Authorization", token))
                 .andExpect(status().isForbidden())
@@ -386,7 +397,146 @@ class ShopAdminDbTest {
         assertThat(row.get("status")).isEqualTo("SUSPENDED");
     }
 
+    @Test
+    @DisplayName("D-104: 다른 정비소의 사업자등록번호는 32·54·68 모두 같은 409 CONFLICT + fieldErrors brn(하이픈·공백 무시), 아무것도 바뀌거나 생기지 않음")
+    void duplicateBrnBlockedIn32And54And68() throws Exception {
+        String admin = adminToken();
+        String taken = TestBrns.unique();
+        jdbc.update("UPDATE shop SET brn = ? WHERE id = ?", taken, shopB);
+
+        // 54: 하이픈 넣은 같은 번호
+        mvc.perform(patch("/api/admin/shops/" + shopA).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(infoBody("바뀌면안됨", TestBrns.hyphenated(taken), 0)))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("CONFLICT"))
+            .andExpect(jsonPath("$.error.fieldErrors.length()").value(1))
+            .andExpect(jsonPath("$.error.fieldErrors[0].field").value("brn"))
+            .andExpect(jsonPath("$.error.fieldErrors[0].reason").value("다른 정비소에 등록된 사업자등록번호입니다."))
+            .andExpect(jsonPath("$.error.details").isEmpty());
+
+        // 68: 사장 A가 같은 번호로 저장(상태조회 전에 막힘)
+        mvc.perform(put("/api/shop/profile").header("Authorization", login(ownerALogin)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"A정비소" + suffix + "\",\"phone\":\"02-000-0000\",\"ownerName\":\"김대표\",\"ownerPhone\":\"010-0000-0000\","
+                    + "\"brn\":\"" + taken + "\",\"shopAddress\":\"서울 중구\",\"version\":0}"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("CONFLICT"))
+            .andExpect(jsonPath("$.error.fieldErrors[0].field").value("brn"));
+
+        // 32: 같은 번호 + 이미 있는 사장 아이디 → 번호가 먼저(400 → 409 번호 → 409 아이디), 정비소·계정 안 생김
+        long shopsBefore = jdbc.queryForObject("SELECT COUNT(*) FROM shop", Long.class);
+        mvc.perform(post("/api/admin/shops").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(openBody(" " + TestBrns.hyphenated(taken) + " ", ownerALogin)))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.fieldErrors[0].field").value("brn"));
+        // 번호가 새것이면 아이디 중복 409는 지금처럼 fieldErrors 없이
+        mvc.perform(post("/api/admin/shops").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(openBody(TestBrns.unique(), ownerALogin)))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("CONFLICT"))
+            .andExpect(jsonPath("$.error.fieldErrors.length()").value(0));
+        em.flush();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shop", Long.class)).isEqualTo(shopsBefore);
+        Map<String, Object> a = jdbc.queryForMap("SELECT name, brn, profile_version FROM shop WHERE id = ?", shopA);
+        assertThat(a.get("name")).isEqualTo("A정비소" + suffix);
+        assertThat(a.get("brn")).isEqualTo("");
+        assertThat(((Number) a.get("profile_version")).intValue()).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shop_change_log WHERE shop_id = ?", Long.class, shopA)).isZero();
+    }
+
+    @Test
+    @DisplayName("D-104: 빈 값('')끼리는 중복이 아니고, 자기 정비소의 지금 번호는 다른 정비소에 같은 번호가 있어도 그대로 두고 저장된다")
+    void emptyBrnAndOwnBrnAreAllowed() throws Exception {
+        String admin = adminToken();
+        // A·B 둘 다 V2 이전처럼 빈 번호에서 시작 — B가 새 번호를 넣어도 A의 빈 값과 비교하지 않는다
+        String brn = TestBrns.unique();
+        mvc.perform(patch("/api/admin/shops/" + shopB).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(infoBody("B정비소" + suffix, brn, 0)))
+            .andExpect(status().isOk());
+
+        // 옛 데이터로 A에 같은 번호가 이미 있어도(중복 금지 전 상태), A는 그 번호를 그대로 두고 다른 칸을 고칠 수 있다
+        jdbc.update("UPDATE shop SET brn = ? WHERE id = ?", brn, shopA);
+        mvc.perform(patch("/api/admin/shops/" + shopA).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(infoBody("새이름" + suffix, TestBrns.hyphenated(brn), 0)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.name").value("새이름" + suffix))
+            .andExpect(jsonPath("$.data.version").value(1));
+    }
+
+    @Test
+    @DisplayName("D-104: 54는 사장 68과 같은 version — 68 뒤의 낡은 54는 409, 54 뒤의 낡은 68도 409, 둘 다 아무것도 바꾸지 않음")
+    void infoAndProfileShareVersion() throws Exception {
+        String admin = adminToken();
+        String owner = login(ownerALogin);
+        String profile = "{\"name\":\"A정비소" + suffix + "\",\"phone\":\"02-000-0000\",\"ownerName\":\"김대표\",\"ownerPhone\":\"010-0000-0000\","
+            + "\"brn\":\"\",\"shopAddress\":\"서울 중구\",\"version\":%d}";
+        String brn = TestBrns.unique();
+
+        // 관리자 54가 먼저(version 0 → 1)
+        mvc.perform(patch("/api/admin/shops/" + shopA).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(infoBody("A정비소" + suffix, brn, 0)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.version").value(1));
+        // 사장이 그 전에 읽은 version 0으로 68 → 409, 이름·번호 그대로
+        mvc.perform(put("/api/shop/profile").header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
+                .content(profile.formatted(0).replace("\"brn\":\"\"", "\"brn\":\"" + brn + "\"")))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("CONCURRENT_MODIFICATION"));
+        // 사장이 다시 읽은 version 1로 68 → 2
+        mvc.perform(put("/api/shop/profile").header("Authorization", owner).contentType(MediaType.APPLICATION_JSON)
+                .content(profile.formatted(1).replace("\"brn\":\"\"", "\"brn\":\"" + brn + "\"")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.version").value(2));
+        // 관리자가 version 1로 54 → 409, 값 그대로
+        mvc.perform(patch("/api/admin/shops/" + shopA).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(infoBody("바뀌면안됨", brn, 1)))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("CONCURRENT_MODIFICATION"));
+        em.flush();
+        assertThat(jdbc.queryForObject("SELECT name FROM shop WHERE id = ?", String.class, shopA)).isEqualTo("A정비소" + suffix);
+        assertThat(jdbc.queryForObject("SELECT profile_version FROM shop WHERE id = ?", Integer.class, shopA)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("D-104: 54가 바꾼 칸은 shop_change_log ADMIN(토큰의 관리자 id) — 이름·주소는 값, 사업자등록번호는 「변경됨」만, 연락처는 그대로라 없음")
+    void infoUpdateLeavesAdminChangeLog() throws Exception {
+        String admin = adminToken();
+        long adminId = jdbc.queryForObject("SELECT id FROM platform_admin WHERE login_id = ?", Long.class, "adm_" + suffix);
+        String brn = TestBrns.unique();
+
+        mvc.perform(patch("/api/admin/shops/" + shopA).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(infoBody("새이름" + suffix, brn, 0)))
+            .andExpect(status().isOk());
+        em.flush();
+
+        List<Map<String, Object>> rows = jdbc.queryForList(
+            "SELECT field, actor_type, actor_id, before_value, after_value FROM shop_change_log WHERE shop_id = ? ORDER BY id", shopA);
+        assertThat(rows).extracting(r -> r.get("field")).containsExactly("name", "brn", "shopAddress");
+        assertThat(rows).allSatisfy(r -> {
+            assertThat(r.get("actor_type")).isEqualTo("ADMIN");
+            assertThat(((Number) r.get("actor_id")).longValue()).isEqualTo(adminId);
+        });
+        assertThat(rows.get(0).get("before_value")).isEqualTo("A정비소" + suffix);
+        assertThat(rows.get(0).get("after_value")).isEqualTo("새이름" + suffix);
+        assertThat(rows.get(1).get("before_value")).isNull();
+        assertThat(rows.get(1).get("after_value")).isEqualTo("변경됨");
+        assertThat(rows).noneSatisfy(r -> assertThat(String.valueOf(r.get("after_value"))).contains(brn));
+        assertThat(rows.get(2).get("after_value")).isEqualTo("서울시 새길구 새길로 9");
+    }
+
     // ---- helpers ----
+
+    /** 54 본문: 연락처는 insertShop과 같은 값(바뀌지 않음), 주소는 고정 */
+    private static String infoBody(String name, String brn, int version) {
+        return "{ \"name\": \"" + name + "\", \"phone\": \"02-000-0000\", \"brn\": \"" + brn + "\","
+            + " \"shopAddress\": \"서울시 새길구 새길로 9\", \"version\": " + version + " }";
+    }
+
+    /** 32 본문 */
+    private String openBody(String brn, String ownerLogin) {
+        return "{\"name\":\"개설" + suffix + "\",\"phone\":\"02-0000-0003\",\"brn\":\"" + brn + "\",\"shopAddress\":\"서울\","
+            + "\"owner\":{\"loginId\":\"" + ownerLogin + "\",\"name\":\"새사장\",\"temporaryPassword\":\"" + TEMP + "\"}}";
+    }
+
 
     private long insertCustomer(long shop) {
         jdbc.update("INSERT INTO customer (shop_id, name, phone, consent, created_at, updated_at) VALUES (?, ?, ?, TRUE, NOW(), NOW())",

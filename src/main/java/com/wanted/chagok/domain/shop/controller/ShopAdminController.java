@@ -5,9 +5,11 @@ import com.wanted.chagok.domain.shop.dto.ShopInfoUpdateRequest;
 import com.wanted.chagok.domain.shop.dto.ShopListItem;
 import com.wanted.chagok.domain.shop.dto.ShopStatusResponse;
 import com.wanted.chagok.domain.shop.service.ShopService;
+import com.wanted.chagok.global.auth.LoginAdmin;
 import com.wanted.chagok.global.response.ApiResponse;
 import jakarta.validation.Valid;
 import java.util.List;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -42,8 +44,9 @@ public class ShopAdminController {
     }
 
     @PatchMapping("/{shopId}")
-    public ApiResponse<ShopInfoResponse> updateInfo(@PathVariable long shopId, @Valid @RequestBody ShopInfoUpdateRequest request) {
-        return ApiResponse.ok(shopService.updateInfo(shopId, request));
+    public ApiResponse<ShopInfoResponse> updateInfo(@AuthenticationPrincipal(errorOnInvalidType = true) LoginAdmin admin,
+                                                    @PathVariable long shopId, @Valid @RequestBody ShopInfoUpdateRequest request) {
+        return ApiResponse.ok(shopService.updateInfo(admin.adminId(), shopId, request));
     }
 
     @PostMapping("/{shopId}/suspend")

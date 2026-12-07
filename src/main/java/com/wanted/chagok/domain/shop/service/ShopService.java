@@ -31,10 +31,15 @@ public class ShopService implements ShopReader, ShopRegistrar {
 
     private final ShopRepository shopRepository;
     private final ShopHoursService hoursService;
+    private final BrnDuplicateCheck brnDuplicateCheck;
+    private final ShopChangeRecorder changeRecorder;
 
-    public ShopService(ShopRepository shopRepository, ShopHoursService hoursService) {
+    public ShopService(ShopRepository shopRepository, ShopHoursService hoursService, BrnDuplicateCheck brnDuplicateCheck,
+                ShopChangeRecorder changeRecorder) {
         this.shopRepository = shopRepository;
         this.hoursService = hoursService;
+        this.brnDuplicateCheck = brnDuplicateCheck;
+        this.changeRecorder = changeRecorder;
     }
 
     @Override
@@ -66,10 +71,14 @@ public class ShopService implements ShopReader, ShopRegistrar {
         shopRepository.lockForShare(shopId);
     }
 
-    /** API 32: 정비소 한 행만 만든다. 사장 계정·기본 기준표는 호출하는 쪽이 각 도메인 api로 같은 트랜잭션에서 만든다. */
+    /**
+     * API 32: 정비소 한 행만 만든다. 사장 계정·기본 기준표는 호출하는 쪽이 각 도메인 api로 같은 트랜잭션에서 만든다.
+     * 다른 정비소에 같은 사업자등록번호면 409 {@code CONFLICT}(D-104) — 사장 계정보다 먼저라 32 확인 순서는 400 → 409 번호 → 409 아이디.
+     */
     @Override
     @Transactional
     public long register(String name, String phone, String brn, String shopAddress, long createdByAdminId) {
+        brnDuplicateCheck.checkNew(brn);
         return shopRepository.save(Shop.open(name, phone, brn, shopAddress, createdByAdminId)).getId();
     }
 
@@ -102,14 +111,27 @@ public class ShopService implements ShopReader, ShopRegistrar {
     }
 
     /**
-     * API 54: 없는 정비소 404 → 네 칸만 바꿔 저장(한 트랜잭션, chagok-docs#301). 형식 검증(400)은 그보다 앞에서 {@code @Valid}가 했다.
-     * 정지 정비소도 바꿀 수 있고, 동시 수정은 마지막 저장이 이긴다({@code shop}에 {@code version} 없음, DB 변경 없음).
+     * API 54 (chagok-docs#301, D-104): 형식 400({@code @Valid}) → 없는 정비소 404 → 행 잠금 → 409 {@code CONCURRENT_MODIFICATION}(사업장정보
+     * version, 68과 같은 값) → 409 {@code CONFLICT}(다른 정비소와 같은 사업자등록번호) → 네 칸 저장·version 증가·변경 이력({@code ADMIN}).
+     * 정지 정비소도 바꿀 수 있다. 네 칸이 모두 같으면 version·이력 모두 그대로다(22와 같음). 행을 잠그므로 같은 정비소의 68·70·71·72와
+     * 차례로 처리되고, 54가 먼저 저장하면 68은 version이 달라 409가 된다.
      */
     @Transactional
-    public ShopInfoResponse updateInfo(long shopId, ShopInfoUpdateRequest request) {
-        Shop shop = getShop(shopId);
-        shop.changeInfo(request.name(), request.phone(), request.brn(), request.shopAddress());
-        AuditLog.ok(Event.SHOP_UPDATED, AuditLog.shop(shopId));
+    public ShopInfoResponse updateInfo(long adminId, long shopId, ShopInfoUpdateRequest request) {
+        Shop shop = shopRepository.findForUpdate(shopId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        if (shop.getProfileVersion() != request.version()) {
+            throw new BusinessException(ErrorCode.CONCURRENT_MODIFICATION);
+        }
+        brnDuplicateCheck.checkChange(shop, request.brn());
+
+        changeRecorder.byAdmin(shopId, adminId, "name", shop.getName(), request.name());
+        changeRecorder.byAdmin(shopId, adminId, "phone", shop.getPhone(), request.phone());
+        // 사업자등록번호는 68과 같이 값 대신 「변경됨」만(07 4.6, 사용자 결정 2026-12-04)
+        changeRecorder.byAdminMasked(shopId, adminId, "brn", Shop.digitsOnly(shop.getBrn()), Shop.digitsOnly(request.brn()));
+        changeRecorder.byAdmin(shopId, adminId, "shopAddress", shop.getShopAddress(), request.shopAddress());
+        if (shop.changeInfo(request.name(), request.phone(), request.brn(), request.shopAddress())) {
+            AuditLog.ok(Event.SHOP_UPDATED, AuditLog.shop(shopId));
+        }
         return ShopInfoResponse.from(shop);
     }
 

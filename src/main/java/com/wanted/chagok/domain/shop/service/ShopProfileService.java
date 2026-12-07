@@ -27,7 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 사장이 채우는 사업장정보 (P2-E1 API 67·68, 계약 chagok-docs#335 issuecomment-7382745373). 정비소는 토큰의 {@code shopId}만 쓴다(X8).
  *
  * <p>68 확인 순서: 400 형식({@code @Valid}) → 409 {@code CONCURRENT_MODIFICATION}(version) → 409 {@code CONFLICT}(다른 정비소와 같은
- * 사업자등록번호, chagok-docs#349 사용자 결정) → 사업자등록번호를 바꿀 때만 60과 같은 상태조회(휴업·폐업·미등록 400 {@code brn},
+ * 사업자등록번호, D-104 — 32·54와 같은 {@link BrnDuplicateCheck}) → 사업자등록번호를 바꿀 때만 60과 같은 상태조회(휴업·폐업·미등록 400 {@code brn},
  * 조회 실패는 저장하고 {@code UNCHECKED}) → 저장·이력.
  */
 @Service
@@ -41,15 +41,18 @@ public class ShopProfileService {
     private final ShopHoursService hoursService;
     private final ShopLookupService lookupService;
     private final ShopChangeRecorder changeRecorder;
+    private final BrnDuplicateCheck brnDuplicateCheck;
     private final EntityManager entityManager;
     private final Clock clock;
 
     public ShopProfileService(ShopRepository shopRepository, ShopHoursService hoursService, ShopLookupService lookupService,
-                              ShopChangeRecorder changeRecorder, EntityManager entityManager, Clock clock) {
+                              ShopChangeRecorder changeRecorder, BrnDuplicateCheck brnDuplicateCheck, EntityManager entityManager,
+                              Clock clock) {
         this.shopRepository = shopRepository;
         this.hoursService = hoursService;
         this.lookupService = lookupService;
         this.changeRecorder = changeRecorder;
+        this.brnDuplicateCheck = brnDuplicateCheck;
         this.entityManager = entityManager;
         this.clock = clock;
     }
@@ -74,14 +77,15 @@ public class ShopProfileService {
         checkBeforeSave(shop, request.version(), brn);
 
         // 외부 상태조회는 행을 잠그기 전에 한다(조회가 느려도 다른 저장을 붙잡지 않는다). 잠근 뒤 version은 다시 비교한다.
-        // BRN 중복 재확인은 잠근 뒤 최신 커밋을 읽지만 다른 정비소 행은 잠그지 않아 앱 검사 수준이다(동시에 같은 번호면 둘 다 통과) — DB 보장은 chagok-docs#349(softy20)
+        // BRN 중복 재확인은 잠근 뒤 최신 커밋을 읽지만 다른 정비소 행은 잠그지 않아 앱 검사 수준이다(동시에 같은 번호면 둘 다 통과) — 07 3.2 알려진 한계, DB 보장은 chagok-docs#349 인계
         // 저장된 번호도 숫자만으로 비교한다(32·54는 숫자만 저장하지만, 옛 행에 하이픈이 있어도 「변경」으로 보지 않게)
         boolean brnChanged = !brn.equals(Shop.digitsOnly(shop.getBrn()));
         BrnCheck brnCheck = brnChanged ? checkBusinessStatus(brn) : null;
         entityManager.refresh(shop, LockModeType.PESSIMISTIC_WRITE);
         checkBeforeSave(shop, request.version(), brn);
         if (brnChanged == brn.equals(Shop.digitsOnly(shop.getBrn()))) {
-            // 조회와 잠금 사이에 다른 곳(관리자 54 — 아직 version을 올리지 않음)이 사업자등록번호를 바꿨다. 상태조회 결과를 믿을 수 없으므로 다시 불러오게 한다
+            // 조회와 잠금 사이에 다른 곳이 사업자등록번호를 바꿨다. 관리자 54도 이제 version을 올려(D-104) 보통은 위 version 재확인에서 걸리고,
+            // 이 줄은 version을 거치지 않는 변경이 생겨도 상태조회 결과를 믿지 않게 하는 안전장치로 남긴다
             throw new BusinessException(ErrorCode.CONCURRENT_MODIFICATION);
         }
 
@@ -96,10 +100,8 @@ public class ShopProfileService {
         if (shop.getProfileVersion() != version) {
             throw new BusinessException(ErrorCode.CONCURRENT_MODIFICATION);
         }
-        // 자기 정비소의 기존 번호를 그대로 두는 저장은 허용한다
-        if (!brn.equals(Shop.digitsOnly(shop.getBrn())) && shopRepository.existsByBrnAndIdNot(brn, shop.getId())) {
-            throw new BusinessException(ErrorCode.CONFLICT);
-        }
+        // 32·54와 같은 검사 한 곳(D-104): 자기 정비소의 기존 번호를 그대로 두는 저장은 허용, 409에 fieldErrors brn
+        brnDuplicateCheck.checkChange(shop, brn);
     }
 
     /** 60과 같은 조회(키·안전장치 #277 그대로). 시연 예외 번호는 확인된 것으로 본다. */

@@ -80,12 +80,13 @@ class ShopOpenRollbackDbTest {
         mvc.perform(post("/api/admin/shops").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {
-                      "name": "새길%s", "phone": "02-0000-0003", "brn": "123-45-67890", "shopAddress": "서울시 새길구 새길로 1",
+                      "name": "새길%s", "phone": "02-0000-0003", "brn": "%s", "shopAddress": "서울시 새길구 새길로 1",
                       "owner": { "loginId": "%s", "name": "정사장", "temporaryPassword": "%s" }
                     }
-                    """.formatted(suffix, existingLogin, TEMP)))
+                    """.formatted(suffix, com.wanted.chagok.domain.shop.TestBrns.unique(), existingLogin, TEMP)))
             .andExpect(status().isConflict())
-            .andExpect(jsonPath("$.error.code").value("CONFLICT"));
+            .andExpect(jsonPath("$.error.code").value("CONFLICT"))
+            .andExpect(jsonPath("$.error.fieldErrors.length()").value(0)); // 사업자등록번호 중복(D-104, fieldErrors brn)이 아니라 아이디 중복
 
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shop WHERE name = ?", Long.class, "새길" + suffix)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM shop", Long.class)).isEqualTo(shopsBefore);

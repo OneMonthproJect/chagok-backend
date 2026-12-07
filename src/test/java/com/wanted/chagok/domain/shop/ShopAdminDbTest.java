@@ -447,7 +447,7 @@ class ShopAdminDbTest {
     }
 
     @Test
-    @DisplayName("D-104: 빈 값('')끼리는 중복이 아니고, 자기 정비소의 지금 번호는 다른 정비소에 같은 번호가 있어도 그대로 두고 저장된다")
+    @DisplayName("D-104: 빈 값('')끼리는 중복이 아니고, 자기 정비소의 지금 번호는 그대로 두고(하이픈만 달라도) 다른 칸을 저장할 수 있다")
     void emptyBrnAndOwnBrnAreAllowed() throws Exception {
         String admin = adminToken();
         // A·B 둘 다 V2 이전처럼 빈 번호에서 시작 — B가 새 번호를 넣어도 A의 빈 값과 비교하지 않는다
@@ -456,13 +456,19 @@ class ShopAdminDbTest {
                 .content(infoBody("B정비소" + suffix, brn, 0)))
             .andExpect(status().isOk());
 
-        // 옛 데이터로 A에 같은 번호가 이미 있어도(중복 금지 전 상태), A는 그 번호를 그대로 두고 다른 칸을 고칠 수 있다
-        jdbc.update("UPDATE shop SET brn = ? WHERE id = ?", brn, shopA);
+        // A가 자기 번호를 정한 뒤, 그 번호를 그대로 두고(하이픈만 달라도) 다른 칸을 고칠 수 있다. 같은 번호를 두 정비소가 갖는 옛 데이터는
+        // V10 DB UNIQUE(uk_shop_brn_key) 뒤로는 만들 수 없어 이 시험에서 만들지 않는다(07 3.2)
+        String own = TestBrns.unique();
         mvc.perform(patch("/api/admin/shops/" + shopA).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
-                .content(infoBody("새이름" + suffix, TestBrns.hyphenated(brn), 0)))
+                .content(infoBody("A정비소" + suffix, own, 0)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.version").value(1));
+        em.flush();
+        mvc.perform(patch("/api/admin/shops/" + shopA).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(infoBody("새이름" + suffix, TestBrns.hyphenated(own), 1)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.name").value("새이름" + suffix))
-            .andExpect(jsonPath("$.data.version").value(1));
+            .andExpect(jsonPath("$.data.version").value(2));
     }
 
     @Test

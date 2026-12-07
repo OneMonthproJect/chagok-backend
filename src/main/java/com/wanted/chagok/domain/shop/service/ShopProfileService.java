@@ -20,8 +20,10 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 사장이 채우는 사업장정보 (P2-E1 API 67·68, 계약 chagok-docs#335 issuecomment-7382745373). 정비소는 토큰의 {@code shopId}만 쓴다(X8).
@@ -29,9 +31,13 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>68 확인 순서: 400 형식({@code @Valid}) → 409 {@code CONCURRENT_MODIFICATION}(version) → 409 {@code CONFLICT}(다른 정비소와 같은
  * 사업자등록번호, D-104 — 32·54와 같은 {@link BrnDuplicateCheck}) → 사업자등록번호를 바꿀 때만 60과 같은 상태조회(휴업·폐업·미등록 400 {@code brn},
  * 조회 실패는 저장하고 {@code UNCHECKED}) → 저장·이력.
+ *
+ * <p>68은 트랜잭션을 둘로 나눈다(DB 개선 스터디 2회차 영역 5): ① 짧은 읽기 트랜잭션에서 version·중복 확인 → ② 트랜잭션 밖에서 외부 상태조회
+ * (최대 연결 2초 + 읽기 3초) → ③ 쓰기 트랜잭션에서 행을 잠그고 다시 확인한 뒤 저장. 외부 조회를 기다리는 동안 DB 커넥션을 쥐지 않는다.
+ * 클래스에 {@code @Transactional}을 두지 않는 이유: 메서드 밖 트랜잭션(또는 NOT_SUPPORTED 범위)이 있으면 EntityManager가 그 범위에 묶여
+ * 첫 조회의 커넥션을 끝까지 쥔다(#278 로그인 NOT_SUPPORTED가 효과 없던 이유와 같음).
  */
 @Service
-@Transactional(readOnly = true)
 public class ShopProfileService {
 
     static final String BRN_NOT_ACTIVE = "휴업·폐업했거나 등록되지 않은 사업자입니다.";
@@ -44,10 +50,12 @@ public class ShopProfileService {
     private final BrnDuplicateCheck brnDuplicateCheck;
     private final EntityManager entityManager;
     private final Clock clock;
+    private final TransactionTemplate readTx;
+    private final TransactionTemplate writeTx;
 
     public ShopProfileService(ShopRepository shopRepository, ShopHoursService hoursService, ShopLookupService lookupService,
                               ShopChangeRecorder changeRecorder, BrnDuplicateCheck brnDuplicateCheck, EntityManager entityManager,
-                              Clock clock) {
+                              Clock clock, PlatformTransactionManager transactionManager) {
         this.shopRepository = shopRepository;
         this.hoursService = hoursService;
         this.lookupService = lookupService;
@@ -55,45 +63,52 @@ public class ShopProfileService {
         this.brnDuplicateCheck = brnDuplicateCheck;
         this.entityManager = entityManager;
         this.clock = clock;
+        this.readTx = new TransactionTemplate(transactionManager);
+        this.readTx.setReadOnly(true);
+        // READ COMMITTED인 이유(16·19와 같음): 잠근 뒤의 완료 판정·응답 today·BRN 중복 재확인이 70의 최신 커밋을 봐야 한다(dyk816 리뷰,
+        // ShopProfileConcurrencyDbTest). 이제 ③은 외부 조회 뒤에 시작하므로 스냅샷이 조회 전으로 남는 문제는 생기지 않지만 같은 격리 수준을 지킨다
+        this.writeTx = new TransactionTemplate(transactionManager);
+        this.writeTx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     /** API 67: 사장·정비사. 정비사에게는 대표자·사업자 정보와 누락 목록을 주지 않는다. */
+    @Transactional(readOnly = true)
     public ShopProfileResponse get(LoginStaff staff) {
         return toResponse(getShop(staff.shopId()), staff.role() == StaffRole.OWNER);
     }
 
     /**
-     * API 68: 사장만(권한은 {@code SecurityConfig}).
-     * LIMIT: 메서드 전체가 한 트랜잭션이라 외부 사업자 상태조회(60과 같은 시한) 동안 DB 커넥션을 잡고 있다. 행 잠금은 조회 뒤에 걸어 다른 저장은 막지 않는다.
-     * <p>READ COMMITTED인 이유(16·19와 같음): 외부 조회를 기다리는 동안 70이 운영시간을 커밋하면, 잠근 뒤의 완료 판정·응답 {@code today}·
-     * BRN 중복 재확인이 그 커밋을 봐야 한다. REPEATABLE READ면 첫 조회의 스냅샷이 남아 {@code profileCompleted = true}인데 {@code today = null}이 될 수 있다
-     * (dyk816 리뷰, {@code ShopProfileConcurrencyDbTest}).
+     * API 68: 사장만(권한은 {@code SecurityConfig}). 트랜잭션 세 단계는 클래스 주석.
+     * <p>①에서 본 번호와 ③에서 잠근 행의 번호가 다르면(그 사이 다른 곳이 바꿈) 상태조회 결과를 믿지 않고 409다.
      */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ShopProfileSaveResponse update(LoginStaff staff, ShopProfileRequest request) {
         long shopId = staff.shopId();
-        Shop shop = getShop(shopId);
         String brn = Shop.digitsOnly(request.brn());
-        checkBeforeSave(shop, request.version(), brn);
-
-        // 외부 상태조회는 행을 잠그기 전에 한다(조회가 느려도 다른 저장을 붙잡지 않는다). 잠근 뒤 version은 다시 비교한다.
-        // BRN 중복 재확인은 잠근 뒤 최신 커밋을 읽지만 다른 정비소 행은 잠그지 않아 앱 검사 수준이다(동시에 같은 번호면 둘 다 통과) — 07 3.2 알려진 한계, DB 보장은 chagok-docs#349 인계
-        // 저장된 번호도 숫자만으로 비교한다(32·54는 숫자만 저장하지만, 옛 행에 하이픈이 있어도 「변경」으로 보지 않게)
-        boolean brnChanged = !brn.equals(Shop.digitsOnly(shop.getBrn()));
+        // ① 짧은 읽기: version·중복 먼저(외부 조회 전에 409를 돌려줄 수 있게). 저장된 번호도 숫자만으로 비교한다
+        boolean brnChanged = readTx.execute(status -> {
+            Shop shop = getShop(shopId);
+            checkBeforeSave(shop, request.version(), brn);
+            return !brn.equals(Shop.digitsOnly(shop.getBrn()));
+        });
+        // ② 트랜잭션 밖: 외부 상태조회. 커넥션을 쥐지 않는다
         BrnCheck brnCheck = brnChanged ? checkBusinessStatus(brn) : null;
-        entityManager.refresh(shop, LockModeType.PESSIMISTIC_WRITE);
-        checkBeforeSave(shop, request.version(), brn);
-        if (brnChanged == brn.equals(Shop.digitsOnly(shop.getBrn()))) {
-            // 조회와 잠금 사이에 다른 곳이 사업자등록번호를 바꿨다. 관리자 54도 이제 version을 올려(D-104) 보통은 위 version 재확인에서 걸리고,
-            // 이 줄은 version을 거치지 않는 변경이 생겨도 상태조회 결과를 믿지 않게 하는 안전장치로 남긴다
-            throw new BusinessException(ErrorCode.CONCURRENT_MODIFICATION);
-        }
-
-        recordChanges(shop, staff.staffId(), request, brn, brnCheck);
-        shop.changeProfile(request.name(), request.phone(), request.ownerName(), request.ownerPhone(), brn, request.shopAddress());
-        shop.completeProfileIfReady(shop.isHoursConfigured(), LocalDateTime.now(clock));
-        AuditLog.ok(Event.SHOP_UPDATED, AuditLog.shop(shopId));
-        return ShopProfileSaveResponse.of(toResponse(shop, true), brnCheck);
+        // ③ 쓰기: 행을 잠그고 version·중복을 다시 확인한 뒤 저장.
+        // BRN 중복 재확인은 다른 정비소 행을 잠그지 않아 앱 검사 수준이다(동시에 같은 번호면 둘 다 통과) — 07 3.2 알려진 한계, DB 보장은 chagok-docs#349 인계
+        return writeTx.execute(status -> {
+            Shop shop = getShop(shopId);
+            entityManager.refresh(shop, LockModeType.PESSIMISTIC_WRITE);
+            checkBeforeSave(shop, request.version(), brn);
+            if (brnChanged == brn.equals(Shop.digitsOnly(shop.getBrn()))) {
+                // 조회와 잠금 사이에 다른 곳이 사업자등록번호를 바꿨다. 관리자 54도 이제 version을 올려(D-104) 보통은 위 version 재확인에서 걸리고,
+                // 이 줄은 version을 거치지 않는 변경이 생겨도 상태조회 결과를 믿지 않게 하는 안전장치로 남긴다
+                throw new BusinessException(ErrorCode.CONCURRENT_MODIFICATION);
+            }
+            recordChanges(shop, staff.staffId(), request, brn, brnCheck);
+            shop.changeProfile(request.name(), request.phone(), request.ownerName(), request.ownerPhone(), brn, request.shopAddress());
+            shop.completeProfileIfReady(shop.isHoursConfigured(), LocalDateTime.now(clock));
+            AuditLog.ok(Event.SHOP_UPDATED, AuditLog.shop(shopId));
+            return ShopProfileSaveResponse.of(toResponse(shop, true), brnCheck);
+        });
     }
 
     private void checkBeforeSave(Shop shop, int version, String brn) {

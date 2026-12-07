@@ -59,8 +59,8 @@ public class AccountStatusService implements AccountStatusReader {
         if (staff.isPasswordChangeRequired()) {
             return AccountStatus.PASSWORD_CHANGE_REQUIRED;
         }
-        if (staff.getRole() == StaffRole.OWNER && !row.termsAgreed()) {
-            return AccountStatus.TERMS_AGREEMENT_REQUIRED; // termsAgreementRequired(Staff)와 같은 판정(사장만, 현재 버전, D-61)
+        if (ownerWithoutTerms(staff, row.termsAgreed())) {
+            return AccountStatus.TERMS_AGREEMENT_REQUIRED;
         }
         if (staff.getRole() == StaffRole.OWNER && !shop.profileCompleted()) {
             return AccountStatus.SHOP_PROFILE_REQUIRED; // 08 0.6 새 5번(P2-E1): 사장만, 3·4번 다음. 정비사는 업무 계속
@@ -74,6 +74,11 @@ public class AccountStatusService implements AccountStatusReader {
      */
     public boolean termsAgreementRequired(Staff staff) {
         return staff.getRole() == StaffRole.OWNER
-            && !termsAgreementRepository.existsByShopIdAndTermsVersion(staff.getShopId(), termsPolicy.currentVersion());
+            && ownerWithoutTerms(staff, termsAgreementRepository.existsByShopIdAndTermsVersion(staff.getShopId(), termsPolicy.currentVersion()));
+    }
+
+    /** 약관 판정 한 곳(D-61): 사장이고 그 정비소에 현재 버전 동의가 없음. {@link #read}(한 쿼리)와 01·03({@link #termsAgreementRequired})이 함께 쓴다. */
+    private static boolean ownerWithoutTerms(Staff staff, boolean agreed) {
+        return staff.getRole() == StaffRole.OWNER && !agreed;
     }
 }

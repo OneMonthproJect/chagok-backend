@@ -8,6 +8,7 @@ import com.wanted.chagok.domain.customer.api.CustomerRef;
 import com.wanted.chagok.domain.customer.api.VehicleRef;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -82,6 +83,14 @@ class CustomerReaderDbTest {
             assertThatThrownBy(() -> reader.getOwnedCustomer(shopA, customer))
                 .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
         }
+    }
+
+    @Test
+    @DisplayName("X1: 차량→고객 id 표(findVehicleCustomerIds, 두 칸만 읽는 JPQL)는 그 정비소 차량만 — 다른 정비소·없는 정비소는 섞이지 않는다 (#298)")
+    void vehicleCustomerIdsOnlyOwnShop() {
+        assertThat(reader.findVehicleCustomerIds(shopA)).isEqualTo(Map.of(vehicle1, customerA, vehicle2, customerA));
+        assertThat(reader.findVehicleCustomerIds(shopB)).isEqualTo(Map.of(vehicleOfB, customerB));
+        assertThat(reader.findVehicleCustomerIds(999_999L)).isEmpty();
     }
 
     private long insertShop(String name, String phone) {

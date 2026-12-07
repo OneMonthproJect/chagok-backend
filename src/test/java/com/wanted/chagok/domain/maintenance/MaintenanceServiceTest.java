@@ -20,6 +20,8 @@ import com.wanted.chagok.domain.maintenance.dto.VisitListResponse;
 import com.wanted.chagok.domain.maintenance.entity.MaintenanceRecord;
 import com.wanted.chagok.domain.maintenance.entity.RecordType;
 import com.wanted.chagok.domain.maintenance.repository.MaintenanceRecordRepository;
+import com.wanted.chagok.domain.maintenance.repository.MaintenanceRecordRow;
+import com.wanted.chagok.domain.maintenance.repository.MaintenanceVisitRow;
 import com.wanted.chagok.domain.maintenance.service.MaintenanceService;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
@@ -69,6 +71,14 @@ class MaintenanceServiceTest {
             org.mockito.Mockito.mock(com.wanted.chagok.domain.part.api.PartUsageWriter.class),
             org.mockito.Mockito.mock(com.wanted.chagok.domain.part.api.PartUsageReader.class),
             java.time.Clock.fixed(java.time.Instant.parse("2026-11-25T03:00:00Z"), java.time.ZoneId.of("Asia/Seoul")));
+    }
+
+    /** findRecordsByVehicle은 엔티티 대신 칸만 읽는다(#298) — 같은 기록을 저장소가 돌려주는 행 모양으로 바꾼다. */
+    private static List<MaintenanceRecordRow> rows(MaintenanceRecord... records) {
+        return java.util.Arrays.stream(records)
+            .map(r -> new MaintenanceRecordRow(r.getId(), r.getVehicleId(), r.getServiceItemId(), r.getRecordDate(), r.getMileage(),
+                r.getRecordType(), r.getCreatedAt(), r.getMemo(), r.getInspectResult()))
+            .toList();
     }
 
     private static MaintenanceRecord record(long id, String visitKey, long itemId, String date, Integer mileage,
@@ -444,7 +454,7 @@ class MaintenanceServiceTest {
     @Test
     @DisplayName("findRecordsByVehicle: 기록이 없는 차량도 키가 있고, 기록일·저장 시각·id 오름차순, resetsCycle은 RecordType 한 곳 값")
     void findRecordsByVehicle_keysSortAndResetsCycle() {
-        when(repository.findByShopIdAndVehicleIdIn(SHOP, Set.of(VEHICLE, 99L))).thenReturn(List.of(
+        when(repository.findRowsByVehicleIds(SHOP, Set.of(VEHICLE, 99L))).thenReturn(rows(
             record(2, "b", 1, "2026-02-01", null, RecordType.INSPECT, "2026-02-01T10:00:00"),
             record(1, "a", 1, "2026-01-01", 1_000, RecordType.REPLACE, "2026-01-01T10:00:00")));
 
@@ -458,13 +468,32 @@ class MaintenanceServiceTest {
     }
 
     @Test
+    @DisplayName("findVisitDates: 방문 집계 행에서 외부만 있는 방문(방문일 null)은 빼고, 방문일 → 저장 시각 → 마지막 기록 id 내림차순. 기록 없는 차량은 빈 목록")
+    void findVisitDates_fromVisitRows() {
+        LocalDateTime t = LocalDateTime.parse("2026-03-01T10:00:00");
+        when(repository.findVisitRows(SHOP, Set.of(VEHICLE, 99L), RecordType.EXTERNAL)).thenReturn(List.of(
+            new MaintenanceVisitRow(VEHICLE, LocalDate.parse("2026-01-01"), t, 1),
+            new MaintenanceVisitRow(VEHICLE, null, t.plusDays(90), 9),                       // 외부 기록만 있는 방문
+            new MaintenanceVisitRow(VEHICLE, LocalDate.parse("2026-03-01"), t, 3),            // 같은 날 · 같은 저장 시각 → id 큰 쪽이 앞
+            new MaintenanceVisitRow(VEHICLE, LocalDate.parse("2026-03-01"), t, 5),
+            new MaintenanceVisitRow(VEHICLE, LocalDate.parse("2026-03-01"), t.plusHours(1), 2))); // 같은 날 · 늦게 저장 → 맨 앞
+
+        Map<Long, List<LocalDate>> result = service().findVisitDates(SHOP, List.of(VEHICLE, 99L));
+
+        assertThat(result.get(99L)).isEmpty();
+        assertThat(result.get(VEHICLE)).containsExactly(LocalDate.parse("2026-03-01"), LocalDate.parse("2026-03-01"),
+            LocalDate.parse("2026-03-01"), LocalDate.parse("2026-01-01"));
+        assertThat(service().findVisitDates(SHOP, List.of())).isEmpty();
+    }
+
+    @Test
     @DisplayName("findRecordsByVehicle: 점검 결과(inspectResult)와 메모를 그대로 싣는다 — 거절·주의 꼬리표 판정의 재료 (#110)")
     void findRecordsByVehicle_carriesInspectResultAndMemo() {
         MaintenanceRecord inspect = record(2, "b", 1, "2026-02-01", null, RecordType.INSPECT, "2026-02-01T10:00:00");
         ReflectionTestUtils.setField(inspect, "inspectResult", "CAUTION");
         ReflectionTestUtils.setField(inspect, "memo", "앞 타이어 마모");
         MaintenanceRecord replace = record(1, "a", 1, "2026-01-01", 1_000, RecordType.REPLACE, "2026-01-01T10:00:00");
-        when(repository.findByShopIdAndVehicleIdIn(SHOP, Set.of(VEHICLE))).thenReturn(List.of(inspect, replace));
+        when(repository.findRowsByVehicleIds(SHOP, Set.of(VEHICLE))).thenReturn(rows(inspect, replace));
 
         List<MaintenanceRecordRef> refs = service().findRecordsByVehicle(SHOP, List.of(VEHICLE)).get(VEHICLE);
 

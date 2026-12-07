@@ -70,7 +70,7 @@ public class RequestIdFilter extends OncePerRequestFilter {
         this.slowMs = slowMs;
     }
 
-    /** 요청 하나의 SQL 문장 수 기준. 기본 50(측정한 가장 무거운 API가 46). 넘으면 N+1·반복 조회를 의심한다. */
+    /** 요청 하나의 SQL 문장 수 기준. 기본 50(e3f77bb 측정에서 가장 많은 API — 리포트 — 가 39). 넘으면 N+1·반복 조회를 의심한다. */
     @Value("${chagok.observability.slow-sql-count:50}")
     void setSlowSqlCount(int slowSqlCount) {
         this.slowSqlCount = slowSqlCount;

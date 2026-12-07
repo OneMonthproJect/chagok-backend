@@ -150,6 +150,15 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    @DisplayName("500 문구는 롤백(08 0.2)과 맞게 「저장되었는지 확인」을 시키지 않는다 — 프론트 기본 문구와 같음 (#280)")
+    void internalErrorMessageDoesNotAskToCheckSaved() throws Exception {
+        mvc.perform(get("/probe/boom"))
+            .andExpect(status().isInternalServerError())
+            .andExpect(jsonPath("$.error.message").value("일시적인 오류가 발생했습니다. 입력한 내용은 그대로 있습니다."));
+        assertThat(ErrorCode.INTERNAL_ERROR.message()).doesNotContain("저장되었는지");
+    }
+
+    @Test
     @DisplayName("Accept가 JSON이 아니어도(406 상황) 오류는 JSON 공통 응답으로 나가고 원래 상태 코드를 지킨다 (#17)")
     void errorBodyIgnoresAcceptHeader() throws Exception {
         // 처리기가 응답을 쓰지 못해 /error로 넘어가면 보안 필터가 403으로 바꾼다 — Content-Type을 고정해 협상에서 빠진다

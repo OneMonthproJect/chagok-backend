@@ -140,6 +140,8 @@ pr-check는 여기에 더해 **비밀값**(`.github/scripts/secret-scan.sh`)과 
 | 이름 | 예 | 설명 |
 |---|---|---|
 | `CHAGOK_CORS_ALLOWED_ORIGINS` | `https://admin.chagok.example,http://localhost:5173` | 다른 출처 화면에 API를 열 때만(08 0.1 CORS). 비우면 CORS를 켜지 않는다(화면은 같은 출처·Vite 프록시). 출처는 「스킴://호스트(:포트)」를 쉼표로, 경로·끝 슬래시 없이. `*`·와일드카드·`null`이나 모양이 틀린 값이면 **서버가 뜨지 않는다** |
+| `CHAGOK_OBSERVABILITY_SLOW_REQUEST_MS` | `1000` | 요청 끝 로그의 느린 요청 기준(ms). 넘으면 같은 줄을 WARN·`SLOW`로 남긴다. 기본 1000 |
+| `CHAGOK_OBSERVABILITY_SLOW_SQL_COUNT` | `50` | 요청 하나의 SQL 문장 수 기준. 넘으면 WARN·`SLOW`. 로그 끝의 `sql=N`은 Hibernate가 보낸 문장 수. 기본 50 |
 
 공개 레포이므로 실제 값은 어디에도 커밋하지 않습니다. `dbTest`도 앱을 띄우므로 `JWT_SECRET`이 필요합니다.
 

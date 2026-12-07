@@ -47,7 +47,7 @@ server:
 chagok:
   jwt:
     secret: ${JWT_SECRET}
-  # 요청 끝 로그의 느린 요청 기준 (백엔드 개선 스터디 영역 5). 넘으면 같은 줄을 WARN·SLOW로 남긴다. 환경변수로 바꾼다(예: CHAGOK_OBSERVABILITY_SLOW_REQUEST_MS)
+  # 요청 끝 로그의 느린 요청 기준 (#298). 넘으면 같은 줄을 WARN·SLOW로 남긴다. 환경변수로 바꾼다(예: CHAGOK_OBSERVABILITY_SLOW_REQUEST_MS)
   observability:
     slow-request-ms: 1000   # 처리 시간(ms)
     slow-sql-count: 50      # 요청 하나의 SQL 문장 수

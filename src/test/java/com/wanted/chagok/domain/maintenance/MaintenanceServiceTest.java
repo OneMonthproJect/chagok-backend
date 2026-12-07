@@ -73,7 +73,7 @@ class MaintenanceServiceTest {
             java.time.Clock.fixed(java.time.Instant.parse("2026-11-25T03:00:00Z"), java.time.ZoneId.of("Asia/Seoul")));
     }
 
-    /** findRecordsByVehicle은 엔티티 대신 칸만 읽는다(영역 1) — 같은 기록을 저장소가 돌려주는 행 모양으로 바꾼다. */
+    /** findRecordsByVehicle은 엔티티 대신 칸만 읽는다(#298) — 같은 기록을 저장소가 돌려주는 행 모양으로 바꾼다. */
     private static List<MaintenanceRecordRow> rows(MaintenanceRecord... records) {
         return java.util.Arrays.stream(records)
             .map(r -> new MaintenanceRecordRow(r.getId(), r.getVehicleId(), r.getServiceItemId(), r.getRecordDate(), r.getMileage(),
@@ -468,7 +468,7 @@ class MaintenanceServiceTest {
     }
 
     @Test
-    @DisplayName("(영역 1) findVisitDates: 방문 집계 행에서 외부만 있는 방문(방문일 null)은 빼고, 방문일 → 저장 시각 → 마지막 기록 id 내림차순. 기록 없는 차량은 빈 목록")
+    @DisplayName("findVisitDates: 방문 집계 행에서 외부만 있는 방문(방문일 null)은 빼고, 방문일 → 저장 시각 → 마지막 기록 id 내림차순. 기록 없는 차량은 빈 목록")
     void findVisitDates_fromVisitRows() {
         LocalDateTime t = LocalDateTime.parse("2026-03-01T10:00:00");
         when(repository.findVisitRows(SHOP, Set.of(VEHICLE, 99L), RecordType.EXTERNAL)).thenReturn(List.of(

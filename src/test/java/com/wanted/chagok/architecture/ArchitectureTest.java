@@ -144,7 +144,7 @@ class ArchitectureTest {
     /**
      * 도메인 사이 계약(Port)인 {@code api}는 값(record·enum·인터페이스)만 주고받는다. {@code api}가 Entity·Repository를 쓰면 다른 도메인이
      * api를 거쳐 Entity를 받게 되어(지연 로딩·변경 감지까지 같이 넘어감) "다른 도메인은 ID 참조 + api"가 무너진다. 지금 위반은 0이고, 이 규칙은
-     * 그 상태를 지킨다 (개선 스터디 2회차 영역 8, CONVENTIONS 1장 1번·3장).
+     * 그 상태를 지킨다 (#298, CONVENTIONS 1장 1번·3장).
      */
     @Test
     void api는_Entity와_Repository를_쓰지_않는다() {

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # =====================================================================
-# 차곡 백엔드 이미지 (개선 스터디 2회차 영역 4 컨테이너화) — 선택 사용. 팀원 개발 환경(bootRun·build·dbTest)은 Docker 없이 그대로다.
+# 차곡 백엔드 이미지 (#298) — 선택 사용. 팀원 개발 환경(bootRun·build·dbTest)은 Docker 없이 그대로다.
 #   빌드:  docker build -t chagok-backend:study .
 #   실행:  docker run --rm -p 8080:8080 --env-file <값 파일> chagok-backend:study
 #          (DB_URL·DB_USERNAME·DB_PASSWORD·JWT_SECRET 필수. 값은 이미지에 넣지 않고 실행할 때만 넣는다)

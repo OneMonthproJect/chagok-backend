@@ -520,7 +520,7 @@ public class MaintenanceService implements MaintenanceReader {
         Set<Long> ids = vehicleIds.stream().filter(Objects::nonNull).collect(Collectors.toSet());
         Map<Long, List<MaintenanceRecordRef>> result = new HashMap<>();
         ids.forEach(id -> result.put(id, new ArrayList<>()));
-        // 엔티티 대신 칸만 읽는다(영역 1). 정렬·변환은 엔티티로 읽던 때와 같다
+        // 엔티티 대신 칸만 읽는다(#298). 정렬·변환은 엔티티로 읽던 때와 같다
         records.findRowsByVehicleIds(shopId, ids).stream()
             .sorted(Comparator.comparing(MaintenanceRecordRow::recordDate)
                 .thenComparing(MaintenanceRecordRow::createdAt)
@@ -571,7 +571,7 @@ public class MaintenanceService implements MaintenanceReader {
         Set<Long> ids = vehicleIds.stream().filter(Objects::nonNull).collect(Collectors.toSet());
         Map<Long, List<LocalDate>> result = new HashMap<>();
         ids.forEach(id -> result.put(id, List.of()));
-        // 방문 판정은 countVisits의 VisitGroup과 같은 정의를 DB 집계로 한다(방문 한 건당 한 행, 영역 1):
+        // 방문 판정은 countVisits의 VisitGroup과 같은 정의를 DB 집계로 한다(방문 한 건당 한 행, #298):
         // 외부 기록만 있는 방문은 방문일이 null이라 뺀다(05 POL-45). 정렬은 visitsNewestFirst와 같다(방문일 → 저장 시각 → 마지막 기록 id, 모두 내림차순)
         records.findVisitRows(shopId, ids, RecordType.EXTERNAL).stream()
             .filter(v -> v.visitDate() != null)
@@ -589,12 +589,6 @@ public class MaintenanceService implements MaintenanceReader {
         return new MaintenanceRecordRef(r.id(), r.vehicleId(), r.serviceItemId(), r.recordDate(),
             r.mileage(), r.recordType().name(), r.recordType().resetsCycle(), r.createdAt(), r.memo(),
             r.inspectResult());
-    }
-
-    private static MaintenanceRecordRef toRecordRef(MaintenanceRecord r) {
-        return new MaintenanceRecordRef(r.getId(), r.getVehicleId(), r.getServiceItemId(), r.getRecordDate(),
-            r.getMileage(), r.getRecordType().name(), r.getRecordType().resetsCycle(), r.getCreatedAt(), r.getMemo(),
-            r.getInspectResult());
     }
 
     /** {@code visit_key}로 묶어 최신순: visitDate 내림차순, 같으면 나중에 저장한 방문 먼저 (08 11). */

@@ -263,7 +263,7 @@ class LoginAttemptLimiterTest {
             Duration.ofMinutes(1), 10)).isInstanceOf(IllegalArgumentException.class);
     }
 
-    // ---- 개선 스터디 2회차 영역 3: 커버리지 리포트에서 한 번도 실행되지 않은 분기(설정값 4종, IP 없음, IP 표가 가득 참)를 시험으로 고정한다 ----
+    // ---- #298: 커버리지 리포트에서 한 번도 실행되지 않은 분기(설정값 6종, IP 없음, IP 표가 가득 참)를 시험으로 고정한다 ----
 
     @Test
     @DisplayName("설정값 여섯 개 각각: 0·음수·빈 값이면 서버가 뜨지 않는다 (하나만 빠져도 그 제한이 꺼질 수 있으므로 하나씩 본다)")

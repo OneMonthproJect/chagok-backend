@@ -24,13 +24,10 @@ public interface MaintenanceRecordRepository extends JpaRepository<MaintenanceRe
      */
     List<MaintenanceRecord> findByShopIdAndVehicleIdAndVisitKey(long shopId, long vehicleId, String visitKey);
 
-    /** 차량 여러 대의 기록을 한 번에 (MaintenanceReader.findRecordsByVehicle, N+1 방지). */
-    List<MaintenanceRecord> findByShopIdAndVehicleIdIn(long shopId, Collection<Long> vehicleIds);
-
     /**
-     * {@link #findByShopIdAndVehicleIdIn}과 같은 행을 엔티티 대신 필요한 칸만 읽는다 (MaintenanceReader.findRecordsByVehicle).
-     * 읽기 전용 화면(재점검 대상·홈·운영 분석)이 정비소 기록 전부를 읽는 경로라 엔티티 생성·영속성 컨텍스트 등록을 하지 않는다(영역 1).
-     * 결과는 record(생성자 식)로 받는다 — 인터페이스 프로젝션은 행마다 프록시를 만들어 수만 행에서 오히려 느렸다(실측, 개선 스터디 트러블슈팅).
+     * 차량 여러 대의 기록을 한 번에, 엔티티 대신 필요한 칸만 읽는다 (MaintenanceReader.findRecordsByVehicle, N+1 방지).
+     * 읽기 전용 화면(재점검 대상·홈·운영 분석)이 정비소 기록 전부를 읽는 경로라 엔티티 생성·영속성 컨텍스트 등록을 하지 않는다(#298).
+     * 결과는 record(생성자 식)로 받는다 — 인터페이스 프로젝션은 행마다 프록시를 만들어 수만 행에서 오히려 느렸다(#298 측정).
      */
     @Query("""
         select new com.wanted.chagok.domain.maintenance.repository.MaintenanceRecordRow(

@@ -61,7 +61,7 @@ class RequestIdFilterTest {
     }
 
     @Test
-    @DisplayName("(영역 5) 요청 끝 로그에 그 요청의 SQL 문장 수(sql=N)가 붙고, 문장 내용은 남지 않는다")
+    @DisplayName("요청 끝 로그에 그 요청의 SQL 문장 수(sql=N)가 붙고, 문장 내용은 남지 않는다")
     void accessLogHasSqlCount(CapturedOutput output) throws Exception {
         SqlStatementCounter inspector = new SqlStatementCounter();
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/home");
@@ -75,7 +75,7 @@ class RequestIdFilterTest {
     }
 
     @Test
-    @DisplayName("(영역 5) SQL 문장 수가 기준 이상이면 같은 줄을 WARN·SLOW로 남긴다. 요청 밖 문장은 세지 않는다")
+    @DisplayName("SQL 문장 수가 기준 이상이면 같은 줄을 WARN·SLOW로 남긴다. 요청 밖 문장은 세지 않는다")
     void slowRequestByStatementCount(CapturedOutput output) throws Exception {
         RequestIdFilter strict = new RequestIdFilter();
         strict.setSlowSqlCount(3);

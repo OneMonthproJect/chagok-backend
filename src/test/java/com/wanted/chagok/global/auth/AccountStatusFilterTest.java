@@ -101,7 +101,7 @@ class AccountStatusFilterTest {
         assertThat(run("POST", "/api/me/terms-agreement").passed()).isFalse();
     }
 
-    /** 앱을 컨텍스트 경로(예: /chagok) 아래에 둘 때. 개선 스터디 2회차 영역 3: 커버리지 리포트에서 이 분기(pathOf)가 한 번도 실행되지 않았다. */
+    /** 앱을 컨텍스트 경로(예: /chagok) 아래에 둘 때. #298: 커버리지 리포트에서 이 분기(pathOf)가 한 번도 실행되지 않았다. */
     private Result runUnderContext(String method, String uri) throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest(method, uri);
         request.setContextPath("/chagok");

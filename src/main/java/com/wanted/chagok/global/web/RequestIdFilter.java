@@ -24,7 +24,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *   <li>요청 끝 한 줄: 메서드·경로·상태·처리 시간. <b>쿼리스트링은 남기지 않는다</b>(검색어에 연락처·이름이 들어감, 05 POL-38),
  *       {@code Authorization} 헤더도 남기지 않는다</li>
  *   <li>응답 헤더로 내보내지 않는다(08에 없음)</li>
- *   <li>(개선 스터디 영역 5) 끝 줄에 그 요청의 SQL 문장 수 {@code sql=N}을 붙인다({@link SqlStatementCounter}, 개수만 — 내용은 남기지 않음).
+ *   <li>끝 줄에 그 요청의 SQL 문장 수 {@code sql=N}을 붙인다({@link SqlStatementCounter}, 개수만 — 내용은 남기지 않음).
  *       기준 시간·문장 수를 넘으면 같은 줄을 WARN과 {@code SLOW}로 남긴다</li>
  * </ul>
  *

@@ -22,7 +22,7 @@ public enum ErrorCode {
     INVALID_STATUS_TRANSITION(HttpStatus.CONFLICT, "지금 상태에서는 할 수 없는 변경입니다."),
     CONFLICT(HttpStatus.CONFLICT, "이미 사용 중인 값입니다."),
     CONCURRENT_MODIFICATION(HttpStatus.CONFLICT, "다른 직원이 먼저 수정했습니다. 최신 내용을 다시 불러와 주세요."),
-    // 500이면 그 요청의 변경은 모두 되돌려져 저장되지 않았다(08 0.2, 05 POL-122). 「저장되었는지 확인」은 응답 없음(POL-125)의 처리라 쓰지 않는다(#280).
+    // 08 0.2대로 서버는 500이면 그 요청의 변경을 되돌린다(05 POL-122). 「저장되었는지 확인」은 응답 없음(POL-125)의 처리라 쓰지 않는다(#280).
     // 문구는 프론트 기본 문구(chagok-frontend shared/api/client.ts DEFAULT_MESSAGES.INTERNAL_ERROR)와 같다.
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 입력한 내용은 그대로 있습니다."),
 

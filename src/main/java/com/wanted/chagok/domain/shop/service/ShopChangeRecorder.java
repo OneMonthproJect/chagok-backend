@@ -6,7 +6,7 @@ import java.util.Objects;
 import org.springframework.stereotype.Component;
 
 /**
- * 사업장정보 변경 이력 한 곳 (P2-E1 계약 4장): 68·70·71·72(직원)가 바꾼 칸마다 한 행(관리자 54는 chagok-docs#349 결정 뒤). 값이 같으면 남기지 않는다.
+ * 사업장정보 변경 이력 한 곳 (P2-E1 계약 4장): 68·70·71·72(직원)와 관리자 54(D-104, {@code ADMIN})가 바꾼 칸마다 한 행. 값이 같으면 남기지 않는다.
  * 호출한 쪽 트랜잭션에서 저장한다(저장이 실패하면 이력도 남지 않는다).
  */
 @Component
@@ -30,8 +30,22 @@ class ShopChangeRecorder {
      * 이력에는 값 대신 이전 null · 이후 「변경됨」만 남긴다. 열람 범위가 정해지면 다시 본다.
      */
     void byStaffMasked(long shopId, long staffId, String field, String before, String after) {
+        recordMasked(shopId, ShopChangeLog.STAFF, staffId, field, before, after);
+    }
+
+    /** 관리자 54 (D-104): {@code actorId}는 토큰의 {@code platform_admin.id}. */
+    void byAdmin(long shopId, long adminId, String field, String before, String after) {
+        record(shopId, ShopChangeLog.ADMIN, adminId, field, before, after);
+    }
+
+    /** 관리자 54의 사업자등록번호 (D-104): 68과 같이 값 대신 「변경됨」만. */
+    void byAdminMasked(long shopId, long adminId, String field, String before, String after) {
+        recordMasked(shopId, ShopChangeLog.ADMIN, adminId, field, before, after);
+    }
+
+    private void recordMasked(long shopId, String actorType, long actorId, String field, String before, String after) {
         if (!Objects.equals(before, after)) {
-            repository.save(ShopChangeLog.of(shopId, ShopChangeLog.STAFF, staffId, field, null, MASKED));
+            repository.save(ShopChangeLog.of(shopId, actorType, actorId, field, null, MASKED));
         }
     }
 

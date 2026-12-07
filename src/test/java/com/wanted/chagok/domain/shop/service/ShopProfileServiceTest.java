@@ -51,7 +51,7 @@ class ShopProfileServiceTest {
     private final ShopChangeRecorder recorder = mock(ShopChangeRecorder.class);
     private final Clock clock = Clock.fixed(Instant.parse("2026-12-04T01:00:00Z"), ZoneId.of("Asia/Seoul"));
     private final ShopProfileService service = new ShopProfileService(shopRepository, hoursService, lookupService, recorder,
-        mock(EntityManager.class), clock);
+        new BrnDuplicateCheck(shopRepository), mock(EntityManager.class), clock);
     private Shop shop;
 
     @BeforeEach
@@ -105,11 +105,15 @@ class ShopProfileServiceTest {
     }
 
     @Test
-    @DisplayName("68 다른 정비소에 등록된 BRN(하이픈 빼고 비교)이면 409 CONFLICT — 상태조회 전, 저장 없음")
+    @DisplayName("68 다른 정비소에 등록된 BRN(하이픈 빼고 비교)이면 409 CONFLICT + fieldErrors brn(32·54와 같은 검사, D-104) — 상태조회 전, 저장 없음")
     void duplicateBrnIsConflict() {
         when(shopRepository.existsByBrnAndIdNot("9876543210", SHOP)).thenReturn(true);
         assertThatThrownBy(() -> service.update(OWNER, request("987-65-43210", 0)))
-            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.CONFLICT));
+            .isInstanceOfSatisfying(BusinessException.class, e -> {
+                assertThat(e.code()).isEqualTo(ErrorCode.CONFLICT);
+                assertThat(e.fieldErrors()).extracting(f -> f.field() + ":" + f.reason())
+                    .containsExactly("brn:다른 정비소에 등록된 사업자등록번호입니다.");
+            });
         verify(lookupService, never()).checkBusinessStatus(anyString());
         assertThat(shop.getOwnerName()).isNull();
     }

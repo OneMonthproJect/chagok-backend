@@ -113,6 +113,7 @@ class AuditEventsDbTest {
             jdbc.update("DELETE FROM service_item WHERE shop_id = ?", shop);
             jdbc.update("DELETE FROM terms_agreement WHERE shop_id = ?", shop);
             jdbc.update("DELETE FROM staff WHERE shop_id = ?", shop);
+            jdbc.update("DELETE FROM shop_change_log WHERE shop_id = ?", shop); // 54가 ADMIN 이력을 남긴다(D-104)
             jdbc.update("DELETE FROM shop WHERE id = ?", shop);
         }
         jdbc.update("DELETE FROM platform_admin WHERE id = ?", adminId);
@@ -271,7 +272,7 @@ class AuditEventsDbTest {
     void adminWrites() throws Exception {
         String admin = "Bearer " + TestJwts.sign(secret, TestJwts.admin(adminId, later));
         String opened = call(post("/api/admin/shops").contentType(MediaType.APPLICATION_JSON).content(
-            "{\"name\":\"개설" + suffix + "\",\"phone\":\"02-123-4567\",\"brn\":\"123-45-67890\",\"shopAddress\":\"서울\","
+            "{\"name\":\"개설" + suffix + "\",\"phone\":\"02-123-4567\",\"brn\":\"" + com.wanted.chagok.domain.shop.TestBrns.unique() + "\",\"shopAddress\":\"서울\","
                 + "\"owner\":{\"loginId\":\"so_" + suffix + "\",\"name\":\"새사장\",\"temporaryPassword\":\"" + TEMP + "\"}}"), admin, 200);
         long shopId = ((Number) JsonPath.read(opened, "$.data.shopId")).longValue();
         long ownerId = ((Number) JsonPath.read(opened, "$.data.ownerStaffId")).longValue();
@@ -281,7 +282,7 @@ class AuditEventsDbTest {
         call(post("/api/admin/shops/" + shopId + "/owner-password-reset").contentType(MediaType.APPLICATION_JSON)
             .content("{\"temporaryPassword\":\"" + TEMP + "\"}"), admin, 200);
         call(patch("/api/admin/shops/" + shopId).contentType(MediaType.APPLICATION_JSON).content(
-            "{\"name\":\"수정" + suffix + "\",\"phone\":\"02-765-4321\",\"brn\":\"098-76-54321\",\"shopAddress\":\"부산\"}"), admin, 200);
+            "{\"name\":\"수정" + suffix + "\",\"phone\":\"02-765-4321\",\"brn\":\"" + com.wanted.chagok.domain.shop.TestBrns.unique() + "\",\"shopAddress\":\"부산\",\"version\":0}"), admin, 200);
 
         String actor = "actor=admin:" + adminId + " role=ADMIN shop=-";
         assertThat(lines()).containsExactly(

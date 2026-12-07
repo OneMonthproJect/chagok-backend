@@ -28,8 +28,11 @@ public interface ShopRepository extends JpaRepository<Shop, Long> {
     Optional<Shop> lockForShare(@Param("id") Long id);
 
     /**
-     * 사업자등록번호 중복(chagok-docs#349, 사용자 결정 2026-12-04): 자기 정비소를 뺀 다른 정비소에 같은 번호가 있는가. 비교 값은 저장 형식과 같은
-     * 숫자 10자리다. 빈 값({@code ''}, V2 이전 정비소)은 호출하는 쪽이 넘기지 않는다.
+     * 사업자등록번호 중복(D-104, chagok-docs#349): 자기 정비소를 뺀 다른 정비소에 같은 번호가 있는가(54·68). 비교 값은 저장 형식과 같은
+     * 숫자 10자리다. 빈 값({@code ''}, V2 이전 정비소)은 호출하는 쪽({@code BrnDuplicateCheck})이 넘기지 않는다.
      */
     boolean existsByBrnAndIdNot(String brn, Long id);
+
+    /** 사업자등록번호 중복(D-104): 새 정비소(32)는 아직 id가 없어 모든 정비소와 비교한다. */
+    boolean existsByBrn(String brn);
 }

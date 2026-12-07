@@ -21,6 +21,8 @@ public interface ShopInfoRules {
     /** 사업자등록번호: 하이픈을 뺀 뒤 숫자 10자리(체크섬 없음, D-73). 저장은 하이픈을 뺀 숫자({@code Shop}) */
     String BRN_PATTERN = "^$|^-*([0-9]-*){10}$";
     String BRN_FORMAT = "사업자등록번호는 숫자 10자리로 입력해 주세요.";
+    /** 다른 정비소에 같은 번호(D-104, 32·54·68 409 {@code CONFLICT}의 {@code fieldErrors} {@code brn}) */
+    String BRN_TAKEN = "다른 정비소에 등록된 사업자등록번호입니다.";
 
     /** 정비소 주소 1~200자 (07 3.2 {@code VARCHAR(200)}) */
     int ADDRESS_MAX = 200;

@@ -13,6 +13,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.hibernate.annotations.DynamicUpdate;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
@@ -105,14 +106,23 @@ public class Shop {
 
     /**
      * 정비소 정보 수정 (API 54, chagok-docs#301): 이름·연락처·사업자등록번호·주소 네 칸만 바꾼다. 상태·id·생성일·개설한 관리자는 그대로이고,
-     * 정지 정비소도 바꿀 수 있다. 형식 검증은 호출하는 쪽이 먼저 했다는 전제이고, 사업자등록번호는 32와 같이 하이픈을 뺀 숫자로 저장한다.
-     * 값이 모두 같으면 바뀌는 것이 없어 UPDATE도 나가지 않는다.
+     * 정지 정비소도 바꿀 수 있다. 형식·version·중복 확인은 호출하는 쪽이 행을 잠근 뒤 먼저 했다는 전제이고, 사업자등록번호는 32와 같이 하이픈을
+     * 뺀 숫자로 저장한다. 한 칸이라도 바뀌면 사업장정보 version을 올리고(D-104, 68과 같은 값), 모두 같으면 아무것도 바꾸지 않는다(UPDATE 없음).
+     *
+     * @return 바뀐 칸이 있었는가
      */
-    public void changeInfo(String name, String phone, String brn, String shopAddress) {
+    public boolean changeInfo(String name, String phone, String brn, String shopAddress) {
+        String digits = digitsOnly(brn);
+        if (Objects.equals(this.name, name) && Objects.equals(this.phone, phone) && Objects.equals(digitsOnly(this.brn), digits)
+            && Objects.equals(this.shopAddress, shopAddress)) {
+            return false;
+        }
         this.name = name;
         this.phone = phone;
-        this.brn = digitsOnly(brn);
+        this.brn = digits;
         this.shopAddress = shopAddress;
+        this.profileVersion++;
+        return true;
     }
 
     /**

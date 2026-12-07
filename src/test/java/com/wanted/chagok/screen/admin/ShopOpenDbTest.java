@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.wanted.chagok.domain.shop.TestBrns;
 import com.wanted.chagok.global.auth.TestShopProfile;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import java.nio.charset.StandardCharsets;
@@ -53,6 +54,8 @@ class ShopOpenDbTest {
     private jakarta.persistence.EntityManager em;
 
     private final String suffix = UUID.randomUUID().toString().substring(0, 8);
+    // D-104: 커밋하는 다른 DB 시험이 남긴 정비소와 겹치지 않는 번호
+    private final String brn = TestBrns.unique();
 
     private String body(String loginId, String brn) {
         return """
@@ -73,7 +76,7 @@ class ShopOpenDbTest {
         long adminId = insertAdmin();
 
         String response = mvc.perform(post("/api/admin/shops").header("Authorization", adminToken())
-                .contentType(MediaType.APPLICATION_JSON).content(body(ownerLogin, " 123-45-67890 ")))
+                .contentType(MediaType.APPLICATION_JSON).content(body(ownerLogin, " " + TestBrns.hyphenated(brn) + " ")))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.success").value(true))
             .andExpect(jsonPath("$.data.shopId").isNumber())
@@ -86,7 +89,7 @@ class ShopOpenDbTest {
         Map<String, Object> shop = jdbc.queryForMap("SELECT name, phone, status, brn, shop_address, created_by_admin_id, created_at FROM shop WHERE id = ?", shopId);
         assertThat(shop.get("name")).isEqualTo("새길" + suffix);
         assertThat(shop.get("status")).isEqualTo("ACTIVE");
-        assertThat(shop.get("brn")).isEqualTo("1234567890"); // 하이픈·앞뒤 공백 없이 숫자 10자리
+        assertThat(shop.get("brn")).isEqualTo(brn); // 하이픈·앞뒤 공백 없이 숫자 10자리
         assertThat(shop.get("shop_address")).isEqualTo("서울시 새길구 새길로 1");
         assertThat(shop.get("created_at")).isNotNull();
         assertThat(((Number) shop.get("created_by_admin_id")).longValue()).isEqualTo(adminId); // 개설한 서비스 관리자(토큰의 adminId)
@@ -118,7 +121,7 @@ class ShopOpenDbTest {
         String ownerLogin = "own_" + suffix;
         String admin = adminToken();
         mvc.perform(post("/api/admin/shops").header("Authorization", admin)
-                .contentType(MediaType.APPLICATION_JSON).content(body(ownerLogin, "1234567890")))
+                .contentType(MediaType.APPLICATION_JSON).content(body(ownerLogin, brn)))
             .andExpect(status().isOk());
 
         String loginBody = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
@@ -181,11 +184,11 @@ class ShopOpenDbTest {
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
             String token = "Bearer " + JsonPath.<String>read(loginBody, "$.data.accessToken");
             mvc.perform(post("/api/admin/shops").header("Authorization", token)
-                    .contentType(MediaType.APPLICATION_JSON).content(body("own_" + suffix, "1234567890")))
+                    .contentType(MediaType.APPLICATION_JSON).content(body("own_" + suffix, brn)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
         }
-        mvc.perform(post("/api/admin/shops").contentType(MediaType.APPLICATION_JSON).content(body("own_" + suffix, "1234567890")))
+        mvc.perform(post("/api/admin/shops").contentType(MediaType.APPLICATION_JSON).content(body("own_" + suffix, brn)))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.error.code").value("AUTH_REQUIRED"));
         em.flush();

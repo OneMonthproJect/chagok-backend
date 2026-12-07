@@ -1,6 +1,7 @@
 package com.wanted.chagok.domain.shop;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -447,7 +449,7 @@ class ShopAdminDbTest {
     }
 
     @Test
-    @DisplayName("D-104: 빈 값('')끼리는 중복이 아니고, 자기 정비소의 지금 번호는 다른 정비소에 같은 번호가 있어도 그대로 두고 저장된다")
+    @DisplayName("D-104: 빈 값('')끼리는 중복이 아니고, 다른 정비소 번호를 SQL로 넣어도 DB가 막으며(V11), 자기 번호는 그대로 두고 저장된다")
     void emptyBrnAndOwnBrnAreAllowed() throws Exception {
         String admin = adminToken();
         // A·B 둘 다 V2 이전처럼 빈 번호에서 시작 — B가 새 번호를 넣어도 A의 빈 값과 비교하지 않는다
@@ -456,10 +458,14 @@ class ShopAdminDbTest {
                 .content(infoBody("B정비소" + suffix, brn, 0)))
             .andExpect(status().isOk());
 
-        // 옛 데이터로 A에 같은 번호가 이미 있어도(중복 금지 전 상태), A는 그 번호를 그대로 두고 다른 칸을 고칠 수 있다
-        jdbc.update("UPDATE shop SET brn = ? WHERE id = ?", brn, shopA);
+        // V11부터 다른 정비소와 같은 번호는 DB가 막는다(옛 중복 데이터는 V11 적용 전에 정리) — SQL로 직접 넣어도 1062
+        assertThatThrownBy(() -> jdbc.update("UPDATE shop SET brn = ? WHERE id = ?", brn, shopA))
+            .isInstanceOf(DuplicateKeyException.class);
+        // A는 자기 번호를 그대로 두고 다른 칸을 고칠 수 있다(자기 행은 중복이 아니다)
+        String brnA = TestBrns.unique();
+        jdbc.update("UPDATE shop SET brn = ? WHERE id = ?", brnA, shopA);
         mvc.perform(patch("/api/admin/shops/" + shopA).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
-                .content(infoBody("새이름" + suffix, TestBrns.hyphenated(brn), 0)))
+                .content(infoBody("새이름" + suffix, TestBrns.hyphenated(brnA), 0)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.name").value("새이름" + suffix))
             .andExpect(jsonPath("$.data.version").value(1));

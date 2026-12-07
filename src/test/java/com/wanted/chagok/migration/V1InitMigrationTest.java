@@ -304,7 +304,9 @@ class V1InitMigrationTest {
             Map.entry("uk_shop_closure_shop_id_closure_date", "shop_closure(shop_id,closure_date)"),
             // V8 연락 연결 (#233): 연락 하나에 예약 하나 (NULL은 여러 개 가능), 복합 FK의 부모 키
             Map.entry("uk_reservation_contact_log_id", "reservation(contact_log_id)"),
-            Map.entry("uk_contact_log_shop_id_id", "contact_log(shop_id,id)"))));
+            Map.entry("uk_contact_log_shop_id_id", "contact_log(shop_id,id)"),
+            // V11 (DB 스터디 2회차): 사업자등록번호 DB 보장(D-104)
+            Map.entry("uk_shop_brn_key", "shop(brn_key)"))));
         assertThat(actualUniques.values().stream().filter(v -> v.endsWith("(shop_id,id)")))
             .containsExactlyInAnyOrder("staff(shop_id,id)", "customer(shop_id,id)", "service_item(shop_id,id)",
                 "vehicle(shop_id,id)", "maintenance_record(shop_id,id)", "reservation(shop_id,id)", "part(shop_id,id)",
@@ -507,7 +509,9 @@ class V1InitMigrationTest {
             Map.entry("shop", List.of("id", "name", "phone", "status", "created_by_admin_id", "created_at",
                 "brn", "shop_address",
                 // V8 사업장정보 (#232): 대표자·version 두 개·운영시간 적용 시작일·필수정보 완료 시각
-                "owner_name", "owner_phone", "profile_version", "hours_version", "hours_effective_from", "profile_completed_at")),
+                "owner_name", "owner_phone", "profile_version", "hours_version", "hours_effective_from", "profile_completed_at",
+                // V11 (DB 스터디 2회차): 사업자등록번호 중복을 DB가 막는 생성 칼럼 NULLIF(brn, '')
+                "brn_key")),
             Map.entry("staff", List.of("id", "shop_id", "login_id", "password_hash", "name", "role",
                 "password_change_required", "created_at", "active")),
             // V2: customer·vehicle에 version

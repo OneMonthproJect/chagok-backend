@@ -16,6 +16,7 @@ import java.util.List;
  * @param reservedAt 분이 00·30, 초 00 (R1), 날짜 ≥ 오늘 (R2) — service
  * @param purpose    예약 목적. 없으면 항목 없음·기타 아님·메모 없음
  * @param assigneeId 담당 정비사. 그 정비소의 사장·정비사여야 한다(없음·남의 것은 400, R20·X13) — service
+ * @param slotCount  (D-21 개정, 선택) 소요 30분 칸 수 1~4. null이면 1. 범위·24:00은 service(400 field slotCount, R33)
  * @param contactLogId (P2-E2 3단계, 선택) 이 예약을 정한 「예약함」 연락 기록. 같은 정비소·이 차량 고객·결과 RESERVED·아직 연결 안 됨이어야 한다(아니면 400 field contactLogId)
  */
 public record ReservationCreateRequest(
@@ -27,11 +28,17 @@ public record ReservationCreateRequest(
         Purpose purpose,
         @NotNull(message = "필수 입력입니다.")
         Long assigneeId,
-        Long contactLogId) {
+        Long contactLogId,
+        Integer slotCount) {
 
     /** 연락 연결 없이(기존 호출·시험) */
     public ReservationCreateRequest(Long vehicleId, LocalDateTime reservedAt, Purpose purpose, Long assigneeId) {
-        this(vehicleId, reservedAt, purpose, assigneeId, null);
+        this(vehicleId, reservedAt, purpose, assigneeId, null, null);
+    }
+
+    /** 소요 칸 없이(1칸, V9 전 호출·시험) */
+    public ReservationCreateRequest(Long vehicleId, LocalDateTime reservedAt, Purpose purpose, Long assigneeId, Long contactLogId) {
+        this(vehicleId, reservedAt, purpose, assigneeId, contactLogId, null);
     }
 
     /**

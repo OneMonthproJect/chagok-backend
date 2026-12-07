@@ -123,6 +123,19 @@ class ReservationBusinessHoursServiceTest {
     }
 
     @Test
+    @DisplayName("16 소요 칸(D-21 개정, R36): 칸마다 보고 가장 이른 걸린 칸의 이유 — 19:00 3칸에서 20:00 칸만 걸리면 400, 저장 없음")
+    void createOutsideHoursAtLaterSlot() {
+        lenient().when(hours.findConflict(anyLong(), any())).thenReturn(Optional.empty());
+        when(hours.findConflict(SHOP, AT.plusMinutes(60))).thenReturn(Optional.of("OUTSIDE_HOURS"));
+
+        assertOutside(() -> service().create(SHOP, STAFF, new ReservationCreateRequest(VEHICLE, AT, null, STAFF, null, 3)), "OUTSIDE_HOURS");
+
+        verify(hours).findConflict(SHOP, AT);
+        verify(hours).findConflict(SHOP, AT.plusMinutes(30));
+        verify(repository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("16: 잠금 순서는 차량 → 정비소(공유) → 검사 → 직원 (70·71과 교착 없이 줄 서기)")
     void createLockOrder() {
         when(repository.save(any(Reservation.class))).thenAnswer(inv -> {
@@ -214,5 +227,60 @@ class ReservationBusinessHoursServiceTest {
 
         verify(hours, never()).findConflict(anyLong(), any());
         verify(hours, never()).lockForBooking(anyLong());
+    }
+
+    // 기존 예약 11-26 10:00 1칸 — 칸 수만 바꾸는 19(D-21 개정)
+    private static final LocalDateTime EXISTING_AT = LocalDateTime.of(2026, 11, 26, 10, 0);
+
+    private static ReservationUpdateRequest slotsOnly(int slotCount) {
+        return new ReservationUpdateRequest(0, null, null, null, null, slotCount);
+    }
+
+    @Test
+    @DisplayName("19 칸 수만(D-21 개정, R36): 늘린 뒤 칸이 운영시간에 걸리면 400 + reason, 차량·직원 잠금 전이고 칸 수·version 그대로")
+    void updateSlotsOnlyLaterSlotOutside() {
+        Reservation r = existing();
+        lenient().when(hours.findConflict(anyLong(), any())).thenReturn(Optional.empty());
+        when(hours.findConflict(SHOP, EXISTING_AT.plusMinutes(60))).thenReturn(Optional.of("OUTSIDE_HOURS"));
+
+        assertOutside(() -> service().update(ReservationTestStaff.owner(SHOP), RES_ID, slotsOnly(3)), "OUTSIDE_HOURS");
+
+        verify(customerWriter, never()).getOwnedVehicleForVisit(anyLong(), anyLong());
+        verify(staffReader, never()).lockForAssignment(anyLong(), anyLong());
+        assertThat(r.getSlotCount()).isEqualTo(1);
+        assertThat(r.getVersion()).isZero();
+    }
+
+    @Test
+    @DisplayName("19 칸 수만(D-21 개정): 칸마다 판정 → 차량 잠금 → 정비소 공유 잠금 → 칸마다 재확인 → 직원 잠금 순서, 날짜·같은 차량 검사 없음")
+    void updateSlotsOnlyLockOrder() {
+        Reservation r = existing();
+
+        service().update(ReservationTestStaff.owner(SHOP), RES_ID, slotsOnly(2));
+
+        InOrder order = inOrder(customerWriter, hours, staffReader);
+        order.verify(hours).findConflict(SHOP, EXISTING_AT);
+        order.verify(hours).findConflict(SHOP, EXISTING_AT.plusMinutes(30));
+        order.verify(customerWriter).getOwnedVehicleForVisit(SHOP, VEHICLE);
+        order.verify(hours).lockForBooking(SHOP);
+        order.verify(hours).findConflict(SHOP, EXISTING_AT);
+        order.verify(hours).findConflict(SHOP, EXISTING_AT.plusMinutes(30));
+        order.verify(staffReader).lockForAssignment(SHOP, STAFF);
+        verify(repository, never()).findByVehiclesAndStatusFrom(anyLong(), anyCollection(), any(), any());
+        assertThat(r.getSlotCount()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("19 칸 수만(D-21 개정): 담당이 비활성이어도 막지 않는다 — 활성 확인은 재배정할 때만(08 8.1 50)")
+    void updateSlotsOnlyInactiveAssignee() {
+        Reservation r = existing();
+        ReservationService service = service();
+        lenient().when(staffReader.findAssignees(SHOP)).thenReturn(List.of());
+
+        service.update(ReservationTestStaff.owner(SHOP), RES_ID, slotsOnly(2));
+
+        verify(staffReader, never()).requireActiveAssignee(anyLong(), anyLong());
+        verify(staffReader).lockForAssignment(SHOP, STAFF);
+        assertThat(r.getSlotCount()).isEqualTo(2);
     }
 }

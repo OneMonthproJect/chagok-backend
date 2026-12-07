@@ -28,6 +28,13 @@ public record ReservationDetail(
     List<Long> purposeItemIds,
     boolean purposeOther,
     String purposeMemo,
-    ReservationAssignee assignee
+    ReservationAssignee assignee,
+    int slotCount
 ) {
+    /** 소요 칸 1칸(V9 전 모양, 시험) */
+    public ReservationDetail(long reservationId, long vehicleId, LocalDateTime reservedAt, String status, boolean needsAction,
+                             int version, List<Long> purposeItemIds, boolean purposeOther, String purposeMemo,
+                             ReservationAssignee assignee) {
+        this(reservationId, vehicleId, reservedAt, status, needsAction, version, purposeItemIds, purposeOther, purposeMemo, assignee, 1);
+    }
 }

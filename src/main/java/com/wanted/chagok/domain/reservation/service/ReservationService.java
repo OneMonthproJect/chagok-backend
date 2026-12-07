@@ -17,6 +17,7 @@ import com.wanted.chagok.domain.reservation.api.ReservationDay;
 import com.wanted.chagok.domain.reservation.api.ReservationDetail;
 import com.wanted.chagok.domain.reservation.api.ReservationReader;
 import com.wanted.chagok.domain.reservation.api.ReservationRef;
+import com.wanted.chagok.domain.reservation.api.ReservationSlots;
 import com.wanted.chagok.domain.reservation.api.ReservationStat;
 import com.wanted.chagok.domain.reservation.api.ReservationSummary;
 import com.wanted.chagok.domain.reservation.dto.ReservationCorrectRequest;
@@ -218,7 +219,7 @@ public class ReservationService implements ReservationReader {
 
     private static ReservationStat toStat(Reservation r) {
         return new ReservationStat(r.getId(), r.getVehicleId(), r.getReservedAt(), r.getStatus().name(), r.getAssigneeStaffId(),
-            r.getCreatedAt(), r.getCanceledAt(), r.getCancelReason() == null ? null : r.getCancelReason().name(), r.getContactLogId());
+            r.getCreatedAt(), r.getCanceledAt(), r.getCancelReason() == null ? null : r.getCancelReason().name(), r.getContactLogId(), r.getSlotCount());
     }
 
     /** 담당 정비사의 유효 예약 중 가장 이른 것(API 50 K10). 유효 예약의 정의는 {@link #activeCandidates}와 같다. */
@@ -281,7 +282,7 @@ public class ReservationService implements ReservationReader {
             .toList();
         ReservationAssignee assignee = assigneeOf(assigneesByStaffId(shopId), r);
         return new ReservationDetail(r.getId(), r.getVehicleId(), r.getReservedAt(), r.getStatus().name(),
-            r.needsAction(LocalDateTime.now(clock)), r.getVersion(), itemIds, r.isPurposeOther(), r.getPurposeMemo(), assignee);
+            r.needsAction(LocalDateTime.now(clock)), r.getVersion(), itemIds, r.isPurposeOther(), r.getPurposeMemo(), assignee, r.getSlotCount());
     }
 
     /**
@@ -352,14 +353,14 @@ public class ReservationService implements ReservationReader {
                 r.getVehicleId(), vehicle.plateNumber(), vehicle.customerId(), vehicle.customerName(),
                 customerReader.maskPhone(vehicle.phone()),
                 purposeSummary(r, chosenByReservation.getOrDefault(r.getId(), List.of()), itemRefs),
-                assigneeOf(assignees, r)));
+                assigneeOf(assignees, r), r.getSlotCount()));
         }
         return new ReservationListResponse(from, to, items);
     }
 
     /**
      * API 16 예약 등록 (04 F-RSV-01, R1~R4·R15~R20·X4·X8·X11·X13). 08 16번의 순서: 차량 소유(404) → 입력 검증(30분 단위·항목·
-     * 담당, 400) → 날짜 ≥ 오늘(400) → 운영시간(400 OUTSIDE_BUSINESS_HOURS, P2-E1) → 같은 차량 유효 예약 1건(409) → 같은 담당·같은 시작 시각 유효 예약(409
+     * 담당, 400) → 날짜 ≥ 오늘(400) → 운영시간(400 OUTSIDE_BUSINESS_HOURS, P2-E1) → 같은 차량 유효 예약 1건(409) → 같은 담당·시간이 겹치는 유효 예약(D-21 개정, 409
      * {@code MECHANIC_SLOT_CONFLICT}) → 저장. 예약 행과 예약 목적 행은 한 트랜잭션이다.
      * P0-나머지부터 담당은 요청의 {@code assigneeId}이고 등록한 계정({@code staffId})은 등록자로만 남는다(D-51).
      *
@@ -377,6 +378,9 @@ public class ReservationService implements ReservationReader {
 
         LocalDateTime reservedAt = request.reservedAt();
         requireHalfHour(reservedAt);
+        // D-21 개정: 소요 칸 — 빼거나 null이면 1칸. 범위·24:00은 30분 단위 다음, 항목 앞(08 16 순서)
+        int slotCount = request.slotCount() == null ? ReservationSlots.DEFAULT_COUNT : request.slotCount();
+        requireValidSlotCount(reservedAt, slotCount);
         List<Long> itemIds = purposeItemIds(request.purpose());
         requireValidItems(shopId, itemIds);
         ReservationAssignee assignee = requireAssignee(shopId, request.assigneeId());
@@ -384,16 +388,16 @@ public class ReservationService implements ReservationReader {
         requireNotPastDate(reservedAt);
         // P2-E1: 형식 검사 뒤·409 검사 전. 차량 행은 위에서 이미 잠갔으므로 순서는 차량 → 정비소(공유) → 직원
         businessHours.lockForBooking(shopId);
-        requireWithinBusinessHours(shopId, reservedAt);
+        requireWithinBusinessHours(shopId, reservedAt, slotCount);
         lockStaffRows(shopId, assigneeId, staffId);
         requireActiveAssigneeLocked(shopId, assigneeId);
         requireNoActiveReservation(shopId, vehicleId, null);
-        requireNoSlotConflict(shopId, assigneeId, reservedAt, null);
+        requireNoSlotConflict(shopId, assigneeId, reservedAt, slotCount, null);
 
         ReservationCreateRequest.Purpose purpose = request.purpose();
         boolean other = purpose != null && Boolean.TRUE.equals(purpose.other());
         String memo = purpose == null ? null : purpose.memo();
-        Reservation created = Reservation.register(shopId, vehicleId, reservedAt, other, memo, assigneeId, staffId);
+        Reservation created = Reservation.register(shopId, vehicleId, reservedAt, slotCount, other, memo, assigneeId, staffId);
         if (request.contactLogId() != null) {
             created.linkContact(request.contactLogId());
         }
@@ -529,11 +533,19 @@ public class ReservationService implements ReservationReader {
         Reservation reservation = getOwned(shopId, reservationId);
         reservation.assertChangeable(request.version());
 
-        // 검증 순서는 등록(16)과 같다: 30분 단위 → 항목 → 담당 → 날짜
+        // 검증 순서는 등록(16)과 같다: 30분 단위 → 소요 칸 → 항목 → 담당 → 날짜
         LocalDateTime reservedAt = request.reservedAt();
         if (reservedAt != null) {
             requireHalfHour(reservedAt);
         }
+        // D-21 개정: 소요 칸 — null이면 그대로. 바꾼 뒤의 시작·칸 수로 범위·24:00을 본다(일시만 바꿔도 지금 칸 수로 24:00 확인)
+        int currentCount = reservation.getSlotCount();
+        int nextCount = request.slotCount() == null ? currentCount : request.slotCount();
+        LocalDateTime nextAt = reservedAt != null ? reservedAt : reservation.getReservedAt();
+        if (request.slotCount() != null || reservedAt != null) {
+            requireValidSlotCount(nextAt, nextCount);
+        }
+        boolean countChanged = nextCount != currentCount;
         ReservationCreateRequest.Purpose purpose = request.purpose();
         List<Long> itemIds = purpose == null || purpose.itemIds() == null ? null : purposeItemIds(purpose);
         if (itemIds != null) {
@@ -547,16 +559,20 @@ public class ReservationService implements ReservationReader {
                 newAssignee = requested;
             }
         }
-        if (newAssignee == null && !request.hasChangeExceptAssignee()) {
-            throw BusinessException.invalidField("assigneeId", "바뀐 항목이 없습니다. 지금 담당과 같습니다.");
+        if (newAssignee == null && !countChanged && !request.hasChangeExceptAssigneeAndSlot()) {
+            // 지금과 같은 담당·같은 칸 수만 보냄 — 바꾸는 것이 없다(R14). 담당을 보냈으면 그 필드, 아니면 slotCount(D-21 개정)
+            throw request.assigneeId() != null
+                ? BusinessException.invalidField("assigneeId", "바뀐 항목이 없습니다. 지금 담당과 같습니다.")
+                : BusinessException.invalidField("slotCount", "바뀐 항목이 없습니다. 지금 소요 시간과 같습니다.");
         }
         if (reservedAt != null) {
             requireNotPastDate(reservedAt);
         }
         // P2-E1: 일시가 바뀔 때만 운영시간을 본다 — 담당·메모만 고치는 변경은 걸린 예약을 정리할 수 있어야 하므로 막지 않는다(계약 기본값 2)
-        boolean hoursCheck = reservedAt != null && !reservedAt.equals(reservation.getReservedAt());
+        // D-21 개정: 칸 수가 바뀌어도 끝 시각이 바뀌므로 본다. 판정은 바뀐 뒤의 시작·칸 수로 칸마다
+        boolean hoursCheck = (reservedAt != null && !reservedAt.equals(reservation.getReservedAt())) || countChanged;
         if (hoursCheck) {
-            requireWithinBusinessHours(shopId, reservedAt);
+            requireWithinBusinessHours(shopId, nextAt, nextCount);
         }
         if (newAssignee != null) {
             // 근거: 08 19번·R24 — 마감 기준은 변경 전 예약 날짜(일시를 같이 보내도 바뀌기 전 날짜)
@@ -568,11 +584,11 @@ public class ReservationService implements ReservationReader {
         if (hoursCheck) {
             // 차량 행 잠금 뒤 정비소를 공유 잠금하고 다시 본다(등록과 같은 차량 → 정비소 → 직원 순서). 위 검사와 이 사이에 70·71이 커밋했을 때만 결과가 다르다
             businessHours.lockForBooking(shopId);
-            requireWithinBusinessHours(shopId, reservedAt);
+            requireWithinBusinessHours(shopId, nextAt, nextCount);
         }
         // 담당 활성 확인은 assigneeId를 보내 재배정할 때만 한다(08 8.1 50 「막지 않는다」, chagok-docs#216 PM 답).
         // 일시·목적만 바꾸는 변경은 담당이 비활성이어도 막지 않는다 — 비활성 정비사가 담당인 지난 예약은 사장이 재배정으로 정리한다.
-        if (reservedAt != null || newAssignee != null) {
+        if (reservedAt != null || countChanged || newAssignee != null) {
             long target = newAssignee != null ? newAssignee : reservation.getAssigneeStaffId();
             // 재배정이면 이력 행(changed_by_staff_id FK)이 요청한 직원 행도 건드리므로 함께 잠근다
             if (newAssignee != null) {
@@ -588,15 +604,16 @@ public class ReservationService implements ReservationReader {
             // 메모·항목만 바꾸면 유효 여부가 그대로라 검사하지 않는다(지난 예약의 메모가 다른 예약 때문에 막히지 않게).
             requireNoActiveReservation(shopId, reservation.getVehicleId(), reservation.getId());
         }
-        if (reservedAt != null || newAssignee != null) {
-            // 근거: 08 19번·R18 — 일시나 담당이 바뀌어 같은 담당·같은 시작 시각의 유효 예약과 겹치면 409(자기 자신 제외).
-            // 메모·항목만 바꿀 때는 담당·시각이 그대로라 보지 않는다
+        if (reservedAt != null || countChanged || newAssignee != null) {
+            // 근거: 08 19번·R18·R36 — 일시·칸 수·담당이 바뀌어 같은 담당의 유효 예약과 시간이 겹치면 409(자기 자신 제외).
+            // 메모·항목만 바꿀 때는 담당·시각·칸 수가 그대로라 보지 않는다
             requireNoSlotConflict(shopId, newAssignee != null ? newAssignee : reservation.getAssigneeStaffId(),
-                reservedAt != null ? reservedAt : reservation.getReservedAt(), reservation.getId());
+                nextAt, nextCount, reservation.getId());
         }
 
         long prevAssignee = reservation.getAssigneeStaffId();
-        reservation.change(LocalDateTime.now(clock), reservedAt, purpose == null ? null : purpose.other(), purpose == null ? null : purpose.memo());
+        reservation.change(LocalDateTime.now(clock), reservedAt, countChanged ? Integer.valueOf(nextCount) : null,
+            purpose == null ? null : purpose.other(), purpose == null ? null : purpose.memo());
         if (newAssignee != null) {
             reservation.reassignTo(newAssignee);
         }
@@ -682,10 +699,13 @@ public class ReservationService implements ReservationReader {
      * P2-E1 16·19: 운영시간이 설정된 정비소에서 영업시간 밖·정기 휴무·임시 휴무·휴게면 400 {@code OUTSIDE_BUSINESS_HOURS} + {@code details.reason}.
      * 미설정이면 지금처럼 제한 없음. 판정은 shop이 한 곳에서 하고, 예약 쪽은 {@link BusinessHoursForBooking} 창구(구현은 screen)로만 본다.
      */
-    private void requireWithinBusinessHours(long shopId, LocalDateTime reservedAt) {
-        businessHours.findConflict(shopId, reservedAt).ifPresent(reason -> {
-            throw new BusinessException(ErrorCode.OUTSIDE_BUSINESS_HOURS, Map.of("reason", reason));
-        });
+    private void requireWithinBusinessHours(long shopId, LocalDateTime reservedAt, int slotCount) {
+        // D-21 개정(08 0.4): 차지하는 칸의 시작 시각마다 보고 가장 이른 걸린 칸의 이유 하나. 1칸이면 예전과 같은 한 번
+        for (LocalDateTime slot : ReservationSlots.starts(reservedAt, slotCount)) {
+            businessHours.findConflict(shopId, slot).ifPresent(reason -> {
+                throw new BusinessException(ErrorCode.OUTSIDE_BUSINESS_HOURS, Map.of("reason", reason));
+            });
+        }
     }
 
     /**
@@ -703,13 +723,16 @@ public class ReservationService implements ReservationReader {
     }
 
     /**
-     * 08 16·19번 R15·R17·R18: 같은 담당이 같은 시작 시각에 예약·진행중 예약을 이미 가졌으면 409
+     * 08 16·19번 R15·R17·R18·R34·R35: 같은 담당이 시간이 겹치는(D-21 개정, 끝 = 시작은 겹침 아님) 예약·진행중 예약을 이미 가졌으면 409
      * {@code MECHANIC_SLOT_CONFLICT}와 겹친 예약 번호. 같은 시각 다른 담당은 허용하고 취소·완료·노쇼는 막지 않는다.
      * {@code excludeReservationId}는 변경할 때 자기 자신을 빼려는 값이다(등록은 null).
      */
-    private void requireNoSlotConflict(long shopId, long assigneeId, LocalDateTime reservedAt, Long excludeReservationId) {
-        reservationRepository.findSlotConflicts(shopId, assigneeId, reservedAt, SLOT_BLOCKING_STATUSES).stream()
+    private void requireNoSlotConflict(long shopId, long assigneeId, LocalDateTime reservedAt, int slotCount, Long excludeReservationId) {
+        LocalDateTime from = reservedAt.minusMinutes((long) (ReservationSlots.MAX_COUNT - 1) * ReservationSlots.SLOT_MINUTES);
+        reservationRepository.findSlotCandidates(shopId, assigneeId, from, ReservationSlots.end(reservedAt, slotCount), SLOT_BLOCKING_STATUSES)
+            .stream()
             .filter(r -> !r.getId().equals(excludeReservationId))
+            .filter(r -> ReservationSlots.overlaps(r.getReservedAt(), r.getSlotCount(), reservedAt, slotCount))
             .findFirst()
             .ifPresent(existing -> {
                 throw new BusinessException(ErrorCode.MECHANIC_SLOT_CONFLICT, Map.of("reservationId", existing.getId()));
@@ -831,6 +854,16 @@ public class ReservationService implements ReservationReader {
     private static void requireHalfHour(LocalDateTime reservedAt) {
         if (reservedAt.getMinute() % 30 != 0 || reservedAt.getSecond() != 0 || reservedAt.getNano() != 0) {
             throw BusinessException.invalidField("reservedAt", "30분 단위로 입력해 주세요.");
+        }
+    }
+
+    /** 08 16·19번 R33 (D-21 개정): 소요 칸은 1~4, 끝 시각은 그날 24:00까지. 어긋나면 400 field slotCount. */
+    private static void requireValidSlotCount(LocalDateTime reservedAt, int slotCount) {
+        if (!ReservationSlots.isValidCount(slotCount)) {
+            throw BusinessException.invalidField("slotCount", "소요 칸은 1~" + ReservationSlots.MAX_COUNT + "칸으로 입력해 주세요.");
+        }
+        if (!ReservationSlots.endsWithinDay(reservedAt, slotCount)) {
+            throw BusinessException.invalidField("slotCount", "예약은 그날 24:00까지 끝나야 합니다.");
         }
     }
 

@@ -229,6 +229,29 @@ class ReservationConcurrencyDbTest {
     }
 
     @Test
+    @DisplayName("R31·R34 (D-21 개정) 같은 담당의 10:00 3칸과 11:00 1칸(시작은 달라도 시간이 겹침)이 동시에: 하나만 200, 다른 하나는 409 MECHANIC_SLOT_CONFLICT")
+    void concurrentCreateOverlappingSlotsOnlyOne() throws Exception {
+        for (int round = 0; round < ROUNDS; round++) {
+            long vehicleA = newVehicle();
+            long vehicleB = newVehicle();
+            LocalDateTime at = today.plusDays(24).atTime(8, 0).plusMinutes(120L * round);
+            LocalDateTime overlapping = at.plusMinutes(60);
+
+            List<Outcome> results = race(
+                () -> send(post("/api/reservations"), createBody(vehicleA, at, staffId, 3)),
+                () -> send(post("/api/reservations"), createBody(vehicleB, overlapping, staffId)));
+
+            assertThat(results).extracting(Outcome::status).as("라운드 %d", round).containsExactlyInAnyOrder(200, 409);
+            assertThat(results.stream().filter(r -> r.status() == 409).findFirst().orElseThrow().code())
+                .isEqualTo("MECHANIC_SLOT_CONFLICT");
+            Integer saved = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM reservation WHERE shop_id = ? AND assignee_staff_id = ? AND reserved_at IN (?, ?) AND status = 'RESERVED'",
+                Integer.class, shopId, staffId, at, overlapping);
+            assertThat(saved).as("라운드 %d: 겹치는 두 예약 중 1건만", round).isEqualTo(1);
+        }
+    }
+
+    @Test
     @DisplayName("R32 (D-88) 지난 예약을 오늘 이후로 옮기는 19와 같은 차량의 16이 동시에: 둘 중 하나만 성공, 진 쪽은 409 RESERVATION_ACTIVE_EXISTS, 유효 예약 1건")
     void concurrentUpdateAndCreateSameVehicleOnlyOne() throws Exception {
         for (int round = 0; round < ROUNDS; round++) {
@@ -272,6 +295,11 @@ class ReservationConcurrencyDbTest {
 
     private String createBody(long vehicleId, LocalDateTime at, long assigneeId) {
         return "{\"vehicleId\":" + vehicleId + ",\"reservedAt\":\"" + at + "\",\"assigneeId\":" + assigneeId + "}";
+    }
+
+    private String createBody(long vehicleId, LocalDateTime at, long assigneeId, int slotCount) {
+        return "{\"vehicleId\":" + vehicleId + ",\"reservedAt\":\"" + at + "\",\"assigneeId\":" + assigneeId
+            + ",\"slotCount\":" + slotCount + "}";
     }
 
     private long newVehicle() {

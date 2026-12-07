@@ -140,7 +140,7 @@ class ReservationAssigneeServiceTest {
         thisShopStaff();
         savedAs(10L);
         when(repository.findByVehiclesAndStatusFrom(anyLong(), anyCollection(), any(), any())).thenReturn(List.of());
-        when(repository.findSlotConflicts(eq(SHOP), eq(MECHANIC), eq(AT), anyCollection())).thenReturn(List.of());
+        when(repository.findSlotCandidates(eq(SHOP), eq(MECHANIC), eq(AT.minusMinutes(90)), eq(AT.plusMinutes(30)), anyCollection())).thenReturn(List.of());
 
         service.create(SHOP, OWNER, request(MECHANIC));
 
@@ -157,7 +157,7 @@ class ReservationAssigneeServiceTest {
     void slotConflictOnCreate() {
         thisShopStaff();
         when(repository.findByVehiclesAndStatusFrom(anyLong(), anyCollection(), any(), any())).thenReturn(List.of());
-        when(repository.findSlotConflicts(eq(SHOP), eq(MECHANIC), eq(AT), anyCollection()))
+        when(repository.findSlotCandidates(eq(SHOP), eq(MECHANIC), eq(AT.minusMinutes(90)), eq(AT.plusMinutes(30)), anyCollection()))
             .thenReturn(List.of(existing(1L, MECHANIC, AT, ReservationStatus.RESERVED)));
 
         assertThatThrownBy(() -> service.create(SHOP, OWNER, request(MECHANIC)))
@@ -174,13 +174,13 @@ class ReservationAssigneeServiceTest {
         thisShopStaff();
         savedAs(10L);
         when(repository.findByVehiclesAndStatusFrom(anyLong(), anyCollection(), any(), any())).thenReturn(List.of());
-        when(repository.findSlotConflicts(anyLong(), anyLong(), any(), anyCollection())).thenReturn(List.of());
+        when(repository.findSlotCandidates(anyLong(), anyLong(), any(), any(), anyCollection())).thenReturn(List.of());
 
         service.create(SHOP, OWNER, request(OWNER));
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<java.util.Collection<ReservationStatus>> statuses = ArgumentCaptor.forClass(java.util.Collection.class);
-        verify(repository).findSlotConflicts(eq(SHOP), eq(OWNER), eq(AT), statuses.capture());
+        verify(repository).findSlotCandidates(eq(SHOP), eq(OWNER), eq(AT.minusMinutes(90)), eq(AT.plusMinutes(30)), statuses.capture());
         assertThat(statuses.getValue()).containsExactlyInAnyOrder(ReservationStatus.RESERVED, ReservationStatus.IN_PROGRESS);
     }
 
@@ -191,7 +191,7 @@ class ReservationAssigneeServiceTest {
         savedAs(10L);
         when(repository.findByVehiclesAndStatusFrom(anyLong(), anyCollection(), any(), any())).thenReturn(List.of());
         // 사장(7)의 같은 시각 예약은 있지만, 요청은 정비사(8)라 정비사 조회에는 없다
-        when(repository.findSlotConflicts(eq(SHOP), eq(MECHANIC), eq(AT), anyCollection())).thenReturn(List.of());
+        when(repository.findSlotCandidates(eq(SHOP), eq(MECHANIC), eq(AT.minusMinutes(90)), eq(AT.plusMinutes(30)), anyCollection())).thenReturn(List.of());
 
         service.create(SHOP, OWNER, request(MECHANIC));
 
@@ -208,7 +208,7 @@ class ReservationAssigneeServiceTest {
 
         assertThatThrownBy(() -> service.create(SHOP, OWNER, request(MECHANIC)))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.RESERVATION_ACTIVE_EXISTS));
-        verify(repository, never()).findSlotConflicts(anyLong(), anyLong(), any(), anyCollection());
+        verify(repository, never()).findSlotCandidates(anyLong(), anyLong(), any(), any(), anyCollection());
     }
 
     // ---------- 변경 (R18) ----------
@@ -226,7 +226,7 @@ class ReservationAssigneeServiceTest {
     @DisplayName("R18 일시를 바꿔 같은 담당·같은 시각이 되면 409 MECHANIC_SLOT_CONFLICT + 겹친 예약 번호, 예약은 그대로(저장 안 함)")
     void updateSlotConflict() {
         stubOwned(2L, MECHANIC, LocalDateTime.of(2026, 11, 26, 9, 0));
-        when(repository.findSlotConflicts(eq(SHOP), eq(MECHANIC), eq(AT), anyCollection()))
+        when(repository.findSlotCandidates(eq(SHOP), eq(MECHANIC), eq(AT.minusMinutes(90)), eq(AT.plusMinutes(30)), anyCollection()))
             .thenReturn(List.of(existing(1L, MECHANIC, AT, ReservationStatus.IN_PROGRESS)));
 
         assertThatThrownBy(() -> service.update(ReservationTestStaff.owner(SHOP), 2L, new ReservationUpdateRequest(0, AT, null, null, null)))
@@ -241,7 +241,7 @@ class ReservationAssigneeServiceTest {
     @DisplayName("변경의 중복 확인은 자기 자신을 뺀다: 같은 시각으로 다시 보내도 자기 예약과는 충돌하지 않는다")
     void updateExcludesItself() {
         Reservation current = stubOwned(2L, MECHANIC, AT);
-        when(repository.findSlotConflicts(eq(SHOP), eq(MECHANIC), eq(AT), anyCollection())).thenReturn(List.of(current));
+        when(repository.findSlotCandidates(eq(SHOP), eq(MECHANIC), eq(AT.minusMinutes(90)), eq(AT.plusMinutes(30)), anyCollection())).thenReturn(List.of(current));
 
         service.update(ReservationTestStaff.owner(SHOP), 2L, new ReservationUpdateRequest(0, AT, null, null, null));
 
@@ -252,11 +252,11 @@ class ReservationAssigneeServiceTest {
     @DisplayName("변경 때 중복 확인은 예약의 지금 담당으로 한다 (요청에 assigneeId가 와도 재배정은 #37, 여기서는 읽지 않는다)")
     void updateChecksCurrentAssignee() {
         stubOwned(2L, MECHANIC, LocalDateTime.of(2026, 11, 26, 9, 0));
-        when(repository.findSlotConflicts(anyLong(), anyLong(), any(), anyCollection())).thenReturn(List.of());
+        when(repository.findSlotCandidates(anyLong(), anyLong(), any(), any(), anyCollection())).thenReturn(List.of());
 
         service.update(ReservationTestStaff.owner(SHOP), 2L, new ReservationUpdateRequest(0, AT, null, null, null));
 
-        verify(repository).findSlotConflicts(eq(SHOP), eq(MECHANIC), eq(AT), anyCollection());
+        verify(repository).findSlotCandidates(eq(SHOP), eq(MECHANIC), eq(AT.minusMinutes(90)), eq(AT.plusMinutes(30)), anyCollection());
     }
 
     @Test
@@ -266,6 +266,6 @@ class ReservationAssigneeServiceTest {
 
         service.update(ReservationTestStaff.owner(SHOP), 2L, new ReservationUpdateRequest(0, null, new ReservationCreateRequest.Purpose(null, null, "메모"), null, null));
 
-        verify(repository, never()).findSlotConflicts(anyLong(), anyLong(), any(), anyCollection());
+        verify(repository, never()).findSlotCandidates(anyLong(), anyLong(), any(), any(), anyCollection());
     }
 }

@@ -4,6 +4,7 @@ import com.wanted.chagok.domain.account.api.StaffReader;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.customer.api.VehicleSummary;
 import com.wanted.chagok.domain.reservation.api.ReservationReader;
+import com.wanted.chagok.domain.reservation.api.ReservationSlots;
 import com.wanted.chagok.domain.reservation.api.ReservationStat;
 import com.wanted.chagok.domain.shop.api.BusinessCalendar;
 import com.wanted.chagok.domain.shop.api.BusinessHoursView;
@@ -86,7 +87,12 @@ public class BusinessHoursScreenService {
         // 미래 예약이 아주 많은 정비소에서만 부담 — 그때 reservation.api에 상태·범위 조건 조회를 더한다(PR 본문 「단순화 기록」)
         List<Hit> hits = reservationReader.findStatsInPeriod(shopId, from, toExclusive).stream()
             .filter(r -> RESERVED.equals(r.status()))
-            .map(r -> calendar.get().conflictAt(r.reservedAt()).map(reason -> new Hit(r, reason)))
+            // D-21 개정(08 0.4): 여러 칸 예약은 차지하는 칸마다 보고 가장 이른 걸린 칸의 이유 — 16·19와 같은 판정
+            .map(r -> ReservationSlots.starts(r.reservedAt(), r.slotCount()).stream()
+                .map(slot -> calendar.get().conflictAt(slot))
+                .flatMap(Optional::stream)
+                .findFirst()
+                .map(reason -> new Hit(r, reason)))
             .flatMap(Optional::stream)
             .sorted(Comparator.comparing((Hit h) -> h.reservation().reservedAt())
                 .thenComparingLong(h -> h.reservation().reservationId()))

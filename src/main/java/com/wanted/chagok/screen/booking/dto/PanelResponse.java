@@ -33,7 +33,14 @@ public record PanelResponse(
         boolean needsAction,
         int version,
         Purpose purpose,
-        ReservationAssignee assignee) {
+        ReservationAssignee assignee,
+        int slotCount) {
+
+        /** 소요 칸 1칸(V9 전 모양, 시험) */
+        public ReservationBlock(long reservationId, LocalDateTime reservedAt, String status, boolean needsAction, int version,
+                                Purpose purpose, ReservationAssignee assignee) {
+            this(reservationId, reservedAt, status, needsAction, version, purpose, assignee, 1);
+        }
     }
 
     public record Purpose(List<PurposeItem> items, boolean other, String memo) {

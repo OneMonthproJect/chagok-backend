@@ -27,6 +27,7 @@ import com.wanted.chagok.global.error.ErrorCode;
 import java.util.UUID;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -69,7 +70,14 @@ public class AuthService {
         this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
-    /** API 01. {@code clientIp}는 서버가 받은 연결 주소(요청 헤더 값이 아님). */
+    /**
+     * API 01. {@code clientIp}는 서버가 받은 연결 주소(요청 헤더 값이 아님).
+     *
+     * <p>트랜잭션 없이 돈다(NOT_SUPPORTED): BCrypt 비교(약 70ms)를 DB 커넥션을 쥔 채 하면 동시 로그인이 풀(기본 10)을 말려 다른 요청이
+     * 커넥션을 기다린다. 조회는 Repository 호출마다 짧은 읽기 트랜잭션으로 끝난다. 측정: 전에는 로그인 71ms 중 98.5%가 커넥션 사용 중
+     * ({@code LoginConnectionHoldDbTest}, #278).
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public LoginResponse login(LoginRequest request, String clientIp) {
         loginAttemptLimiter.checkIp(clientIp);
         Staff staff = staffRepository.findByLoginId(request.loginId()).orElse(null);
@@ -103,6 +111,7 @@ public class AuthService {
     }
 
     /** API 02. 토큰에 shopId가 없다 (07 I-5). 로그인 시도 제한은 01과 같고 계정 기록은 따로 센다 (08 02). */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED) // 01과 같은 이유(BCrypt 동안 커넥션을 쥐지 않는다, #278)
     public AdminLoginResponse adminLogin(LoginRequest request, String clientIp) {
         loginAttemptLimiter.checkIp(clientIp);
         PlatformAdmin admin = platformAdminRepository.findByLoginId(request.loginId()).orElse(null);

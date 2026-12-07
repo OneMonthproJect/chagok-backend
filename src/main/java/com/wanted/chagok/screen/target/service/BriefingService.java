@@ -35,7 +35,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * API 57 오늘 운영 브리핑 (P1-보완 04, 사장 전용, 계약 chagok-docs#317 issuecomment-7344348004). 저장 없이 같은 {@code screen/target}의
+ * API 57 운영 브리핑 (P1-보완 04, 사장 전용, 계약 chagok-docs#317 issuecomment-7344348004). 저장 없이 같은 {@code screen/target}의
  * {@link TargetService}(14 판정)와 도메인 {@code api}를 읽어 업무 종류별 건수·대상을 만든다. 판정을 여기서 새로 만들지 않는다:
  * 재점검·연락함은 14, 처리 필요는 reservation({@code findNeedsAction}, D-23), 유효 예약은 reservation({@code findActiveByVehicleIds}, D-22),
  * 방문은 maintenance({@code findVisitDates}), 취소 후 미재예약은 reservation({@code findCanceledNotRebooked}) 한 곳(58과 같은 규칙).

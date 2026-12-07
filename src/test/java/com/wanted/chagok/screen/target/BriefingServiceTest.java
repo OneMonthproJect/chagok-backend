@@ -42,7 +42,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * API 57 오늘 운영 브리핑 (P1-보완 04, 계약 chagok-docs#317 issuecomment-7344348004). 14 판정(TargetService)과 도메인 api는 가짜.
+ * API 57 운영 브리핑 (P1-보완 04, 계약 chagok-docs#317 issuecomment-7344348004). 14 판정(TargetService)과 도메인 api는 가짜.
  * 오늘 = 2026-11-30(월) 15:00 서울. P2-E2 확장(chagok-docs#335 issuecomment-7406155741): today·노쇼 후 미예약·topTask·inventory·7일 휴무.
  */
 class BriefingServiceTest {

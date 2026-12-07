@@ -1,7 +1,7 @@
 package com.wanted.chagok.domain.part.api;
 
 /**
- * part가 다른 패키지에 주는 읽기 계약 (P2-E2, 57 오늘 운영 브리핑의 {@code inventory}, 계약 chagok-docs#335 issuecomment-7406155741 4장).
+ * part가 다른 패키지에 주는 읽기 계약 (P2-E2, 57 운영 브리핑의 {@code inventory}, 계약 chagok-docs#335 issuecomment-7406155741 4장).
  * 구현은 {@code domain.part}의 service가 한다. 소비자는 {@code screen/target}(57)이다(CONVENTIONS 3장).
  */
 public interface PartStockReader {

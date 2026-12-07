@@ -288,7 +288,7 @@ class DemoSeedBoostTest {
     // ------------------------------------------------------------------ 노쇼 후 미예약 (#259, 이슈 댓글 eunjung01230 요구)
 
     @Test
-    @DisplayName("노쇼 후 미예약: A 오늘 운영 브리핑에 66카0011(오세훈) 1대만 나오고 B 정비소에는 없다. 기존 노쇼 2건(뒤 예약·방문, 익명화)은 빠진다")
+    @DisplayName("노쇼 후 미예약: A 운영 브리핑에 66카0011(오세훈) 1대만 나오고 B 정비소에는 없다. 기존 노쇼 2건(뒤 예약·방문, 익명화)은 빠진다")
     void noShowNotFollowedHasOneVehicle() {
         BriefingResponse briefing = briefingService.getBriefing(shopA);
         BriefingResponse.Task task = briefing.tasks().stream().filter(t -> t.key().equals("NO_SHOW_NOT_FOLLOWED")).findFirst().orElseThrow();

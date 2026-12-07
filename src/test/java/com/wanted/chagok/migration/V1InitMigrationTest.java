@@ -618,7 +618,7 @@ class V1InitMigrationTest {
         // 13) V8 취소 사유 CHECK (#233): CANCELED 예약에만, 5개 값
         assertThat(checkClause("ck_reservation_cancel_reason")).contains("cancel_reason", "CANCELED",
             "CUSTOMER_SCHEDULE", "DONE_ELSEWHERE", "NOT_NEEDED", "SHOP_SCHEDULE", "OTHER");
-        // 14) V9 예약 칸 수 CHECK (#264): 1~6 (값 거부는 v9_slotCountRules)
+        // 14) V9 예약 칸 수 CHECK (#264): 1~4 (값 거부는 v9_slotCountRules)
         assertThat(checkClause("ck_reservation_slot_count")).contains("slot_count");
     }
 
@@ -747,7 +747,7 @@ class V1InitMigrationTest {
     // ---------- V9 예약 칸 수 (#264) ----------
 
     @Test
-    @DisplayName("V9 reservation.slot_count: TINYINT NOT NULL 기본값 1, 안 주면 1·1~6은 저장, 0·7은 3819 ck_reservation_slot_count, NULL은 1048")
+    @DisplayName("V9 reservation.slot_count: TINYINT NOT NULL 기본값 1, 안 주면 1·1~4는 저장, 0·5는 3819 ck_reservation_slot_count, NULL은 1048")
     void v9_slotCountRules() {
         assertThat(jdbc.queryForMap(
             "SELECT is_nullable, column_default, data_type FROM information_schema.columns"
@@ -762,18 +762,18 @@ class V1InitMigrationTest {
 
         String sql = "INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, assignee_staff_id,"
             + " created_by_staff_id, created_at, updated_at, slot_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
-        for (int count = 1; count <= 6; count++) {
+        for (int count = 1; count <= 4; count++) {
             long id = insert(sql, shopA, vehicleA, "2026-12-0" + count + " 10:00:00", "RESERVED", staffA, staffA,
                 NOW, NOW, count);
             assertThat(jdbc.queryForObject("SELECT slot_count FROM reservation WHERE id = ?", Integer.class, id))
                 .isEqualTo(count);
         }
-        for (int bad : new int[] {0, 7}) {
+        for (int bad : new int[] {0, 5}) {
             assertRejectedBy(CHECK_VIOLATION, "ck_reservation_slot_count", sql,
                 shopA, vehicleA, "2026-12-10 10:00:00", "RESERVED", staffA, staffA, NOW, NOW, bad);
         }
         assertRejectedBy(CHECK_VIOLATION, "ck_reservation_slot_count",
-            "UPDATE reservation SET slot_count = 7 WHERE id = ?", reservationA);
+            "UPDATE reservation SET slot_count = 5 WHERE id = ?", reservationA);
         assertRejected(COLUMN_CANNOT_BE_NULL, sql,
             shopA, vehicleA, "2026-12-10 11:00:00", "RESERVED", staffA, staffA, NOW, NOW, null);
     }

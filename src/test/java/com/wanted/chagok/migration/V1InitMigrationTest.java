@@ -59,6 +59,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 값 규칙은 V7 테스트가 따로 본다.
  * V8(P2 확장 스키마 통합 — 재고 #235·사업장정보 #232·취소 사유/연락 연결 #233, 사용자 결정으로 한 파일)에서 옮긴 것: V1-1(표 21개, 버전 목록에 8)·
  * V1-2(복합 FK 17·단일 28·UNIQUE·인덱스)·V1-12(칼럼 목록, CHECK 이름)·V1-13(타임스탬프 칼럼 28개). 값 규칙은 v8_ 테스트가 따로 본다.
+ * V9(예약 칸 수 #264)에서 옮긴 것: V1-1(버전 목록에 9)·V1-12(slot_count 칼럼, ck_reservation_slot_count). 값 규칙은 v9_ 테스트가 따로 본다.
  * 명세가 바뀐 만큼만 옮기는 것이고 검증을 약하게 하는 것이 아니다(CONVENTIONS 12장).
  */
 @Tag("db")
@@ -148,10 +149,10 @@ class V1InitMigrationTest {
     }
 
     @Test
-    @DisplayName("V1-1 빈 DB에 V1→V8 적용·앱 기동(validate) 성공, 테이블 21개")
+    @DisplayName("V1-1 빈 DB에 V1→V9 적용·앱 기동(validate) 성공, 테이블 21개")
     void v1_1_appliedAndFifteenTables() {
         // 이 테스트가 실행된다는 것 자체가 Spring 컨텍스트(Flyway 적용 + ddl-auto: validate) 기동 성공이다
-        for (String version : List.of("1", "2", "3", "4", "5", "6", "7", "8")) {
+        for (String version : List.of("1", "2", "3", "4", "5", "6", "7", "8", "9")) {
             Map<String, Object> history = jdbc.queryForMap(
                 "SELECT version, success FROM flyway_schema_history WHERE version = ?", version);
             assertThat(history.get("success")).as("flyway V%s success", version).isIn(true, 1, (byte) 1);
@@ -496,7 +497,7 @@ class V1InitMigrationTest {
     }
 
     @Test
-    @DisplayName("V1-12 V8까지의 표·칼럼·값이 있고(D-56 칼럼·취소 시각·문자 템플릿·동의 이력·재고·사업장정보·취소 사유 포함), 있어야 할 칼럼(assignee_staff_id 등)은 있음")
+    @DisplayName("V1-12 V9까지의 표·칼럼·값이 있고(D-56 칼럼·취소 시각·문자 템플릿·동의 이력·재고·사업장정보·취소 사유·예약 칸 수 포함), 있어야 할 칼럼(assignee_staff_id 등)은 있음")
     void v1_12_noLaterStageColumnsOrValues() {
         Map<String, List<String>> expectedColumns = Map.ofEntries(
             Map.entry("platform_admin", List.of("id", "login_id", "password_hash", "name", "created_at")),
@@ -525,7 +526,9 @@ class V1InitMigrationTest {
                 "purpose_memo", "assignee_staff_id", "created_by_staff_id", "version", "created_at", "updated_at",
                 "canceled_at",
                 // V8 (#233): 취소 사유·연락 연결
-                "cancel_reason", "contact_log_id")),
+                "cancel_reason", "contact_log_id",
+                // V9 (#264): 예약 칸 수
+                "slot_count")),
             Map.entry("reservation_item", List.of("id", "shop_id", "reservation_id", "service_item_id", "created_at")),
             // V2 이력 표 (07 4.1·4.2)
             Map.entry("maintenance_record_revision", List.of("id", "shop_id", "record_id", "revision_no",
@@ -615,6 +618,8 @@ class V1InitMigrationTest {
         // 13) V8 취소 사유 CHECK (#233): CANCELED 예약에만, 5개 값
         assertThat(checkClause("ck_reservation_cancel_reason")).contains("cancel_reason", "CANCELED",
             "CUSTOMER_SCHEDULE", "DONE_ELSEWHERE", "NOT_NEEDED", "SHOP_SCHEDULE", "OTHER");
+        // 14) V9 예약 칸 수 CHECK (#264): 1~4 (값 거부는 v9_slotCountRules)
+        assertThat(checkClause("ck_reservation_slot_count")).contains("slot_count", "1", "4");
     }
 
     @Test
@@ -739,6 +744,40 @@ class V1InitMigrationTest {
             shopA, vehicleA, "2026-11-27 10:30:00", "CANCELED", staffA, staffA, NOW, NOW, NOW, "BAD");
     }
 
+    // ---------- V9 예약 칸 수 (#264) ----------
+
+    @Test
+    @DisplayName("V9 reservation.slot_count: TINYINT NOT NULL 기본값 1, 안 주면 1·1~4는 저장, 0·5는 3819 ck_reservation_slot_count, NULL은 1048")
+    void v9_slotCountRules() {
+        assertThat(jdbc.queryForMap(
+            "SELECT is_nullable, column_default, data_type FROM information_schema.columns"
+                + " WHERE table_schema = DATABASE() AND table_name = 'reservation' AND column_name = 'slot_count'"))
+            .containsEntry("is_nullable", "NO")
+            .containsEntry("column_default", "1")
+            .containsEntry("data_type", "tinyint");
+
+        // 기존 모양 그대로 넣으면(칸 수 생략) 1이 들어간다 — 이미 있던 예약도 1
+        assertThat(jdbc.queryForObject("SELECT slot_count FROM reservation WHERE id = ?", Integer.class, reservationA))
+            .isEqualTo(1);
+
+        String sql = "INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, assignee_staff_id,"
+            + " created_by_staff_id, created_at, updated_at, slot_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        for (int count = 1; count <= 4; count++) {
+            long id = insert(sql, shopA, vehicleA, "2026-12-0" + count + " 10:00:00", "RESERVED", staffA, staffA,
+                NOW, NOW, count);
+            assertThat(jdbc.queryForObject("SELECT slot_count FROM reservation WHERE id = ?", Integer.class, id))
+                .isEqualTo(count);
+        }
+        for (int bad : new int[] {0, 5}) {
+            assertRejectedBy(CHECK_VIOLATION, "ck_reservation_slot_count", sql,
+                shopA, vehicleA, "2026-12-10 10:00:00", "RESERVED", staffA, staffA, NOW, NOW, bad);
+        }
+        assertRejectedBy(CHECK_VIOLATION, "ck_reservation_slot_count",
+            "UPDATE reservation SET slot_count = 5 WHERE id = ?", reservationA);
+        assertRejected(COLUMN_CANNOT_BE_NULL, sql,
+            shopA, vehicleA, "2026-12-10 11:00:00", "RESERVED", staffA, staffA, NOW, NOW, null);
+    }
+
     @Test
     @DisplayName("V8 reservation.contact_log_id: 같은 연락 두 번 1062, 없는 연락·다른 정비소 연락 1452, 같은 정비소 연락은 저장")
     void v8_contactLinkRules() {
@@ -768,11 +807,11 @@ class V1InitMigrationTest {
     @Test
     @DisplayName("같은 DB 재실행: 기동 때 적용된 DB에 Flyway를 다시 돌리면 validate 통과, 실행 0건, 남은 마이그레이션 없음")
     void flywayRerunIsUpToDate() {
-        // 이 테스트 DB는 컨텍스트 기동 때 V1~V8이 이미 적용된 상태다(V1-1). 앱과 같은 설정(Spring의 Flyway 빈)으로 다시 돌린다
+        // 이 테스트 DB는 컨텍스트 기동 때 V1~V9가 이미 적용된 상태다(V1-1). 앱과 같은 설정(Spring의 Flyway 빈)으로 다시 돌린다
         flyway.validate();
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(flyway.info().pending()).isEmpty();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("8");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("9");
     }
 
     @Test

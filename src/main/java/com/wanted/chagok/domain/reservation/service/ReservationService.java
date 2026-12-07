@@ -533,7 +533,7 @@ public class ReservationService implements ReservationReader {
         Reservation reservation = getOwned(shopId, reservationId);
         reservation.assertChangeable(request.version());
 
-        // 검증 순서는 등록(16)과 같다: 30분 단위 → 항목 → 담당 → 날짜
+        // 검증 순서는 등록(16)과 같다: 30분 단위 → 소요 칸 → 항목 → 담당 → 날짜
         LocalDateTime reservedAt = request.reservedAt();
         if (reservedAt != null) {
             requireHalfHour(reservedAt);

@@ -133,6 +133,16 @@ class ReservationSlotCountDbTest {
     }
 
     @Test
+    @DisplayName("R34 후보 조회 하한(시작 − 90분) 경계: 같은 담당 10:00 4칸(~12:00)이 있으면 11:30 1칸 → 409, 09:30 4칸(~11:30)만 있으면 11:30 통과")
+    void lookbackBoundary() {
+        long four = create(10, 0, mechanicA, 4).reservationId();
+        assertConflictWith(() -> create(11, 30, mechanicA, null), four);
+
+        create(9, 30, ownerA, 4);
+        assertThat(create(11, 30, ownerA, null).reservationId()).isPositive();
+    }
+
+    @Test
     @DisplayName("R35 끝 = 시작(11:30·08:30 3칸~10:00)은 통과, 다른 담당 10:30 통과, 다른 정비소 같은 시각 통과")
     void touchingOtherAssigneeOtherShopAllowed() {
         create(10, 0, mechanicA, 3);

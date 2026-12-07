@@ -41,11 +41,6 @@ public record ReservationUpdateRequest(
         return assigneeId != null || slotCount != null || hasChangeExceptAssigneeAndSlot();
     }
 
-    /** 일시·예약 목적·소요 칸 중 보낸 것이 있는가 (기존 호출). */
-    public boolean hasChangeExceptAssignee() {
-        return slotCount != null || hasChangeExceptAssigneeAndSlot();
-    }
-
     /** 일시·예약 목적 중 바꿀 것이 있는가. 담당·칸 수가 지금과 같게 온 요청이 실제로 바뀌는 게 있는지 가를 때 쓴다. */
     public boolean hasChangeExceptAssigneeAndSlot() {
         if (reservedAt != null) {

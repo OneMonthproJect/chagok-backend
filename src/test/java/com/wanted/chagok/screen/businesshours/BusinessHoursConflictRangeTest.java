@@ -1,5 +1,7 @@
 package com.wanted.chagok.screen.businesshours;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -10,6 +12,7 @@ import static org.mockito.Mockito.when;
 import com.wanted.chagok.domain.account.api.StaffReader;
 import com.wanted.chagok.domain.customer.api.CustomerReader;
 import com.wanted.chagok.domain.reservation.api.ReservationReader;
+import com.wanted.chagok.domain.reservation.api.ReservationStat;
 import com.wanted.chagok.domain.shop.api.BusinessCalendar;
 import com.wanted.chagok.domain.shop.api.BusinessHoursView;
 import com.wanted.chagok.domain.shop.api.ClosureView;
@@ -18,13 +21,18 @@ import com.wanted.chagok.domain.shop.api.ShopReader;
 import com.wanted.chagok.global.auth.LoginStaff;
 import com.wanted.chagok.global.auth.StaffRole;
 import com.wanted.chagok.screen.businesshours.dto.BusinessHoursRequest;
+import com.wanted.chagok.screen.businesshours.dto.BusinessHoursSaveResponse;
 import com.wanted.chagok.screen.businesshours.dto.ClosureRequest;
+import com.wanted.chagok.screen.businesshours.dto.HoursConflict;
 import com.wanted.chagok.screen.businesshours.service.BusinessHoursScreenService;
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -79,5 +87,54 @@ class BusinessHoursConflictRangeTest {
 
         service.addClosure(owner, new ClosureRequest(later, null));
         verify(reservationReader).findStatsInPeriod(SHOP, later.atStartOfDay(), later.plusDays(1).atStartOfDay());
+    }
+
+    // 2026-12-05(토) 09:00~18:00, 휴게 12:00~13:00 — 여러 칸 예약 판정(D-21 개정, 08 0.4)에 쓴다
+    private static final LocalDate SAT = LocalDate.of(2026, 12, 5);
+
+    private void configuredWith(List<ReservationStat> reservations) {
+        BusinessCalendar.Day open = new BusinessCalendar.Day(false, LocalTime.of(9, 0), LocalTime.of(18, 0),
+            LocalTime.of(12, 0), LocalTime.of(13, 0));
+        Map<DayOfWeek, BusinessCalendar.Day> weekdays = new EnumMap<>(DayOfWeek.class);
+        for (DayOfWeek d : DayOfWeek.values()) {
+            weekdays.put(d, open);
+        }
+        when(shopReader.findCalendar(SHOP)).thenReturn(Optional.of(new BusinessCalendar(weekdays, Map.of())));
+        when(reservationReader.findStatsInPeriod(anyLong(), any(), any())).thenReturn(reservations);
+        when(editor.saveHours(anyLong(), anyLong(), any(), any()))
+            .thenReturn(new BusinessHoursView(true, List.of(), List.of(), 1, LocalDate.of(2026, 12, 4)));
+    }
+
+    private static ReservationStat reserved(long id, LocalDateTime at, int slotCount) {
+        return new ReservationStat(id, 100 + id, at, "RESERVED", 10, NOW, null, null, null, slotCount);
+    }
+
+    @Test
+    @DisplayName("70 소요 칸(D-21 개정): 뒤 칸만 닫는 시각에 걸려도 안내 — 17:00 3칸(18:00 칸)은 OUTSIDE_HOURS, 17:00 2칸(18:00에 끝)은 통과")
+    void saveHoursLaterSlotConflict() {
+        configuredWith(List.of(
+            reserved(1, SAT.atTime(17, 0), 3),
+            reserved(2, SAT.atTime(17, 0), 2),
+            reserved(3, SAT.atTime(10, 0), 1)));
+
+        BusinessHoursSaveResponse response = service.saveHours(owner, new BusinessHoursRequest(List.of(), 0));
+
+        assertThat(response.conflicts()).extracting(HoursConflict::reservationId, HoursConflict::reason)
+            .containsExactly(tuple(1L, "OUTSIDE_HOURS"));
+        assertThat(response.conflictCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("70 소요 칸(D-21 개정): 여러 칸이 걸리면 가장 이른 걸린 칸의 이유 하나 — 11:30 4칸은 12:00 BREAK(13:00 이후 칸은 보지 않음)")
+    void saveHoursEarliestSlotReason() {
+        configuredWith(List.of(
+            reserved(1, SAT.atTime(11, 30), 4),
+            reserved(2, SAT.atTime(11, 0), 2)));
+
+        BusinessHoursSaveResponse response = service.saveHours(owner, new BusinessHoursRequest(List.of(), 0));
+
+        // 11:00 2칸(11:00·11:30)은 휴게 전에 끝나 통과
+        assertThat(response.conflicts()).extracting(HoursConflict::reservationId, HoursConflict::reason)
+            .containsExactly(tuple(1L, "BREAK"));
     }
 }

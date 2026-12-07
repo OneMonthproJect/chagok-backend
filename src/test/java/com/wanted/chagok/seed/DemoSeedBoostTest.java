@@ -10,6 +10,8 @@ import com.jayway.jsonpath.JsonPath;
 import com.wanted.chagok.global.auth.TestShopProfile;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import com.wanted.chagok.global.config.ClockConfig;
+import com.wanted.chagok.screen.target.dto.BriefingResponse;
+import com.wanted.chagok.screen.target.service.BriefingService;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -57,6 +59,9 @@ class DemoSeedBoostTest {
 
     @Autowired
     private DataSource dataSource;
+
+    @Autowired
+    private BriefingService briefingService;
 
     private JdbcTemplate jdbc;
     private LocalDate today;
@@ -267,7 +272,7 @@ class DemoSeedBoostTest {
 
         assertThat(count("SELECT COUNT(*) FROM reservation WHERE status = 'COMPLETED'")).isEqualTo(13);
         assertThat(count("SELECT COUNT(*) FROM reservation WHERE status = 'CANCELED'")).isEqualTo(3);
-        assertThat(count("SELECT COUNT(*) FROM reservation WHERE status = 'NO_SHOW'")).isEqualTo(2);
+        assertThat(count("SELECT COUNT(*) FROM reservation WHERE status = 'NO_SHOW'")).isEqualTo(3);
         // 완료 예약 = 같은 차량·같은 날 정비 기록(방문)이 있다
         assertThat(count("SELECT COUNT(*) FROM reservation r WHERE r.status = 'COMPLETED' AND NOT EXISTS ("
             + "SELECT 1 FROM maintenance_record m WHERE m.vehicle_id = r.vehicle_id AND m.record_date = DATE(r.reserved_at))")).isZero();
@@ -278,6 +283,25 @@ class DemoSeedBoostTest {
         // 달력 채우기: 오늘을 뺀 지난 4주·앞으로 3주 안에만 (범위 밖 예약 없음)
         assertThat(count("SELECT COUNT(*) FROM reservation WHERE shop_id = ? AND (DATE(reserved_at) < ? OR DATE(reserved_at) > ?)",
             shopA, today.minusDays(28), today.plusDays(21))).isZero();
+    }
+
+    // ------------------------------------------------------------------ 노쇼 후 미예약 (#259, 이슈 댓글 eunjung01230 요구)
+
+    @Test
+    @DisplayName("노쇼 후 미예약: A 오늘 운영 브리핑에 66카0011(오세훈) 1대만 나오고 B 정비소에는 없다. 기존 노쇼 2건(뒤 예약·방문, 익명화)은 빠진다")
+    void noShowNotFollowedHasOneVehicle() {
+        BriefingResponse briefing = briefingService.getBriefing(shopA);
+        BriefingResponse.Task task = briefing.tasks().stream().filter(t -> t.key().equals("NO_SHOW_NOT_FOLLOWED")).findFirst().orElseThrow();
+        assertThat(task.count()).isEqualTo(1);
+        assertThat(task.items()).singleElement().satisfies(item -> {
+            assertThat(item.plateNumber()).isEqualTo("66카0011");
+            assertThat(item.customerName()).isEqualTo("오세훈");
+            assertThat(item.date()).isEqualTo(today.minusDays(6));
+        });
+
+        long shopB = jdbc.queryForObject("SELECT id FROM shop WHERE name = '바른카센터'", Long.class);
+        BriefingResponse other = briefingService.getBriefing(shopB);
+        assertThat(other.tasks().stream().filter(t -> t.key().equals("NO_SHOW_NOT_FOLLOWED")).findFirst().orElseThrow().count()).isZero();
     }
 
     // ------------------------------------------------------------------ 재고 (#259, 이슈 댓글 eunjung01230 요구)

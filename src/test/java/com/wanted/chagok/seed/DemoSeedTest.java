@@ -72,7 +72,7 @@ class DemoSeedTest {
         Map<String, Integer> expectedCounts = Map.ofEntries(
             Map.entry("platform_admin", 1), Map.entry("shop", 3), Map.entry("staff", 7), Map.entry("service_item", 18),
             Map.entry("customer", 28), Map.entry("vehicle", 31), Map.entry("maintenance_record", 117),
-            Map.entry("reservation", 36), Map.entry("reservation_item", 36),
+            Map.entry("reservation", 37), Map.entry("reservation_item", 37),
             // #259: A·B 약관 동의 2행, A 재고(부품 8·재고 이동 14 = INITIAL 8 + MAINTENANCE_OUT 6·사용 부품 8)
             Map.entry("terms_agreement", 2), Map.entry("part", 8), Map.entry("stock_movement", 14),
             Map.entry("maintenance_part_usage", 8));

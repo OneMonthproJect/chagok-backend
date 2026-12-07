@@ -39,6 +39,7 @@
 --   보강으로 더한 것(파일 끝): 정비사 +3(활성 mech_a2·mech_a3, 퇴사 mech_old) · 일반 고객 +10 · 이미 익명화된 고객 +2 ·
 --   보관 기간 경과 고객 3(고예시·남예시·도예시) · 경계 1(엄직전) · 비활성 1(구휴면) · 차량 +19 · 정비 기록 +100행 ·
 --   예약 +31건(지난 4주 18건·앞으로 3주 13건, 오늘 없음) · 연락 기록 +4행(전체 8행)
+--   (#259 뒤 예약 +1건: 66카0011 D-6 노쇼 — 「노쇼 후 미예약」 시연용, 지난 4주 19건)
 --   새 고객이 대상 목록·오늘 연락할 고객·오늘 예약 숫자를 바꾸지 않는다(동의 Y는 여유·미확인뿐, 동의 N은 목록에 안 나옴)
 --   파일 끝의 「시연 시드 확장」(chagok-backend#259): A·B 약관 동의 2행 · 정비소 C(owner_c, 최초 로그인 시험용: password_change_required TRUE,
 --   약관 동의 없음, 대표자·운영시간 비움, 임시 비밀번호는 BCrypt 해시만, 1234 아님) · A 재고(part 8·stock_movement 14·maintenance_part_usage 8)
@@ -848,6 +849,15 @@ INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other
 VALUES (@shop_a, @v_v8, TIMESTAMP(@today + INTERVAL 19 DAY, '10:00:00'), 'RESERVED', FALSE, NULL, @mech_a3, @mech_a3, 0, TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'), TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'));
 SET @r = LAST_INSERT_ID();
 INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_tire, TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'));
+
+-- 「노쇼 후 미예약」 차량 1대 (chagok-backend#259, eunjung01230 요청, 57 NO_SHOW_NOT_FOLLOWED): 66카0011(오세훈, 동의 Y, 활성)이
+--   D-6 노쇼였고 그 뒤 등록된 예약(취소·노쇼 제외)·방문이 없으며, 오세훈의 연락 기록은 D-45뿐이라 노쇼 시각 뒤 연락도 없다.
+--   이 차량은 정비 기록이 없어(전부 미확인) 재점검 대상이 아니고, 오세훈은 이미 연락할 고객이라 7.5 숫자(오늘 예약 3·연락할 고객 5·대상 6대)는 그대로다.
+--   A의 기존 노쇼 2건(12가0012 D-17, 익명화 고객 차량 D-24)은 뒤에 예약·방문이 있거나 익명화라 이 목록에 나오지 않는다
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_66ka, TIMESTAMP(@today - INTERVAL 6 DAY, '14:30:00'), 'NO_SHOW', FALSE, NULL, @mech_a2, @mech_a2, 1, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 6 DAY, '14:30:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 6 DAY, '14:30:00')), '19:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_engine_oil, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 6 DAY, '14:30:00')) - INTERVAL 3 DAY, '09:00:00'));
 
 -- ---------------------------------------------------------------------
 -- 연락 기록 +4행 (07 7.6 보강): 익명화 고객 2행(memo 없음), 일반 고객 2행. 대상 판정에는 쓰지 않는다.

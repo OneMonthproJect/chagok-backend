@@ -1,8 +1,14 @@
 package com.wanted.chagok.global.auth;
 
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 
 /**
  * 시드 없이 토큰만으로 정비소 API를 부르는 DB 테스트용 계정 한 벌 (08 0.6 1번: 이제 토큰의 계정 행이 있어야 한다). 정비소 하나, 사장(약관
@@ -12,8 +18,8 @@ public record TestAccountFixture(long shopId, long ownerId, long mechanicId) {
 
     public static TestAccountFixture create(JdbcTemplate jdbc) {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
-        jdbc.update("INSERT INTO shop (name, phone, created_at) VALUES (?, ?, ?)", "fixture-" + suffix, "02-000-0000", LocalDateTime.now());
-        long shop = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        long shop = insertReturningId(jdbc, "INSERT INTO shop (name, phone, created_at) VALUES (?, ?, ?)",
+            "fixture-" + suffix, "02-000-0000", Timestamp.valueOf(LocalDateTime.now()));
         long owner = insertStaff(jdbc, shop, "fo_" + suffix, "OWNER");
         long mechanic = insertStaff(jdbc, shop, "fm_" + suffix, "MECHANIC");
         TestTermsAgreement.agreeShop(jdbc, shop);
@@ -28,8 +34,23 @@ public record TestAccountFixture(long shopId, long ownerId, long mechanicId) {
     }
 
     private static long insertStaff(JdbcTemplate jdbc, long shop, String loginId, String role) {
-        jdbc.update("INSERT INTO staff (shop_id, login_id, password_hash, name, role, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            shop, loginId, "x", loginId, role, LocalDateTime.now());
-        return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        return insertReturningId(jdbc, "INSERT INTO staff (shop_id, login_id, password_hash, name, role, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            shop, loginId, "x", loginId, role, Timestamp.valueOf(LocalDateTime.now()));
+    }
+
+    /**
+     * INSERT가 만든 키를 같은 문장에서 받는다. 트랜잭션 밖({@code ErrorDispatchDbTest}·{@code StaffDeactivateConcurrencyDbTest})에서 부르면
+     * {@code JdbcTemplate} 호출마다 풀에서 다른 연결을 빌릴 수 있어, 따로 부른 {@code SELECT LAST_INSERT_ID()}는 다른 연결의 값을 돌려줄 수 있다.
+     */
+    private static long insertReturningId(JdbcTemplate jdbc, String sql, Object... args) {
+        KeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+            for (int i = 0; i < args.length; i++) {
+                ps.setObject(i + 1, args[i]);
+            }
+            return ps;
+        }, keys);
+        return Objects.requireNonNull(keys.getKey(), "생성된 키 없음").longValue();
     }
 }

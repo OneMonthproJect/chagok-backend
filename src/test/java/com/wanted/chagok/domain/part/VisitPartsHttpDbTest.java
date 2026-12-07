@@ -148,6 +148,8 @@ class VisitPartsHttpDbTest {
     @DisplayName("12 parts 재고 부족: 409 INSUFFICIENT_STOCK + details {partId, available}, 사용 줄·재고가 그대로다")
     void insufficientStock_response() throws Exception {
         long part = createPart(ownerA, "VP-LOW", "부족 부품", "EA", "2");
+        // 시드(#259)의 A 사용 부품 줄은 그대로여야 한다(실패한 저장이 줄을 더하지 않는다)
+        long usageBefore = jdbc.queryForObject("SELECT COUNT(*) FROM maintenance_part_usage WHERE shop_id = ?", Long.class, shopA);
 
         saveVisit(mechA, "[{\"partId\":" + part + ",\"quantity\":3,\"source\":\"STOCK\"}]")
             .andExpect(status().isConflict())
@@ -157,7 +159,8 @@ class VisitPartsHttpDbTest {
 
         // 정비 기록까지 함께 취소되는지(부분 저장 없음)는 시험 전체가 한 트랜잭션인 이 클래스가 아니라 VisitPartsDbTest가 본다
         em.flush();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM maintenance_part_usage WHERE shop_id = ?", Long.class, shopA)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM maintenance_part_usage WHERE shop_id = ?", Long.class, shopA))
+            .isEqualTo(usageBefore);
         assertThat(stock(part)).isEqualByComparingTo("2");
     }
 

@@ -38,3 +38,6 @@ __pycache__/
 /.claude/skills/
 /.claude/agents/
 /.claude/.synced-from
+
+### 로컬 전용 시연 시드 (정비소 D 5년 운영 통계용 등, GitHub에 올리지 않음) ###
+/db/seed/local/

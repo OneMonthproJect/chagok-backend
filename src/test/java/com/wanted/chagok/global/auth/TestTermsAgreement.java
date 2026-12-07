@@ -3,9 +3,10 @@ package com.wanted.chagok.global.auth;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * 시연 시드({@code db/seed/demo_seed.sql})에는 약관 동의 기록이 없다(07 7.5, 시연 시드는 P1에서 바꾸지 않는다 chagok-backend#134). 그래서 시드로
- * 로그인한 사장은 계정 상태 확인(08 0.6의 4번)에서 403 {@code TERMS_AGREEMENT_REQUIRED}가 된다. 사장으로 업무 API를 부르는 DB 테스트는 이
- * 도우미로 시드 정비소들의 동의 기록을 테스트 트랜잭션 안에서 넣는다(끝나면 롤백). 동의 흐름 자체는 {@code AccountFlowDbTest}가 본다.
+ * 시연 시드({@code db/seed/demo_seed.sql})의 A·B 정비소는 약관 동의 기록이 있다(chagok-backend#259). 정비소 C(owner_c)는 최초 로그인 시험용이라
+ * 일부러 동의 기록이 없다 — 그 흐름은 {@code DemoSeedShopProfileTest}가 본다. 시험이 직접 만든 정비소의 사장은 동의 기록이 없어 계정 상태 확인
+ * (08 0.6의 4번)에서 403 {@code TERMS_AGREEMENT_REQUIRED}가 되므로, 사장으로 업무 API를 부르는 DB 테스트는 이 도우미로 동의 기록을 테스트
+ * 트랜잭션 안에서 넣는다(끝나면 롤백). 동의 흐름 자체는 {@code AccountFlowDbTest}가 본다.
  */
 public final class TestTermsAgreement {
 

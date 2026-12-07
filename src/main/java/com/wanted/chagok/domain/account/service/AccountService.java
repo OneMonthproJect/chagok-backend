@@ -77,8 +77,8 @@ public class AccountService implements OwnerAccountRegistrar {
      * 기록하지 않고 기존 기록을 200으로 돌려준다(두 번 눌러도 기록 하나). 사장만 부를 수 있고(SecurityConfig), 비밀번호 변경 전이면 계정 상태
      * 확인이 먼저 403 {@code PASSWORD_CHANGE_REQUIRED}로 막는다.
      *
-     * <p>LIMIT: 같은 정비소의 두 요청이 거의 동시에 오면 둘째가 {@code uk_terms_agreement_shop_id_terms_version} 위반으로 실패할 수 있다. 화면이 버튼을
-     * 비활성화하고 한 정비소 사장은 한 명이라 드물다 / 문제가 되면 위반을 잡아 기존 기록을 다시 읽는다.
+     * <p>같은 정비소의 두 요청이 거의 동시에 와도 기록은 하나다. 둘째는 {@code INSERT IGNORE}가 0행이라 잠금 읽기로 첫째의 기록을 읽어 200으로
+     * 돌려준다(유니크 위반 예외를 쓰지 않는다 — 트랜잭션이 rollback-only가 되고 일반 읽기는 낡은 스냅샷을 본다, #277).
      */
     public TermsAgreementResponse agreeTerms(LoginStaff login, TermsAgreementRequest request) {
         String current = termsPolicy.currentVersion();
@@ -86,12 +86,21 @@ public class AccountService implements OwnerAccountRegistrar {
             throw BusinessException.invalidField("termsVersion", "현재 약관 버전과 다릅니다. 화면을 새로 불러 최신 약관을 확인해 주세요.");
         }
         Optional<TermsAgreement> existing = termsAgreementRepository.findByShopIdAndTermsVersion(login.shopId(), current);
-        TermsAgreement agreement = existing.orElseGet(() -> termsAgreementRepository.save(
-            TermsAgreement.agree(login.shopId(), login.staffId(), current, LocalDateTime.now(clock))));
-        if (existing.isEmpty()) {
+        if (existing.isPresent()) {
+            return toResponse(existing.get());
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (termsAgreementRepository.insertIfAbsent(login.shopId(), login.staffId(), current, now) == 1) {
             // 감사 로그(D-97 S2): 새로 기록했을 때만. 두 번 눌러 기존 기록을 돌려준 호출은 바뀐 것이 없어 남기지 않는다
             AuditLog.ok(Event.TERMS_AGREED, AuditLog.shop(login.shopId()));
+            return new TermsAgreementResponse(login.shopId(), current, now);
         }
+        // 동시에 온 다른 요청이 먼저 기록했다 — 그 기록을 돌려준다
+        return toResponse(termsAgreementRepository.findLockedByShopIdAndTermsVersion(login.shopId(), current)
+            .orElseThrow(() -> new IllegalStateException("terms_agreement 기록을 읽지 못했습니다")));
+    }
+
+    private static TermsAgreementResponse toResponse(TermsAgreement agreement) {
         return new TermsAgreementResponse(agreement.getShopId(), agreement.getTermsVersion(), agreement.getAcceptedAt());
     }
 

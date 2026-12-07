@@ -2,6 +2,7 @@ package com.wanted.chagok.global;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -151,6 +152,18 @@ class EndpointGuardTest {
             expectError(mvc.perform(get(path).header("Authorization", mechanicToken())), 403, "FORBIDDEN");
             expectError(mvc.perform(get(path).header("Authorization", adminToken())), 403, "FORBIDDEN");
             mvc.perform(get(path).header("Authorization", ownerToken())).andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    @DisplayName("HEAD는 /api/** 어디서도 받지 않는다: 토큰 없음 401, 사장·정비사·관리자 403 — GET 전용 사장 규칙을 HEAD로 우회하지 못한다 (chagok-backend#274)")
+    void headIsDeniedOnApi() throws Exception {
+        for (String path : new String[] {"/api/customers/retention-due", "/api/staff", "/api/shop/address-search?keyword=x", "/api/home"}) {
+            // HEAD 응답은 본문이 없는 것이 정상이라 상태 코드만 본다
+            mvc.perform(head(path)).andExpect(status().isUnauthorized());
+            mvc.perform(head(path).header("Authorization", mechanicToken())).andExpect(status().isForbidden());
+            mvc.perform(head(path).header("Authorization", ownerToken())).andExpect(status().isForbidden());
+            mvc.perform(head(path).header("Authorization", adminToken())).andExpect(status().isForbidden());
         }
     }
 

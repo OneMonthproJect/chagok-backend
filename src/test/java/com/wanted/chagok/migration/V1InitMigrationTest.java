@@ -60,6 +60,8 @@ import org.springframework.transaction.annotation.Transactional;
  * V8(P2 확장 스키마 통합 — 재고 #235·사업장정보 #232·취소 사유/연락 연결 #233, 사용자 결정으로 한 파일)에서 옮긴 것: V1-1(표 21개, 버전 목록에 8)·
  * V1-2(복합 FK 17·단일 28·UNIQUE·인덱스)·V1-12(칼럼 목록, CHECK 이름)·V1-13(타임스탬프 칼럼 28개). 값 규칙은 v8_ 테스트가 따로 본다.
  * V9(예약 칸 수 #264)에서 옮긴 것: V1-1(버전 목록에 9)·V1-12(slot_count 칼럼, ck_reservation_slot_count). 값 규칙은 v9_ 테스트가 따로 본다.
+ * V10~V12(DB 개선 스터디 2회차: 조회 인덱스·brn_key UNIQUE·겹친 인덱스 삭제)에서 옮긴 것: V1-1·재실행(버전 목록에 10~12). 인덱스·제약은
+ * {@code DbStudyMigrationTest}가 따로 본다.
  * 명세가 바뀐 만큼만 옮기는 것이고 검증을 약하게 하는 것이 아니다(CONVENTIONS 12장).
  */
 @Tag("db")
@@ -149,10 +151,10 @@ class V1InitMigrationTest {
     }
 
     @Test
-    @DisplayName("V1-1 빈 DB에 V1→V9 적용·앱 기동(validate) 성공, 테이블 21개")
+    @DisplayName("V1-1 빈 DB에 V1→V12 적용·앱 기동(validate) 성공, 테이블 21개")
     void v1_1_appliedAndFifteenTables() {
         // 이 테스트가 실행된다는 것 자체가 Spring 컨텍스트(Flyway 적용 + ddl-auto: validate) 기동 성공이다
-        for (String version : List.of("1", "2", "3", "4", "5", "6", "7", "8", "9")) {
+        for (String version : List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12")) {
             Map<String, Object> history = jdbc.queryForMap(
                 "SELECT version, success FROM flyway_schema_history WHERE version = ?", version);
             assertThat(history.get("success")).as("flyway V%s success", version).isIn(true, 1, (byte) 1);
@@ -811,7 +813,7 @@ class V1InitMigrationTest {
         flyway.validate();
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(flyway.info().pending()).isEmpty();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("9");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("12");
     }
 
     @Test

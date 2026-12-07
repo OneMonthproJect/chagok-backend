@@ -93,7 +93,7 @@ public class ShopProfileService {
         // ② 트랜잭션 밖: 외부 상태조회. 커넥션을 쥐지 않는다
         BrnCheck brnCheck = brnChanged ? checkBusinessStatus(brn) : null;
         // ③ 쓰기: 행을 잠그고 version·중복을 다시 확인한 뒤 저장.
-        // BRN 중복 재확인은 다른 정비소 행을 잠그지 않아 앱 검사 수준이다(동시에 같은 번호면 둘 다 통과) — 07 3.2 알려진 한계, DB 보장은 chagok-docs#349 인계
+        // BRN 중복 재확인은 다른 정비소 행을 잠그지 않으므로, 동시에 같은 번호가 오면 DB uk_shop_brn_key가 둘째를 막는다(flush에서 409)
         return writeTx.execute(status -> {
             Shop shop = getShop(shopId);
             entityManager.refresh(shop, LockModeType.PESSIMISTIC_WRITE);
@@ -106,6 +106,10 @@ public class ShopProfileService {
             recordChanges(shop, staff.staffId(), request, brn, brnCheck);
             shop.changeProfile(request.name(), request.phone(), request.ownerName(), request.ownerPhone(), brn, request.shopAddress());
             shop.completeProfileIfReady(shop.isHoursConfigured(), LocalDateTime.now(clock));
+            brnDuplicateCheck.guard(() -> {
+                shopRepository.flush();
+                return null;
+            });
             AuditLog.ok(Event.SHOP_UPDATED, AuditLog.shop(shopId));
             return ShopProfileSaveResponse.of(toResponse(shop, true), brnCheck);
         });

@@ -10,10 +10,14 @@ import com.jayway.jsonpath.JsonPath;
 import com.wanted.chagok.global.auth.TestShopProfile;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import com.wanted.chagok.global.config.ClockConfig;
+import com.wanted.chagok.screen.target.dto.BriefingResponse;
+import com.wanted.chagok.screen.target.service.BriefingService;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -55,6 +59,9 @@ class DemoSeedBoostTest {
 
     @Autowired
     private DataSource dataSource;
+
+    @Autowired
+    private BriefingService briefingService;
 
     private JdbcTemplate jdbc;
     private LocalDate today;
@@ -265,7 +272,7 @@ class DemoSeedBoostTest {
 
         assertThat(count("SELECT COUNT(*) FROM reservation WHERE status = 'COMPLETED'")).isEqualTo(13);
         assertThat(count("SELECT COUNT(*) FROM reservation WHERE status = 'CANCELED'")).isEqualTo(3);
-        assertThat(count("SELECT COUNT(*) FROM reservation WHERE status = 'NO_SHOW'")).isEqualTo(2);
+        assertThat(count("SELECT COUNT(*) FROM reservation WHERE status = 'NO_SHOW'")).isEqualTo(3);
         // 완료 예약 = 같은 차량·같은 날 정비 기록(방문)이 있다
         assertThat(count("SELECT COUNT(*) FROM reservation r WHERE r.status = 'COMPLETED' AND NOT EXISTS ("
             + "SELECT 1 FROM maintenance_record m WHERE m.vehicle_id = r.vehicle_id AND m.record_date = DATE(r.reserved_at))")).isZero();
@@ -276,5 +283,106 @@ class DemoSeedBoostTest {
         // 달력 채우기: 오늘을 뺀 지난 4주·앞으로 3주 안에만 (범위 밖 예약 없음)
         assertThat(count("SELECT COUNT(*) FROM reservation WHERE shop_id = ? AND (DATE(reserved_at) < ? OR DATE(reserved_at) > ?)",
             shopA, today.minusDays(28), today.plusDays(21))).isZero();
+    }
+
+    // ------------------------------------------------------------------ 노쇼 후 미예약 (#259, 이슈 댓글 eunjung01230 요구)
+
+    @Test
+    @DisplayName("노쇼 후 미예약: A 오늘 운영 브리핑에 66카0011(오세훈) 1대만 나오고 B 정비소에는 없다. 기존 노쇼 2건(뒤 예약·방문, 익명화)은 빠진다")
+    void noShowNotFollowedHasOneVehicle() {
+        BriefingResponse briefing = briefingService.getBriefing(shopA);
+        BriefingResponse.Task task = briefing.tasks().stream().filter(t -> t.key().equals("NO_SHOW_NOT_FOLLOWED")).findFirst().orElseThrow();
+        assertThat(task.count()).isEqualTo(1);
+        assertThat(task.items()).singleElement().satisfies(item -> {
+            assertThat(item.plateNumber()).isEqualTo("66카0011");
+            assertThat(item.customerName()).isEqualTo("오세훈");
+            assertThat(item.date()).isEqualTo(today.minusDays(6));
+        });
+
+        long shopB = jdbc.queryForObject("SELECT id FROM shop WHERE name = '바른카센터'", Long.class);
+        BriefingResponse other = briefingService.getBriefing(shopB);
+        assertThat(other.tasks().stream().filter(t -> t.key().equals("NO_SHOW_NOT_FOLLOWED")).findFirst().orElseThrow().count()).isZero();
+    }
+
+    // ------------------------------------------------------------------ 재고 (#259, 이슈 댓글 eunjung01230 요구)
+
+    @Test
+    @DisplayName("재고: A 부품 정상·부족·품절 각 1개 이상, 단위 EA·L 모두, part_no 중복 없음, 다른 정비소 부품 없음")
+    void inventoryPartsCoverEveryStockStatusAndUnit() {
+        assertThat(count("SELECT COUNT(*) FROM part WHERE shop_id = ?", shopA)).isEqualTo(8);
+        assertThat(count("SELECT COUNT(*) FROM part WHERE shop_id <> ?", shopA)).as("A 밖 부품").isZero();
+        // 재고 상태는 칼럼이 아니라 계산 (V8: 품절 = 0, 부족 = 0 < 현재고 ≤ 안전재고 and 안전재고 > 0, 나머지 정상)
+        assertThat(count("SELECT COUNT(*) FROM part WHERE shop_id = ? AND current_quantity = 0", shopA)).isGreaterThanOrEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM part WHERE shop_id = ? AND safety_quantity > 0"
+            + " AND current_quantity > 0 AND current_quantity <= safety_quantity", shopA)).isGreaterThanOrEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM part WHERE shop_id = ? AND current_quantity > 0 AND current_quantity > safety_quantity",
+            shopA)).isGreaterThanOrEqualTo(1);
+        assertThat(jdbc.queryForList("SELECT DISTINCT unit FROM part WHERE shop_id = ? ORDER BY unit", String.class, shopA))
+            .containsExactly("EA", "L");
+        assertThat(count("SELECT COUNT(*) FROM (SELECT LOWER(part_no) FROM part WHERE shop_id = ? GROUP BY LOWER(part_no) HAVING COUNT(*) > 1) d",
+            shopA)).isZero();
+        // EA는 정수만 (V8: 단위별 검사는 서버, 시드도 지킨다)
+        assertThat(count("SELECT COUNT(*) FROM part WHERE unit = 'EA' AND (current_quantity <> FLOOR(current_quantity)"
+            + " OR safety_quantity <> FLOOR(safety_quantity))")).isZero();
+        assertThat(count("SELECT COUNT(*) FROM part WHERE active = FALSE OR version <> 0")).isZero();
+    }
+
+    @Test
+    @DisplayName("재고: 부품마다 INITIAL 1행, 모든 이동 after = before + delta·0 이상, 이어서 쌓여 마지막 after = 현재고, 정비 사용 이동은 방문 차량·방문 키와 같다")
+    void stockMovementsAreConsistentWithCurrentQuantity() {
+        assertThat(count("SELECT COUNT(*) FROM part p WHERE p.shop_id = ? AND (SELECT COUNT(*) FROM stock_movement m"
+            + " WHERE m.part_id = p.id AND m.type = 'INITIAL') <> 1", shopA)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM stock_movement WHERE after_quantity <> before_quantity + delta"
+            + " OR before_quantity < 0 OR after_quantity < 0")).isZero();
+        assertThat(count("SELECT COUNT(*) FROM stock_movement WHERE shop_id <> ?", shopA)).isZero();
+        // 부품별로 시각 순서(같은 시각은 id)대로 이어진다: 다음 before = 앞 after, 첫 before = 0(INITIAL), 마지막 after = 현재고
+        for (Long partId : jdbc.queryForList("SELECT id FROM part WHERE shop_id = ?", Long.class, shopA)) {
+            List<Map<String, Object>> moves = jdbc.queryForList(
+                "SELECT type, before_quantity, after_quantity FROM stock_movement WHERE part_id = ? ORDER BY created_at, id", partId);
+            assertThat(moves.get(0).get("type")).as("첫 이동 of part %s", partId).isEqualTo("INITIAL");
+            assertThat(((BigDecimal) moves.get(0).get("before_quantity")).signum()).isZero();
+            for (int i = 1; i < moves.size(); i++) {
+                assertThat((BigDecimal) moves.get(i).get("before_quantity")).as("part %s 이동 %s의 before", partId, i)
+                    .isEqualByComparingTo((BigDecimal) moves.get(i - 1).get("after_quantity"));
+            }
+            BigDecimal last = (BigDecimal) moves.get(moves.size() - 1).get("after_quantity");
+            BigDecimal current = jdbc.queryForObject("SELECT current_quantity FROM part WHERE id = ?", BigDecimal.class, partId);
+            assertThat(last).as("마지막 after = 현재고 of part %s", partId).isEqualByComparingTo(current);
+        }
+        // 정비 사용 이동: delta 음수, 차량·방문 키가 있고 그 방문의 정비 기록과 같은 차량. 그 외 이동은 차량·방문 키가 없다
+        assertThat(count("SELECT COUNT(*) FROM stock_movement WHERE type = 'MAINTENANCE_OUT'")).isEqualTo(6);
+        assertThat(count("SELECT COUNT(*) FROM stock_movement WHERE type = 'MAINTENANCE_OUT' AND (delta >= 0"
+            + " OR vehicle_id IS NULL OR visit_key IS NULL)")).isZero();
+        assertThat(count("SELECT COUNT(*) FROM stock_movement WHERE type <> 'MAINTENANCE_OUT' AND (vehicle_id IS NOT NULL OR visit_key IS NOT NULL)"))
+            .isZero();
+        assertThat(count("SELECT COUNT(*) FROM stock_movement m WHERE m.type = 'MAINTENANCE_OUT' AND NOT EXISTS ("
+            + "SELECT 1 FROM maintenance_record r WHERE r.shop_id = m.shop_id AND r.visit_key = m.visit_key AND r.vehicle_id = m.vehicle_id)"))
+            .isZero();
+    }
+
+    @Test
+    @DisplayName("재고: 기존 A 방문 2~3개에 STOCK 줄과 EXTERNAL·CUSTOMER 줄 각 1개 이상, STOCK 수량 = MAINTENANCE_OUT 수량, (정비소·방문·부품) 중복 없음")
+    void partUsageMatchesStockMovements() {
+        assertThat(count("SELECT COUNT(DISTINCT visit_key) FROM maintenance_part_usage WHERE shop_id = ?", shopA)).isBetween(2, 3);
+        assertThat(count("SELECT COUNT(*) FROM maintenance_part_usage WHERE shop_id <> ?", shopA)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM maintenance_part_usage WHERE source = 'STOCK'")).isGreaterThanOrEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM maintenance_part_usage WHERE source = 'EXTERNAL'")).isGreaterThanOrEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM maintenance_part_usage WHERE source = 'CUSTOMER'")).isGreaterThanOrEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM (SELECT 1 FROM maintenance_part_usage GROUP BY shop_id, visit_key, part_id HAVING COUNT(*) > 1) d"))
+            .isZero();
+        // 사용 줄은 실제 방문(정비 기록)의 같은 차량·같은 정비소에 붙는다
+        assertThat(count("SELECT COUNT(*) FROM maintenance_part_usage u WHERE NOT EXISTS ("
+            + "SELECT 1 FROM maintenance_record r WHERE r.shop_id = u.shop_id AND r.visit_key = u.visit_key AND r.vehicle_id = u.vehicle_id)"))
+            .isZero();
+        // STOCK 줄마다 같은 (방문·부품·차량)의 MAINTENANCE_OUT이 있고 수량이 같다. 반대로 MAINTENANCE_OUT마다 STOCK 줄이 있다
+        assertThat(count("SELECT COUNT(*) FROM maintenance_part_usage u WHERE u.source = 'STOCK' AND NOT EXISTS ("
+            + "SELECT 1 FROM stock_movement m WHERE m.type = 'MAINTENANCE_OUT' AND m.shop_id = u.shop_id AND m.visit_key = u.visit_key"
+            + " AND m.part_id = u.part_id AND m.vehicle_id = u.vehicle_id AND -m.delta = u.quantity)")).isZero();
+        assertThat(count("SELECT COUNT(*) FROM stock_movement m WHERE m.type = 'MAINTENANCE_OUT' AND NOT EXISTS ("
+            + "SELECT 1 FROM maintenance_part_usage u WHERE u.source = 'STOCK' AND u.shop_id = m.shop_id AND u.visit_key = m.visit_key"
+            + " AND u.part_id = m.part_id AND u.vehicle_id = m.vehicle_id AND u.quantity = -m.delta)")).isZero();
+        // EXTERNAL·CUSTOMER는 재고를 움직이지 않는다 (그 방문·부품의 MAINTENANCE_OUT이 없다)
+        assertThat(count("SELECT COUNT(*) FROM maintenance_part_usage u JOIN stock_movement m ON m.shop_id = u.shop_id"
+            + " AND m.visit_key = u.visit_key AND m.part_id = u.part_id WHERE u.source <> 'STOCK'")).isZero();
     }
 }

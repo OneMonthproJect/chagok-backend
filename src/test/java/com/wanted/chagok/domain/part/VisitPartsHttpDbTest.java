@@ -77,6 +77,11 @@ class VisitPartsHttpDbTest {
         today = LocalDate.now(ClockConfig.SEOUL);
 
         shopA = jdbc.queryForObject("SELECT id FROM shop WHERE name = '차곡카센터'", Long.class);
+        // 시드(#259)는 A 정비소 재고·사용 부품을 갖고 있다. 이 시험은 자기가 만든 부품·방문의 재고 변화와 사용 줄 수를 정확히 비교하므로
+        // 시드 재고는 시험 트랜잭션 안에서 지우고 시작한다(끝나면 롤백). 시드 재고 자체의 모양은 DemoSeedBoostTest가 본다
+        jdbc.update("DELETE FROM maintenance_part_usage WHERE shop_id = ?", shopA);
+        jdbc.update("DELETE FROM stock_movement WHERE shop_id = ?", shopA);
+        jdbc.update("DELETE FROM part WHERE shop_id = ?", shopA);
         ownerA = login("owner_a");
         mechA = login("mech_a");
         ownerB = login("owner_b");
@@ -148,7 +153,6 @@ class VisitPartsHttpDbTest {
     @DisplayName("12 parts 재고 부족: 409 INSUFFICIENT_STOCK + details {partId, available}, 사용 줄·재고가 그대로다")
     void insufficientStock_response() throws Exception {
         long part = createPart(ownerA, "VP-LOW", "부족 부품", "EA", "2");
-
         saveVisit(mechA, "[{\"partId\":" + part + ",\"quantity\":3,\"source\":\"STOCK\"}]")
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.error.code").value("INSUFFICIENT_STOCK"))

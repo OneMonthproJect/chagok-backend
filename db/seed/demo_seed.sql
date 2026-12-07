@@ -39,7 +39,11 @@
 --   보강으로 더한 것(파일 끝): 정비사 +3(활성 mech_a2·mech_a3, 퇴사 mech_old) · 일반 고객 +10 · 이미 익명화된 고객 +2 ·
 --   보관 기간 경과 고객 3(고예시·남예시·도예시) · 경계 1(엄직전) · 비활성 1(구휴면) · 차량 +19 · 정비 기록 +100행 ·
 --   예약 +31건(지난 4주 18건·앞으로 3주 13건, 오늘 없음) · 연락 기록 +4행(전체 8행)
+--   (#259 뒤 예약 +1건: 66카0011 D-6 노쇼 — 「노쇼 후 미예약」 시연용, 지난 4주 19건)
 --   새 고객이 대상 목록·오늘 연락할 고객·오늘 예약 숫자를 바꾸지 않는다(동의 Y는 여유·미확인뿐, 동의 N은 목록에 안 나옴)
+--   파일 끝의 「시연 시드 확장」(chagok-backend#259): A·B 약관 동의 2행 · 정비소 C(owner_c, 최초 로그인 시험용: password_change_required TRUE,
+--   약관 동의 없음, 대표자·운영시간 비움, 임시 비밀번호는 BCrypt 해시만, 1234 아님) · A 재고(part 8·stock_movement 14·maintenance_part_usage 8)
+--   정비소 D(5년 운영 통계용)는 GitHub에 올리지 않고 db/seed/local/ 에서 로컬로만 쓴다. 7.5 기대값은 그대로
 
 -- 오늘(D) = 서울 날짜 (앱의 오늘과 같음). CURDATE()는 MySQL 세션 시간대를 따르므로 쓰지 않는다 (07 7장, chagok-docs#110)
 SET @today = DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+09:00'));
@@ -846,6 +850,15 @@ VALUES (@shop_a, @v_v8, TIMESTAMP(@today + INTERVAL 19 DAY, '10:00:00'), 'RESERV
 SET @r = LAST_INSERT_ID();
 INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_tire, TIMESTAMP(@today - INTERVAL 1 DAY, '09:00:00'));
 
+-- 「노쇼 후 미예약」 차량 1대 (chagok-backend#259, eunjung01230 요청, 57 NO_SHOW_NOT_FOLLOWED): 66카0011(오세훈, 동의 Y, 활성)이
+--   D-6 노쇼였고 그 뒤 등록된 예약(취소·노쇼 제외)·방문이 없으며, 오세훈의 연락 기록은 D-45뿐이라 노쇼 시각 뒤 연락도 없다.
+--   이 차량은 정비 기록이 없어(전부 미확인) 재점검 대상이 아니고, 오세훈은 이미 연락할 고객이라 7.5 숫자(오늘 예약 3·연락할 고객 5·대상 6대)는 그대로다.
+--   A의 기존 노쇼 2건(12가0012 D-17, 익명화 고객 차량 D-24)은 뒤에 예약·방문이 있거나 익명화라 이 목록에 나오지 않는다
+INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, purpose_other, purpose_memo, assignee_staff_id, created_by_staff_id, version, created_at, updated_at)
+VALUES (@shop_a, @v_66ka, TIMESTAMP(@today - INTERVAL 6 DAY, '14:30:00'), 'NO_SHOW', FALSE, NULL, @mech_a2, @mech_a2, 1, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 6 DAY, '14:30:00')) - INTERVAL 3 DAY, '09:00:00'), TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 6 DAY, '14:30:00')), '19:00:00'));
+SET @r = LAST_INSERT_ID();
+INSERT INTO reservation_item (shop_id, reservation_id, service_item_id, created_at) VALUES (@shop_a, @r, @a_engine_oil, TIMESTAMP(DATE(TIMESTAMP(@today - INTERVAL 6 DAY, '14:30:00')) - INTERVAL 3 DAY, '09:00:00'));
+
 -- ---------------------------------------------------------------------
 -- 연락 기록 +4행 (07 7.6 보강): 익명화 고객 2행(memo 없음), 일반 고객 2행. 대상 판정에는 쓰지 않는다.
 -- ---------------------------------------------------------------------
@@ -857,3 +870,169 @@ INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff
 VALUES (@shop_a, @c_r1, 'CONTACTED', NULL, TIMESTAMP(@today - INTERVAL 12 DAY, '11:00:00'), @mech_a2, TIMESTAMP(@today - INTERVAL 12 DAY, '11:00:00'));
 INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at)
 VALUES (@shop_a, @c_r2, 'RESERVED', NULL, TIMESTAMP(@today - INTERVAL 20 DAY, '11:00:00'), @mech_a, TIMESTAMP(@today - INTERVAL 20 DAY, '11:00:00'));
+
+-- =====================================================================
+-- 시연 시드 확장 (chagok-backend#259, L3): A·B 약관 동의 · 정비소 C(최초 로그인 시험용) · A 정비소 재고
+--   위의 기존 행·id는 바꾸지 않고 아래 행만 파일 끝에 더한다. 7.5 기대값(오늘 예약 3건·오늘 연락할 고객 5명·재점검 대상 6대·
+--   A 고객 27명·차량 30대)은 그대로다(예약·고객·차량·정비 기록을 더하지 않는다).
+--   id: shop 3 C / staff 7 owner_c / service_item C 13~18
+--   정비소 D(5년 운영 통계용)는 데이터가 커서 GitHub에 올리지 않고 db/seed/local/ 에서 로컬로만 쓴다(.gitignore).
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- A·B 약관 동의 (05 POL-145, 07 4.4): 두 정비소 사장은 약관 동의 단계(52)를 건너뛴다. 정비소 개설(D-38개월) 한 달 뒤 10:00
+--   terms_version 은 서버 설정 chagok.terms.version 의 기본값과 같다. 설정을 바꾸면 이 값도 같이 바꾼다
+--   (DemoSeedTest 가 TestTermsAgreement.CURRENT_VERSION 과 같은지 본다)
+-- ---------------------------------------------------------------------
+INSERT INTO terms_agreement (shop_id, staff_id, terms_version, accepted_at, created_at)
+VALUES (@shop_a, @owner_a, '2026-11-23', TIMESTAMP(@today - INTERVAL 37 MONTH, '10:00:00'), TIMESTAMP(@today - INTERVAL 37 MONTH, '10:00:00'));
+INSERT INTO terms_agreement (shop_id, staff_id, terms_version, accepted_at, created_at)
+VALUES (@shop_b, @owner_b, '2026-11-23', TIMESTAMP(@today - INTERVAL 37 MONTH, '10:00:00'), TIMESTAMP(@today - INTERVAL 37 MONTH, '10:00:00'));
+
+-- ---------------------------------------------------------------------
+-- 정비소 C — 최초 로그인 시험용 (05 POL-143·144, 08 03 → 24 → 52 → 67)
+--   사장 owner_c: password_change_required = TRUE, 약관 동의 행 없음, 고객·차량·예약 없음.
+--   임시 비밀번호는 POL-141 규칙에 맞는 강한 값이고 시드에는 BCrypt 해시만 둔다(원문은 시드·문서·PR에 쓰지 않는다. 시연 계정 1234 와 다르다).
+--   사업장 필수정보(E1): 정비소 이름·사업자등록번호·주소만 있고, 대표자 성명·전화번호·운영시간(shop_business_hours 행 없음)은 비어 있다
+--   → profile_completed_at 이 없어 67 missingFields = ownerName·ownerPhone·businessHours. 이름·번호·주소는 담당자가 정한 실제 기관 값이다.
+--   기준표 6행은 정비소마다 넣는다(07 6.1).
+-- ---------------------------------------------------------------------
+INSERT INTO shop (name, phone, brn, shop_address, status, created_by_admin_id, created_at,
+                  owner_name, owner_phone, hours_effective_from, profile_completed_at)
+VALUES ('을지대학교 산학협력단', '02-0000-0003', '3058213347', '경기도 성남시 수정구 산성대로 553', 'ACTIVE', NULL, @created_shop,
+        NULL, NULL, NULL, NULL);
+SET @shop_c = LAST_INSERT_ID();
+INSERT INTO staff (shop_id, login_id, password_hash, name, role, password_change_required, created_at)
+VALUES (@shop_c, 'owner_c', '$2a$10$7QmmaaHyp208.SskaHSnCOLdFsxo53hQqLTHUsZk32nr/0uzYedTm', '신사장', 'OWNER', TRUE, @created_shop);
+SET @owner_c = LAST_INSERT_ID();
+INSERT INTO service_item (shop_id, code, name, cycle_months, cycle_km, active, sort_order, created_at)
+VALUES (@shop_c, 'ENGINE_OIL', '엔진오일', 6, 10000, TRUE, 1, @created_shop);
+INSERT INTO service_item (shop_id, code, name, cycle_months, cycle_km, active, sort_order, created_at)
+VALUES (@shop_c, 'AIR_CLEANER', '에어클리너', 12, 15000, TRUE, 2, @created_shop);
+INSERT INTO service_item (shop_id, code, name, cycle_months, cycle_km, active, sort_order, created_at)
+VALUES (@shop_c, 'AC_FILTER', '에어컨필터', 6, 10000, TRUE, 3, @created_shop);
+INSERT INTO service_item (shop_id, code, name, cycle_months, cycle_km, active, sort_order, created_at)
+VALUES (@shop_c, 'BRAKE_PAD', '브레이크패드', 12, 20000, TRUE, 4, @created_shop);
+INSERT INTO service_item (shop_id, code, name, cycle_months, cycle_km, active, sort_order, created_at)
+VALUES (@shop_c, 'TIRE', '타이어 상태 점검', 6, 10000, TRUE, 5, @created_shop);
+INSERT INTO service_item (shop_id, code, name, cycle_months, cycle_km, active, sort_order, created_at)
+VALUES (@shop_c, 'BATTERY', '배터리', 36, 60000, TRUE, 6, @created_shop);
+
+-- ---------------------------------------------------------------------
+-- A 정비소 재고 (P2-E4, V8 part·stock_movement·maintenance_part_usage — chagok-backend#259, 이슈 댓글 eunjung01230 요구)
+--   부품 8개: 정상 5(P1·P3·P5·P7·P8) · 부족 2(P2·P4, 0 < 현재고 ≤ 안전재고) · 품절 1(P6, 현재고 0). 단위 EA·L 모두. part_no 는 정비소 안에서 중복 없음
+--   stock_movement: 부품마다 INITIAL 1행(D-8개월 09:00, owner_a). 정비 사용(STOCK)이 있는 부품은 MAINTENANCE_OUT 도 넣는다
+--     (delta 음수, vehicle_id·visit_key = 그 방문, 시각 = 그 방문 기록 시각 11:00, 정비사 mech_a). after = before + delta, 마지막 after = part.current_quantity
+--   maintenance_part_usage: 기존 A 방문 3개(위 정비 기록의 visit_key)
+--     ...0001 12가0001 엔진오일 교체(D-6M-7d): P1 4L STOCK · P3 1EA STOCK · P2 4L CUSTOMER(고객 지참, 재고 불변)
+--     ...0014 55차0010 에어클리너·에어컨필터 교체(D-3M): P4 1EA STOCK · P5 1EA STOCK
+--     ...0015 55차0010 엔진오일 교체(D-1M): P1 4L STOCK · P3 1EA STOCK · P8 1EA EXTERNAL(외부 구매, 재고 불변)
+--   STOCK 수량 = MAINTENANCE_OUT 수량. EXTERNAL·CUSTOMER 는 재고를 움직이지 않는다
+--   현재고: P1 60-4-4=52 · P2 8.5 · P3 30-1-1=28 · P4 6-1=5(안전 5, 부족) · P5 12-1=11 · P6 0(입고 전, 안전 4) · P7 25.5 · P8 6
+-- ---------------------------------------------------------------------
+SET @stock_init = TIMESTAMP(@today - INTERVAL 8 MONTH, '09:00:00');
+SET @t_v1 = TIMESTAMP(@today - INTERVAL 6 MONTH - INTERVAL 7 DAY, '11:00:00');
+SET @t_v14 = TIMESTAMP(@today - INTERVAL 3 MONTH, '11:00:00');
+SET @t_v15 = TIMESTAMP(@today - INTERVAL 1 MONTH, '11:00:00');
+SET @k_v1 = '5eed0000-0000-4000-8000-000000000001';
+SET @k_v14 = '5eed0000-0000-4000-8000-000000000014';
+SET @k_v15 = '5eed0000-0000-4000-8000-000000000015';
+
+-- P1 엔진오일 5W-30 (L, 정상 52 / 안전 20): INITIAL 60 → 0001 -4 → 0015 -4
+INSERT INTO part (shop_id, part_no, name, category, manufacturer, spec, unit, current_quantity, safety_quantity, location, supplier_name,
+                  last_in_at, last_used_at, active, version, created_at, updated_at)
+VALUES (@shop_a, 'OIL-5W30', '엔진오일 5W-30', 'OIL', '시연오일', '합성유 5W-30', 'L', 52.00, 20.00, 'A-01', '시연부품상사',
+        @stock_init, @t_v15, TRUE, 0, @stock_init, @t_v15);
+SET @p_oil5 = LAST_INSERT_ID();
+-- P2 엔진오일 0W-20 (L, 부족 8.5 / 안전 10): INITIAL 8.5, 사용 없음 (고객 지참 사용만 있다)
+INSERT INTO part (shop_id, part_no, name, category, manufacturer, spec, unit, current_quantity, safety_quantity, location, supplier_name,
+                  last_in_at, last_used_at, active, version, created_at, updated_at)
+VALUES (@shop_a, 'OIL-0W20', '엔진오일 0W-20', 'OIL', '시연오일', '합성유 0W-20', 'L', 8.50, 10.00, 'A-02', '시연부품상사',
+        @stock_init, NULL, TRUE, 0, @stock_init, @stock_init);
+SET @p_oil0 = LAST_INSERT_ID();
+-- P3 오일필터 (EA, 정상 28 / 안전 10): INITIAL 30 → 0001 -1 → 0015 -1
+INSERT INTO part (shop_id, part_no, name, category, manufacturer, spec, unit, current_quantity, safety_quantity, location, supplier_name,
+                  last_in_at, last_used_at, active, version, created_at, updated_at)
+VALUES (@shop_a, 'FLT-OIL-01', '오일필터', 'FILTER', '시연필터', '승용 공용', 'EA', 28.00, 10.00, 'B-01', '시연부품상사',
+        @stock_init, @t_v15, TRUE, 0, @stock_init, @t_v15);
+SET @p_oilflt = LAST_INSERT_ID();
+-- P4 에어클리너 필터 (EA, 부족 5 / 안전 5): INITIAL 6 → 0014 -1
+INSERT INTO part (shop_id, part_no, name, category, manufacturer, spec, unit, current_quantity, safety_quantity, location, supplier_name,
+                  last_in_at, last_used_at, active, version, created_at, updated_at)
+VALUES (@shop_a, 'FLT-AIR-01', '에어클리너 필터', 'FILTER', '시연필터', '승용 공용', 'EA', 5.00, 5.00, 'B-02', '시연부품상사',
+        @stock_init, @t_v14, TRUE, 0, @stock_init, @t_v14);
+SET @p_airflt = LAST_INSERT_ID();
+-- P5 에어컨필터 (EA, 정상 11 / 안전 4): INITIAL 12 → 0014 -1
+INSERT INTO part (shop_id, part_no, name, category, manufacturer, spec, unit, current_quantity, safety_quantity, location, supplier_name,
+                  last_in_at, last_used_at, active, version, created_at, updated_at)
+VALUES (@shop_a, 'FLT-CAB-01', '에어컨필터', 'FILTER', '시연필터', '활성탄 승용', 'EA', 11.00, 4.00, 'B-03', '시연부품상사',
+        @stock_init, @t_v14, TRUE, 0, @stock_init, @t_v14);
+SET @p_cabflt = LAST_INSERT_ID();
+-- P6 브레이크패드(앞) (EA, 품절 0 / 안전 4): 등록만 하고 아직 입고 전 → INITIAL 수량 0
+INSERT INTO part (shop_id, part_no, name, category, manufacturer, spec, unit, current_quantity, safety_quantity, location, supplier_name,
+                  last_in_at, last_used_at, active, version, created_at, updated_at)
+VALUES (@shop_a, 'BRK-PAD-F', '브레이크패드(앞)', 'BRAKE', '시연브레이크', '승용 앞축 세트', 'EA', 0.00, 4.00, 'C-01', '시연부품상사',
+        NULL, NULL, TRUE, 0, @stock_init, @stock_init);
+SET @p_brake = LAST_INSERT_ID();
+-- P7 냉각수 (L, 정상 25.5 / 안전 10): INITIAL 25.5 (소수 단위 확인용)
+INSERT INTO part (shop_id, part_no, name, category, manufacturer, spec, unit, current_quantity, safety_quantity, location, supplier_name,
+                  last_in_at, last_used_at, active, version, created_at, updated_at)
+VALUES (@shop_a, 'CNS-COOL-50', '냉각수 50:50', 'CONSUMABLE', '시연케미칼', '부동액 혼합 50:50', 'L', 25.50, 10.00, 'C-02', '시연부품상사',
+        @stock_init, NULL, TRUE, 0, @stock_init, @stock_init);
+SET @p_coolant = LAST_INSERT_ID();
+-- P8 와이퍼 블레이드 600mm (EA, 정상 6 / 안전 2): INITIAL 6 (외부 구매 사용 줄만 있다)
+INSERT INTO part (shop_id, part_no, name, category, manufacturer, spec, unit, current_quantity, safety_quantity, location, supplier_name,
+                  last_in_at, last_used_at, active, version, created_at, updated_at)
+VALUES (@shop_a, 'CNS-WPR-600', '와이퍼 블레이드 600mm', 'CONSUMABLE', '시연와이퍼', '600mm', 'EA', 6.00, 2.00, 'C-03', '시연부품상사',
+        @stock_init, NULL, TRUE, 0, @stock_init, @stock_init);
+SET @p_wiper = LAST_INSERT_ID();
+
+-- INITIAL (부품마다 1행)
+INSERT INTO stock_movement (shop_id, part_id, type, delta, before_quantity, after_quantity, staff_id, vehicle_id, visit_key, memo, created_at)
+VALUES (@shop_a, @p_oil5, 'INITIAL', 60.00, 0.00, 60.00, @owner_a, NULL, NULL, '초기 재고', @stock_init);
+INSERT INTO stock_movement (shop_id, part_id, type, delta, before_quantity, after_quantity, staff_id, vehicle_id, visit_key, memo, created_at)
+VALUES (@shop_a, @p_oil0, 'INITIAL', 8.50, 0.00, 8.50, @owner_a, NULL, NULL, '초기 재고', @stock_init);
+INSERT INTO stock_movement (shop_id, part_id, type, delta, before_quantity, after_quantity, staff_id, vehicle_id, visit_key, memo, created_at)
+VALUES (@shop_a, @p_oilflt, 'INITIAL', 30.00, 0.00, 30.00, @owner_a, NULL, NULL, '초기 재고', @stock_init);
+INSERT INTO stock_movement (shop_id, part_id, type, delta, before_quantity, after_quantity, staff_id, vehicle_id, visit_key, memo, created_at)
+VALUES (@shop_a, @p_airflt, 'INITIAL', 6.00, 0.00, 6.00, @owner_a, NULL, NULL, '초기 재고', @stock_init);
+INSERT INTO stock_movement (shop_id, part_id, type, delta, before_quantity, after_quantity, staff_id, vehicle_id, visit_key, memo, created_at)
+VALUES (@shop_a, @p_cabflt, 'INITIAL', 12.00, 0.00, 12.00, @owner_a, NULL, NULL, '초기 재고', @stock_init);
+INSERT INTO stock_movement (shop_id, part_id, type, delta, before_quantity, after_quantity, staff_id, vehicle_id, visit_key, memo, created_at)
+VALUES (@shop_a, @p_brake, 'INITIAL', 0.00, 0.00, 0.00, @owner_a, NULL, NULL, '등록만 하고 입고 전', @stock_init);
+INSERT INTO stock_movement (shop_id, part_id, type, delta, before_quantity, after_quantity, staff_id, vehicle_id, visit_key, memo, created_at)
+VALUES (@shop_a, @p_coolant, 'INITIAL', 25.50, 0.00, 25.50, @owner_a, NULL, NULL, '초기 재고', @stock_init);
+INSERT INTO stock_movement (shop_id, part_id, type, delta, before_quantity, after_quantity, staff_id, vehicle_id, visit_key, memo, created_at)
+VALUES (@shop_a, @p_wiper, 'INITIAL', 6.00, 0.00, 6.00, @owner_a, NULL, NULL, '초기 재고', @stock_init);
+
+-- MAINTENANCE_OUT (STOCK 사용과 같은 수량)
+INSERT INTO stock_movement (shop_id, part_id, type, delta, before_quantity, after_quantity, staff_id, vehicle_id, visit_key, memo, created_at)
+VALUES (@shop_a, @p_oil5, 'MAINTENANCE_OUT', -4.00, 60.00, 56.00, @mech_a, @v_12ga, @k_v1, NULL, @t_v1);
+INSERT INTO stock_movement (shop_id, part_id, type, delta, before_quantity, after_quantity, staff_id, vehicle_id, visit_key, memo, created_at)
+VALUES (@shop_a, @p_oilflt, 'MAINTENANCE_OUT', -1.00, 30.00, 29.00, @mech_a, @v_12ga, @k_v1, NULL, @t_v1);
+INSERT INTO stock_movement (shop_id, part_id, type, delta, before_quantity, after_quantity, staff_id, vehicle_id, visit_key, memo, created_at)
+VALUES (@shop_a, @p_airflt, 'MAINTENANCE_OUT', -1.00, 6.00, 5.00, @mech_a, @v_55cha, @k_v14, NULL, @t_v14);
+INSERT INTO stock_movement (shop_id, part_id, type, delta, before_quantity, after_quantity, staff_id, vehicle_id, visit_key, memo, created_at)
+VALUES (@shop_a, @p_cabflt, 'MAINTENANCE_OUT', -1.00, 12.00, 11.00, @mech_a, @v_55cha, @k_v14, NULL, @t_v14);
+INSERT INTO stock_movement (shop_id, part_id, type, delta, before_quantity, after_quantity, staff_id, vehicle_id, visit_key, memo, created_at)
+VALUES (@shop_a, @p_oil5, 'MAINTENANCE_OUT', -4.00, 56.00, 52.00, @mech_a, @v_55cha, @k_v15, NULL, @t_v15);
+INSERT INTO stock_movement (shop_id, part_id, type, delta, before_quantity, after_quantity, staff_id, vehicle_id, visit_key, memo, created_at)
+VALUES (@shop_a, @p_oilflt, 'MAINTENANCE_OUT', -1.00, 29.00, 28.00, @mech_a, @v_55cha, @k_v15, NULL, @t_v15);
+
+-- 방문별 사용 부품 (STOCK 6 · EXTERNAL 1 · CUSTOMER 1)
+INSERT INTO maintenance_part_usage (shop_id, vehicle_id, visit_key, part_id, quantity, source, created_at, updated_at)
+VALUES (@shop_a, @v_12ga, @k_v1, @p_oil5, 4.00, 'STOCK', @t_v1, @t_v1);
+INSERT INTO maintenance_part_usage (shop_id, vehicle_id, visit_key, part_id, quantity, source, created_at, updated_at)
+VALUES (@shop_a, @v_12ga, @k_v1, @p_oilflt, 1.00, 'STOCK', @t_v1, @t_v1);
+INSERT INTO maintenance_part_usage (shop_id, vehicle_id, visit_key, part_id, quantity, source, created_at, updated_at)
+VALUES (@shop_a, @v_12ga, @k_v1, @p_oil0, 4.00, 'CUSTOMER', @t_v1, @t_v1);
+INSERT INTO maintenance_part_usage (shop_id, vehicle_id, visit_key, part_id, quantity, source, created_at, updated_at)
+VALUES (@shop_a, @v_55cha, @k_v14, @p_airflt, 1.00, 'STOCK', @t_v14, @t_v14);
+INSERT INTO maintenance_part_usage (shop_id, vehicle_id, visit_key, part_id, quantity, source, created_at, updated_at)
+VALUES (@shop_a, @v_55cha, @k_v14, @p_cabflt, 1.00, 'STOCK', @t_v14, @t_v14);
+INSERT INTO maintenance_part_usage (shop_id, vehicle_id, visit_key, part_id, quantity, source, created_at, updated_at)
+VALUES (@shop_a, @v_55cha, @k_v15, @p_oil5, 4.00, 'STOCK', @t_v15, @t_v15);
+INSERT INTO maintenance_part_usage (shop_id, vehicle_id, visit_key, part_id, quantity, source, created_at, updated_at)
+VALUES (@shop_a, @v_55cha, @k_v15, @p_oilflt, 1.00, 'STOCK', @t_v15, @t_v15);
+INSERT INTO maintenance_part_usage (shop_id, vehicle_id, visit_key, part_id, quantity, source, created_at, updated_at)
+VALUES (@shop_a, @v_55cha, @k_v15, @p_wiper, 1.00, 'EXTERNAL', @t_v15, @t_v15);

@@ -4,8 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.wanted.chagok.domain.customer.dto.CustomerCreateRequest;
@@ -131,6 +131,7 @@ class CustomerServiceModelYearTest {
         assertThatThrownBy(() -> service().addVehicle(SHOP, CUSTOMER, vehicle(2099)))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
 
-        verifyNoInteractions(vehicles);
+        // 43과 같은 순서로 차량 잠금 읽기는 먼저 하지만(#277) 저장은 하지 않는다
+        verify(vehicles, never()).save(any());
     }
 }

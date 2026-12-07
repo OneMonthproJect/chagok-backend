@@ -69,7 +69,13 @@ public class AuthService {
         this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
-    /** API 01. {@code clientIp}는 서버가 받은 연결 주소(요청 헤더 값이 아님). */
+    /**
+     * API 01. {@code clientIp}는 서버가 받은 연결 주소(요청 헤더 값이 아님).
+     *
+     * <p>LIMIT: 클래스 트랜잭션 안에서 BCrypt 비교를 한다. CI MySQL에서 잰 값: 로그인 약 85ms 중 약 99%가 DB 커넥션 사용 중(표본 1ms, 유휴 기준선 0).
+     * 풀 기본 10이라 동시 로그인이 10개를 넘으면 다른 요청이 커넥션을 기다릴 수 있다 / 시연 규모(정비소 몇 곳)에서는 닿기 어렵다. {@code NOT_SUPPORTED}로
+     * 바꿔 봤으나 점유 비율이 줄지 않았고(적용 전 98.5% → 후 98.7%) 테스트 트랜잭션에 기대는 DB 시험이 깨져 되돌렸다(#278, 후속 #289).
+     */
     public LoginResponse login(LoginRequest request, String clientIp) {
         loginAttemptLimiter.checkIp(clientIp);
         Staff staff = staffRepository.findByLoginId(request.loginId()).orElse(null);

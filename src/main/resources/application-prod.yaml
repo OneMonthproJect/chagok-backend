@@ -2,3 +2,11 @@
 chagok:
   security:
     hsts-enabled: true   # HTTPS 요청에만 Strict-Transport-Security max-age=31536000
+
+# API 문서는 운영에서 열지 않는다(#300, ApiDocsConfig). CHAGOK_API_DOCS_ENABLED=true여도 이 값이 이긴다.
+# 단 SPRINGDOC_API_DOCS_ENABLED 같은 springdoc 환경변수를 직접 주면 그쪽이 우선하므로 운영 환경에 넣지 않는다
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

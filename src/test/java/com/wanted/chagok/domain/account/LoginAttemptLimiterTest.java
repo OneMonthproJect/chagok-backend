@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -260,6 +261,60 @@ class LoginAttemptLimiterTest {
             Duration.ofMinutes(1), 10)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new LoginAttemptLimiter(clock, 5, Duration.ZERO, Duration.ofMinutes(15), 30,
             Duration.ofMinutes(1), 10)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    // ---- 개선 스터디 2회차 영역 3: 커버리지 리포트에서 한 번도 실행되지 않은 분기(설정값 4종, IP 없음, IP 표가 가득 참)를 시험으로 고정한다 ----
+
+    @Test
+    @DisplayName("설정값 여섯 개 각각: 0·음수·빈 값이면 서버가 뜨지 않는다 (하나만 빠져도 그 제한이 꺼질 수 있으므로 하나씩 본다)")
+    void rejectsEachInvalidSetting() {
+        Duration m5 = Duration.ofMinutes(5);
+        Duration m15 = Duration.ofMinutes(15);
+        Duration m1 = Duration.ofMinutes(1);
+        List<Runnable> invalid = List.of(
+            () -> new LoginAttemptLimiter(clock, 5, m5, m15, 0, m1, 10),                    // IP 한도 0
+            () -> new LoginAttemptLimiter(clock, 5, m5, m15, 30, m1, 0),                    // 표 상한 0
+            () -> new LoginAttemptLimiter(clock, 5, null, m15, 30, m1, 10),                 // 잠금 시간 없음
+            () -> new LoginAttemptLimiter(clock, 5, Duration.ofSeconds(-1), m15, 30, m1, 10), // 잠금 시간 음수
+            () -> new LoginAttemptLimiter(clock, 5, m5, Duration.ZERO, 30, m1, 10),         // 실패 기록 유지 0
+            () -> new LoginAttemptLimiter(clock, 5, m5, m15, 30, Duration.ZERO, 10));       // IP 창 0
+        for (int i = 0; i < invalid.size(); i++) {
+            assertThatThrownBy(invalid.get(i)::run).as("case " + i).isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    @DisplayName("IP를 알 수 없는 요청(null)도 하나의 키로 같이 세어 31회째부터 429 — 빈 IP로 제한을 피할 수 없다")
+    void nullIpIsCountedAsOneKey() {
+        LoginAttemptLimiter limiter = defaults();
+        for (int i = 0; i < 30; i++) {
+            limiter.checkIp(null);
+        }
+        limitedOf(() -> limiter.checkIp(null));
+        assertThatCode(() -> limiter.checkIp("10.0.0.9")).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("IP 표가 가득 차고 모두 제한 중이면: 새 IP는 기록하지 않고 통과(문서의 LIMIT), 이미 제한 중인 IP는 창이 끝날 때까지 그대로 429")
+    void fullIpTableKeepsExistingLimits() {
+        LoginAttemptLimiter limiter = limiter(1);
+        for (int i = 0; i < 31; i++) {
+            try {
+                limiter.checkIp("10.0.0.1");
+            } catch (TooManyRequestsException ignored) {
+                // 31회째는 429
+            }
+        }
+        for (int i = 0; i < 40; i++) {
+            assertThatCode(() -> limiter.checkIp("10.0.0.2")).doesNotThrowAnyException(); // 표에 자리가 없어 세지 않음
+        }
+        limitedOf(() -> limiter.checkIp("10.0.0.1"));
+
+        clock.advance(Duration.ofMinutes(1)); // 제한 창이 끝나면 자리가 나서 새 IP도 다시 센다
+        for (int i = 0; i < 30; i++) {
+            limiter.checkIp("10.0.0.2");
+        }
+        limitedOf(() -> limiter.checkIp("10.0.0.2"));
     }
 
     private static void await(CountDownLatch latch) {

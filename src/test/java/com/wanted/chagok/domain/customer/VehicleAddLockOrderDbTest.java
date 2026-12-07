@@ -76,8 +76,7 @@ class VehicleAddLockOrderDbTest {
             if (from < 0) {
                 return "(LATEST DETECTED DEADLOCK 없음)";
             }
-            int to = status.indexOf("TRANSACTIONS
-", from);
+            int to = status.indexOf("TRANSACTIONS", from);
             return status.substring(from, to < 0 ? Math.min(status.length(), from + 6000) : to);
         } catch (Exception e) {
             return "(INNODB STATUS 읽기 실패: " + e + ")";
@@ -112,9 +111,7 @@ class VehicleAddLockOrderDbTest {
             });
             assertThat(add.get(30, TimeUnit.SECONDS)).as("차량 추가 결과(교착이면 예외)").isNull();
         } catch (Throwable t) {
-            throw new AssertionError("교착 진단
-" + innodbDeadlockSection() + "
-원인: " + t, t);
+            throw new AssertionError("교착 진단 " + innodbDeadlockSection() + " 원인: " + t, t);
         } finally {
             pool.shutdownNow();
         }

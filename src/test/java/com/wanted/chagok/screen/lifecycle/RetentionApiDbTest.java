@@ -163,7 +163,7 @@ class RetentionApiDbTest {
     @DisplayName("48 경계: 기준일+5년=오늘은 나오고 하루 모자라면 안 나온다, 방문 없으면 등록일 기준")
     void listBoundary() throws Exception {
         long exact = newCustomer(shopA, today.minusYears(5), "ACTIVE");
-        newCustomer(shopA, today.minusYears(5).plusDays(1), "ACTIVE");
+        newCustomer(shopA, firstNotReachedBaseDate(), "ACTIVE");
         long older = newCustomer(shopA, today.minusYears(8), "ACTIVE");
 
         var body = callRaw(get("/api/customers/retention-due"), ownerToken()).body();
@@ -245,7 +245,7 @@ class RetentionApiDbTest {
     @Test
     @DisplayName("K6 5년 미경과 → 409 RETENTION_NOT_REACHED, 이름·연락처·차량 번호는 그대로 (예약 확인보다 먼저)")
     void notReached() throws Exception {
-        long customer = newCustomer(shopA, today.minusYears(5).plusDays(1), "ACTIVE");
+        long customer = newCustomer(shopA, firstNotReachedBaseDate(), "ACTIVE");
         long vehicle = newVehicle(shopA, customer, "NR" + suffix);
         newReservation(vehicle, today.plusDays(3).atTime(10, 0), "RESERVED");
 
@@ -492,24 +492,25 @@ class RetentionApiDbTest {
     void recordContactWaitsForCustomerRowLock() throws Exception {
         long customer = newCustomer(shopA, today.minusYears(7), "ACTIVE");
         ExecutorService pool = Executors.newSingleThreadExecutor();
-        Future<Outcome> contact;
-        try (Connection holder = jdbc.getDataSource().getConnection()) {
-            holder.setAutoCommit(false);
-            try (Statement st = holder.createStatement()) {
-                st.executeQuery("SELECT id FROM customer WHERE id = " + customer + " FOR UPDATE").close();
-
-                contact = pool.submit(() -> call(post("/api/contacts"), ownerToken(),
-                    "{\"customerId\":" + customer + ",\"result\":\"CONTACTED\",\"memo\":\"" + SECRET_NAME + "\"}"));
-
-                // 고객 행이 잠겨 있는 동안 29는 끝나지 못한다(잠금 없이 읽었다면 곧바로 200으로 끝났을 것이다)
-                assertThatThrownBy(() -> contact.get(1500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
-
-                st.executeUpdate("UPDATE customer SET status = 'ANONYMIZED', anonymized_at = NOW() WHERE id = " + customer);
-                holder.commit();
-            }
-            holder.setAutoCommit(true);
-        }
         try {
+            Future<Outcome> contact;
+            // 실행기는 바깥 try 하나로 감싼다: 잠금 회귀로 아래 단언이 먼저 실패해도 finally가 워커 스레드를 정리한다
+            try (Connection holder = jdbc.getDataSource().getConnection()) {
+                holder.setAutoCommit(false);
+                try (Statement st = holder.createStatement()) {
+                    st.executeQuery("SELECT id FROM customer WHERE id = " + customer + " FOR UPDATE").close();
+
+                    contact = pool.submit(() -> call(post("/api/contacts"), ownerToken(),
+                        "{\"customerId\":" + customer + ",\"result\":\"CONTACTED\",\"memo\":\"" + SECRET_NAME + "\"}"));
+
+                    // 고객 행이 잠겨 있는 동안 29는 끝나지 못한다(잠금 없이 읽었다면 곧바로 200으로 끝났을 것이다)
+                    assertThatThrownBy(() -> contact.get(1500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+
+                    st.executeUpdate("UPDATE customer SET status = 'ANONYMIZED', anonymized_at = NOW() WHERE id = " + customer);
+                    holder.commit();
+                }
+                holder.setAutoCommit(true);
+            }
             // 잠금이 풀린 뒤 29는 커밋된 익명화 상태를 보고 409다
             assertThat(contact.get(30, TimeUnit.SECONDS)).isEqualTo(new Outcome(409, "INVALID_STATUS_TRANSITION"));
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM contact_log WHERE customer_id = ?", Integer.class, customer)).isZero();
@@ -592,29 +593,30 @@ class RetentionApiDbTest {
         int customerVersion = jdbc.queryForObject("SELECT version FROM customer WHERE id = ?", Integer.class, customer);
         int vehicleVersion = jdbc.queryForObject("SELECT version FROM vehicle WHERE id = ?", Integer.class, vehicle);
         ExecutorService pool = Executors.newFixedThreadPool(2);
-        Future<Outcome> editCustomer;
-        Future<Outcome> editVehicle;
-        try (Connection holder = jdbc.getDataSource().getConnection()) {
-            holder.setAutoCommit(false);
-            try (Statement st = holder.createStatement()) {
-                st.executeQuery("SELECT id FROM customer WHERE id = " + customer + " FOR UPDATE").close();
-
-                editCustomer = pool.submit(() -> call(patch("/api/customers/" + customer), ownerToken(),
-                    "{\"version\":" + customerVersion + ",\"name\":\"" + SECRET_NAME + "\"}"));
-                editVehicle = pool.submit(() -> call(patch("/api/vehicles/" + vehicle), ownerToken(),
-                    "{\"version\":" + vehicleVersion + ",\"plateNumber\":\"REAL" + suffix + "\"}"));
-
-                // 고객 행이 잠겨 있는 동안 둘 다 끝나지 못한다(잠금 없이 읽었다면 곧바로 200으로 끝났을 것이다)
-                assertThatThrownBy(() -> editCustomer.get(1500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
-                assertThatThrownBy(() -> editVehicle.get(100, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
-
-                st.executeUpdate("UPDATE customer SET name = '(삭제된 고객)', phone = '', consent = FALSE, status = 'ANONYMIZED', "
-                    + "anonymized_at = NOW() WHERE id = " + customer);
-                holder.commit();
-            }
-            holder.setAutoCommit(true);
-        }
         try {
+            Future<Outcome> editCustomer;
+            Future<Outcome> editVehicle;
+            // 실행기는 바깥 try 하나로 감싼다: 잠금 회귀로 아래 단언이 먼저 실패해도 finally가 워커 스레드를 정리한다
+            try (Connection holder = jdbc.getDataSource().getConnection()) {
+                holder.setAutoCommit(false);
+                try (Statement st = holder.createStatement()) {
+                    st.executeQuery("SELECT id FROM customer WHERE id = " + customer + " FOR UPDATE").close();
+
+                    editCustomer = pool.submit(() -> call(patch("/api/customers/" + customer), ownerToken(),
+                        "{\"version\":" + customerVersion + ",\"name\":\"" + SECRET_NAME + "\"}"));
+                    editVehicle = pool.submit(() -> call(patch("/api/vehicles/" + vehicle), ownerToken(),
+                        "{\"version\":" + vehicleVersion + ",\"plateNumber\":\"REAL" + suffix + "\"}"));
+
+                    // 고객 행이 잠겨 있는 동안 둘 다 끝나지 못한다(잠금 없이 읽었다면 곧바로 200으로 끝났을 것이다)
+                    assertThatThrownBy(() -> editCustomer.get(1500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+                    assertThatThrownBy(() -> editVehicle.get(100, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+
+                    st.executeUpdate("UPDATE customer SET name = '(삭제된 고객)', phone = '', consent = FALSE, status = 'ANONYMIZED', "
+                        + "anonymized_at = NOW() WHERE id = " + customer);
+                    holder.commit();
+                }
+                holder.setAutoCommit(true);
+            }
             assertThat(editCustomer.get(30, TimeUnit.SECONDS)).isEqualTo(new Outcome(409, "INVALID_STATUS_TRANSITION"));
             assertThat(editVehicle.get(30, TimeUnit.SECONDS)).isEqualTo(new Outcome(409, "INVALID_STATUS_TRANSITION"));
             assertThat(plate(vehicle)).isEqualTo("익명-" + suffix);
@@ -627,6 +629,19 @@ class RetentionApiDbTest {
     // ------------------------------------------------------------------ helpers
 
     private record Outcome(int status, String code) {
+    }
+
+    /**
+     * 5년이 아직 지나지 않은 기준일 중 가장 이른 날. 단순히 {@code today.minusYears(5).plusDays(1)}로 잡으면 오늘이 윤년의 2/28일 때 그 날이
+     * 2/29가 되고, 서비스의 {@code plusYears(5)}가 평년 2/28(=오늘)로 맞춰 「경과」로 판정한다(CodeRabbit #128). 그래서 만료일이 오늘보다 늦어질
+     * 때까지 하루씩 민다.
+     */
+    private LocalDate firstNotReachedBaseDate() {
+        LocalDate base = today.minusYears(5).plusDays(1);
+        while (!base.plusYears(5).isAfter(today)) {
+            base = base.plusDays(1);
+        }
+        return base;
     }
 
     private record Raw(int status, String body) {

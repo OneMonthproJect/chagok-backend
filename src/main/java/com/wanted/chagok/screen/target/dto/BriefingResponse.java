@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * API 57 오늘 운영 브리핑 응답 (P1-보완 04, 사장 전용, 계약 chagok-docs#317 issuecomment-7344348004 + P2-E2 확장 chagok-docs#335
+ * API 57 운영 브리핑 응답 (P1-보완 04, 사장 전용, 계약 chagok-docs#317 issuecomment-7344348004 + P2-E2 확장 chagok-docs#335
  * issuecomment-7406155741). 값만 담는다 — 판정은 {@code BriefingService}와 각 도메인 {@code api}가 한다. 연락처는 싣지 않는다(이름·차량번호만,
  * 상세는 기존 화면). P2-E2 확장은 더하기만 했다({@code today}·{@code topTask}·{@code inventory}·{@code slots.days[].closed}, 업무 7종).
  *

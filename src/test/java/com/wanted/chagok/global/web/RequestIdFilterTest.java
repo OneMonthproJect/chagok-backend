@@ -59,4 +59,33 @@ class RequestIdFilterTest {
         }
         assertThat(MDC.get(RequestIdFilter.MDC_KEY)).isNull();
     }
+
+    @Test
+    @DisplayName("(영역 5) 요청 끝 로그에 그 요청의 SQL 문장 수(sql=N)가 붙고, 문장 내용은 남지 않는다")
+    void accessLogHasSqlCount(CapturedOutput output) throws Exception {
+        SqlStatementCounter inspector = new SqlStatementCounter();
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/home");
+        filter.doFilter(request, new MockHttpServletResponse(), (req, res) -> {
+            inspector.inspect("select * from customer where phone = '010-0000-0001'");
+            inspector.inspect("select * from vehicle");
+        });
+        assertThat(output.getAll()).contains("GET /api/home 200").contains("sql=2").doesNotContain("SLOW")
+            .doesNotContain("010-0000-0001").doesNotContain("select");
+        assertThat(SqlStatementCounter.end()).isEqualTo(-1); // 요청이 끝나면 스레드 값이 지워진다
+    }
+
+    @Test
+    @DisplayName("(영역 5) SQL 문장 수가 기준 이상이면 같은 줄을 WARN·SLOW로 남긴다. 요청 밖 문장은 세지 않는다")
+    void slowRequestByStatementCount(CapturedOutput output) throws Exception {
+        RequestIdFilter strict = new RequestIdFilter();
+        strict.setSlowSqlCount(3);
+        SqlStatementCounter inspector = new SqlStatementCounter();
+        inspector.inspect("select 1"); // 요청 밖 — 세지 않는다
+        strict.doFilter(new MockHttpServletRequest("GET", "/api/insights/report"), new MockHttpServletResponse(), (req, res) -> {
+            for (int i = 0; i < 3; i++) {
+                inspector.inspect("select 1");
+            }
+        });
+        assertThat(output.getAll()).contains("WARN").contains("GET /api/insights/report 200").contains("sql=3 SLOW");
+    }
 }

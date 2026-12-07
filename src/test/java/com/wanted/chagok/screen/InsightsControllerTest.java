@@ -40,8 +40,9 @@ import org.springframework.test.web.servlet.MockMvc;
  * 사장만 200, 정비사 403, 서비스 관리자 403, 토큰 없음 401(#315 ⑯). 산식은 {@code BriefingServiceTest}·{@code ReportServiceTest}.
  */
 @WebMvcTest({BriefingController.class, ReportController.class})
-@Import({SecurityConfig.class, TestAccountStatusConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class})
-@TestPropertySource(properties = "chagok.jwt.secret=" + InsightsControllerTest.SECRET)
+@Import({SecurityConfig.class, TestAccountStatusConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class,
+    com.wanted.chagok.global.config.ResponseCacheConfig.class})
+@TestPropertySource(properties = {"chagok.jwt.secret=" + InsightsControllerTest.SECRET, "chagok.response-cache.ttl-seconds=0"})
 class InsightsControllerTest {
 
     static final String SECRET = "test-secret-test-secret-test-secret-0123456789";

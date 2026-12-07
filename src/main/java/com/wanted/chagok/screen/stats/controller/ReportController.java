@@ -3,6 +3,7 @@ package com.wanted.chagok.screen.stats.controller;
 import com.wanted.chagok.global.auth.CurrentStaff;
 import com.wanted.chagok.global.auth.LoginStaff;
 import com.wanted.chagok.global.response.ApiResponse;
+import com.wanted.chagok.global.web.ShopResponseCache;
 import com.wanted.chagok.screen.stats.dto.ReportResponse;
 import com.wanted.chagok.screen.stats.service.ReportService;
 import java.time.LocalDate;
@@ -19,15 +20,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class ReportController {
 
     private final ReportService reportService;
+    private final ShopResponseCache cache;
 
-    public ReportController(ReportService reportService) {
+    public ReportController(ReportService reportService, ShopResponseCache cache) {
         this.reportService = reportService;
+        this.cache = cache;
     }
 
     @GetMapping("/api/insights/report")
     public ApiResponse<ReportResponse> report(@CurrentStaff LoginStaff staff,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return ApiResponse.ok(reportService.report(staff.shopId(), from, to));
+        // 권한(사장만)은 SecurityConfig가 이미 확인했다. 기간별로 짧게 캐시하고 그 정비소에 쓰기가 오면 비운다(ShopResponseCache)
+        return ApiResponse.ok(cache.get(staff.shopId(), "report", from + "|" + to, () -> reportService.report(staff.shopId(), from, to)));
     }
 }

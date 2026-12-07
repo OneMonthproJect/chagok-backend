@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 
 /**
- * 정비소별 조회 응답 캐시(14·57·58)와 쓰기 요청 때 비우는 필터. 필터는 Spring Security 체인 뒤에서 돌도록 가장 늦은 쪽에 둔다.
+ * 정비소별 조회 응답 캐시(14·30·57·58)와 쓰기 요청 때 비우는 필터. 필터는 Spring Security 체인 뒤에서 돌도록 가장 늦은 쪽에 둔다.
  * {@code chagok.response-cache.ttl-seconds}(기본 60, 0 이하면 끔)·{@code max-entries}(기본 200).
  */
 @Configuration

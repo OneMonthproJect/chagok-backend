@@ -8,7 +8,7 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
- * 정비소별 조회 응답 캐시 — 읽기만 하는 무거운 집계(14·57·58)를 짧게 들고 있어 같은 정비소의 반복 조회를 빠르게 한다.
+ * 정비소별 조회 응답 캐시 — 읽기만 하는 무거운 집계(14·30·57·58)를 짧게 들고 있어 같은 정비소의 반복 조회를 빠르게 한다.
  *
  * <p>규칙:
  * <ul>

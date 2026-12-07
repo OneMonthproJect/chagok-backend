@@ -14,11 +14,11 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
- * API 문서(springdoc-openapi, Swagger UI) — 개선 스터디 2회차 영역 6. <b>기본은 꺼져 있다</b>.
+ * API 문서(springdoc-openapi, Swagger UI) (#300). <b>기본은 꺼져 있다</b>.
  *
  * <ul>
- *   <li>켜는 법: 환경변수 {@code CHAGOK_API_DOCS_ENABLED=true}(로컬·시연 서버에서만). 운영 프로필({@code application-prod.yaml})은 값과
- *       관계없이 끈다. 꺼져 있으면 이 설정이 통째로 만들어지지 않고 문서 경로는 기존 규칙({@code anyRequest().denyAll()})대로 막힌다</li>
+ *   <li>켜는 법: 환경변수 {@code CHAGOK_API_DOCS_ENABLED=true}(로컬·시연 서버에서만). 운영 프로필({@code application-prod.yaml})은
+ *       {@code CHAGOK_API_DOCS_ENABLED} 값과 관계없이 끈다(단 {@code SPRINGDOC_*} 환경변수를 직접 주면 그 값이 우선하므로 운영에서 쓰지 않는다). 꺼져 있으면 이 설정이 통째로 만들어지지 않고 문서 경로는 기존 규칙({@code anyRequest().denyAll()})대로 막힌다</li>
  *   <li>켜져 있을 때 여는 것은 문서 경로 세 개뿐이다. 이 체인은 문서 경로에만 걸리고({@code securityMatcher}) {@code /api/**} 권한 규칙은
  *       {@link SecurityConfig}가 그대로 본다. Swagger UI의 "Try it out"도 같은 토큰·같은 권한 규칙을 지난다</li>
  *   <li>문서 화면은 브라우저에서 스크립트·스타일을 써야 하므로 API 응답용 CSP({@code default-src 'none'}) 대신 같은 출처만 허용하는 CSP를

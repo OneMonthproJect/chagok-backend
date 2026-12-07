@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * API 문서 경로의 보안 (개선 스터디 2회차 영역 6, L3 권한). 문서 내용 자체가 아니라 "켜고 끌 때 무엇이 열리고 무엇이 그대로 막히는가"를 본다.
+ * API 문서 경로의 보안 (#300, L3 권한). 문서 내용 자체가 아니라 "켜고 끌 때 무엇이 열리고 무엇이 그대로 막히는가"를 본다.
  * 문서 경로와 보호된 API 자리에 작은 대역 컨트롤러를 둬서, 보안 체인을 지나면 200 본문 {@code probe}가 나온다.
  */
 class ApiDocsSecurityTest {
@@ -38,7 +38,7 @@ class ApiDocsSecurityTest {
             return "probe";
         }
 
-        @GetMapping("/api/probe-owner-only-not-mapped-in-security")
+        @GetMapping("/api/probe-any-staff")
         String api() {
             return "probe";
         }
@@ -97,8 +97,8 @@ class ApiDocsSecurityTest {
         @Test
         @DisplayName("/api/** 는 그대로 — 토큰 없으면 401 (문서를 켜도 API 권한은 바뀌지 않는다)")
         void apiStillProtected() throws Exception {
-            mvc.perform(get("/api/probe-owner-only-not-mapped-in-security")).andExpect(status().isUnauthorized());
-            mvc.perform(get("/api/probe-owner-only-not-mapped-in-security").header("Authorization", mechanicToken()))
+            mvc.perform(get("/api/probe-any-staff")).andExpect(status().isUnauthorized());
+            mvc.perform(get("/api/probe-any-staff").header("Authorization", mechanicToken()))
                 .andExpect(status().isOk());
         }
 

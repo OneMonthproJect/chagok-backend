@@ -96,6 +96,7 @@ class ReservationFindByDateServiceTest {
     void mapsTheDayLikeTheList() {
         Reservation morning = reservation(1, 4, LocalDateTime.of(2026, 11, 24, 10, 0), ReservationStatus.RESERVED, false, null);
         Reservation afternoon = reservation(2, 7, LocalDateTime.of(2026, 11, 24, 14, 30), ReservationStatus.RESERVED, true, "에어컨 냄새");
+        ReflectionTestUtils.setField(afternoon, "slotCount", (byte) 3); // 소요 칸(D-21 개정) — version과 같은 int라 순서가 바뀌어도 컴파일되므로 값으로 단언
         when(repository.findInPeriod(SHOP, LocalDate.of(2026, 11, 24).atStartOfDay(), LocalDate.of(2026, 11, 25).atStartOfDay()))
             .thenReturn(List.of(morning, afternoon));
         when(customerReader.findVehicleSummaries(SHOP, Set.of(4L, 7L))).thenReturn(Map.of(
@@ -110,6 +111,8 @@ class ReservationFindByDateServiceTest {
         ReservationDay day = service().findByDate(SHOP, DAY);
 
         assertThat(day.reservations()).extracting("reservationId").containsExactly(1L, 2L);
+        assertThat(day.reservations()).extracting("slotCount").containsExactly(1, 3);
+        assertThat(day.reservations()).extracting("version").containsExactly(0, 0);
         assertThat(day.reservations().get(0).plateNumber()).isEqualTo("78라0004");
         assertThat(day.reservations().get(0).customerName()).isEqualTo("최지은");
         assertThat(day.reservations().get(0).phone()).isEqualTo("010-****-0004");

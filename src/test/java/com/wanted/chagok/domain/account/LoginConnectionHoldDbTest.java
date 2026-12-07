@@ -65,13 +65,17 @@ class LoginConnectionHoldDbTest {
         LoginRequest request = new LoginRequest(loginId, "Passw0rd!#1");
         authService.login(request, "10.0.0.1"); // 예열(클래스 로딩·커넥션 준비)
 
+        // 유휴 기준선: 로그인을 하지 않을 때도 쓰이는 커넥션(다른 시험·배경 작업이 쥔 것)이 있으면 그만큼 뺀다
+        Thread.sleep(300);
+        int baseline = pool.getActiveConnections();
+
         AtomicBoolean running = new AtomicBoolean(true);
         AtomicLong samples = new AtomicLong();
         AtomicLong busy = new AtomicLong();
         Thread sampler = new Thread(() -> {
             while (running.get()) {
                 samples.incrementAndGet();
-                if (pool.getActiveConnections() > 0) {
+                if (pool.getActiveConnections() > baseline) {
                     busy.incrementAndGet();
                 }
                 try {
@@ -89,7 +93,7 @@ class LoginConnectionHoldDbTest {
         sampler.join();
 
         double ratio = (double) busy.get() / Math.max(1, samples.get());
-        String measured = "로그인 " + elapsedMs + "ms, 표본 " + samples.get() + "개 중 커넥션 사용 중 " + busy.get() + "개 (비율 " + ratio + ")";
+        String measured = "유휴 기준선 " + baseline + ", 로그인 " + elapsedMs + "ms, 표본 " + samples.get() + "개 중 커넥션 사용 중 " + busy.get() + "개 (비율 " + ratio + ")";
         assertThat(elapsedMs).as("BCrypt 비교가 실제로 일어났는지(너무 빠르면 측정 불가): " + measured).isGreaterThan(30);
         assertThat(ratio).as(measured).isLessThan(0.5);
     }

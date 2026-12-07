@@ -34,7 +34,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * P2-E1 16·19 운영시간 검사를 HTTP로 (chagok-docs#335 계약 2장·기본값 2). 운영시간은 70으로 저장하고(월~토 09:00~18:00, 휴게 12:00~13:00,
  * 일요일 정기 휴무), 임시 휴무는 71로 넣는다. 정비소 행 공유 잠금(FOR SHARE) SQL이 실제 MySQL에서 도는 것도 여기서 본다.
- * 70·71과 동시에 들어오는 경합 자체는 미검증(단위 시험이 잠금 순서만 본다). 앱 전체가 뜨므로 MySQL이 필요하다({@code ./gradlew dbTest}). 데이터는 롤백한다.
+ * 70·71과 동시에 들어오는 경합은 이 시험이 보지 않는다(단위 시험이 잠금 순서를 보고, 2026-12-07 로컬 실서버에서 70·16·19 동시 호출 40라운드로
+ * 교착·conflicts 누락 없음을 확인 — chagok-backend#232 댓글). 앱 전체가 뜨므로 MySQL이 필요하다({@code ./gradlew dbTest}). 데이터는 롤백한다.
  */
 @Tag("db")
 @SpringBootTest(properties = {"chagok.public-data.juso.api-key=", "chagok.public-data.nts.service-key="})
@@ -176,7 +177,48 @@ class ReservationBusinessHoursDbTest {
             .andExpect(status().isOk());
     }
 
+    @Test
+    @DisplayName("19: RESERVED가 아닌(완료·취소) 예약에 운영시간 밖 일시를 보내면 409 INVALID_STATUS_TRANSITION이 운영시간 400보다 먼저, 예약 그대로(dyk816 #252 사후 리뷰 ①)")
+    void statusBeforeHoursOnUpdate() throws Exception {
+        saveHours(ownerA).andExpect(status().isOk());
+        for (String done : new String[] {"COMPLETED", "CANCELED"}) {
+            long id = insertReservation(newVehicle(), monday.atTime(10, 0), done);
+            change(id, "{\"version\":0,\"reservedAt\":\"" + monday.atTime(12, 30) + ":00\"}")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
+            flushAndClear();
+            org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
+                "SELECT reserved_at FROM reservation WHERE id = ?", LocalDateTime.class, id)).as(done).isEqualTo(monday.atTime(10, 0));
+        }
+    }
+
+    @Test
+    @DisplayName("16 contactLogId: 운영시간 밖이면 400 OUTSIDE_BUSINESS_HOURS이고 연락은 연결되지 않은 채로 남아, 같은 연락으로 운영시간 안 등록은 200(dyk816 #252 사후 리뷰 ①)")
+    void contactLinkNotLeftOnHoursReject() throws Exception {
+        saveHours(ownerA).andExpect(status().isOk());
+        jdbc.update("INSERT INTO contact_log (shop_id, customer_id, result, memo, contacted_at, staff_id, created_at)"
+            + " VALUES (?, ?, 'RESERVED', NULL, NOW(), ?, NOW())", shopA, customerA, ownerAId);
+        long contactLogId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+
+        expectOutside(createWithContact(newVehicle(), monday.atTime(18, 0), contactLogId), "OUTSIDE_HOURS");
+        flushAndClear();
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
+            "SELECT COUNT(*) FROM reservation WHERE contact_log_id = ?", Long.class, contactLogId)).isZero();
+
+        createWithContact(newVehicle(), monday.atTime(10, 0), contactLogId).andExpect(status().isOk());
+        flushAndClear();
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
+            "SELECT COUNT(*) FROM reservation WHERE contact_log_id = ?", Long.class, contactLogId)).isEqualTo(1L);
+    }
+
     // ---------- helpers ----------
+
+    private ResultActions createWithContact(long vehicle, LocalDateTime at, long contactLogId) throws Exception {
+        flushAndClear();
+        return mvc.perform(post("/api/reservations").header("Authorization", ownerA).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"vehicleId\":" + vehicle + ",\"reservedAt\":\"" + at.withNano(0) + ":00\",\"assigneeId\":" + ownerAId
+                + ",\"contactLogId\":" + contactLogId + "}"));
+    }
 
     private void expectOutside(ResultActions result, String reason) throws Exception {
         result.andExpect(status().isBadRequest())
@@ -259,9 +301,13 @@ class ReservationBusinessHoursDbTest {
     }
 
     private long insertReservation(long vehicle, LocalDateTime at) {
+        return insertReservation(vehicle, at, "RESERVED");
+    }
+
+    private long insertReservation(long vehicle, LocalDateTime at, String status) {
         jdbc.update("INSERT INTO reservation (shop_id, vehicle_id, reserved_at, status, assignee_staff_id, created_by_staff_id,"
-                + " created_at, updated_at) VALUES (?, ?, ?, 'RESERVED', ?, ?, NOW(), NOW())",
-            shopA, vehicle, at, ownerAId, ownerAId);
+                + " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW())",
+            shopA, vehicle, at, status, ownerAId, ownerAId);
         return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
     }
 }

@@ -387,6 +387,9 @@ public class ReservationService implements ReservationReader {
         long assigneeId = assignee.staffId();
         requireNotPastDate(reservedAt);
         // P2-E1: 형식 검사 뒤·409 검사 전. 차량 행은 위에서 이미 잠갔으므로 순서는 차량 → 정비소(공유) → 직원
+        // 운영시간 미설정이어도 잠금을 건너뛰지 않는다(dyk816 #252 사후 리뷰 ② 검토, #232 계획 승인): 0.6 5번은 사장만 막아 사장이 70으로 처음
+        // 저장하는 동안에도 정비사는 16을 부른다. 건너뛰면 「16이 미설정으로 판정 → 70 저장·conflicts 계산·커밋 → 16 커밋」 순서에서
+        // 운영시간에 걸린 예약이 70 conflicts에도 없이 생긴다. 공유 잠금 비용은 70·71·68 쓰기와 겹칠 때만 든다
         businessHours.lockForBooking(shopId);
         requireWithinBusinessHours(shopId, reservedAt, slotCount);
         lockStaffRows(shopId, assigneeId, staffId);

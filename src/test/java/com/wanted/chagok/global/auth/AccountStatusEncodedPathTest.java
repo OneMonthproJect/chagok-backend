@@ -32,7 +32,8 @@ import org.springframework.test.web.servlet.MockMvc;
 /**
  * 계정 상태 확인(08 0.6)이 경로 표기와 관계없이 적용되는지 — 실제 {@code SecurityConfig}·MVC 경로 매칭을 거친다(chagok-backend#258).
  * Spring Security·MVC는 디코딩한 경로로 규칙·핸들러를 고르므로, 필터도 같은 경로로 「정비소 API인지」를 판단해야 한다. 원문 경로만 보면 인코딩한
- * 요청이 필터를 건너뛰고 컨트롤러까지 간다. 허용 목록(03·24·52)은 그대로 원문과 정확히 비교한다({@link AccountStatusFilterTest}).
+ * 요청이 필터를 건너뛰고 컨트롤러까지 간다. 상태별 허용 목록(3번 03·24, 4번 03·24·52, 5번 03·67·68·69·70·73)은 그대로 원문과 정확히
+ * 비교한다({@link AccountStatusFilterTest}).
  */
 @WebMvcTest(ItemController.class)
 @Import({SecurityConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class,
@@ -136,5 +137,31 @@ class AccountStatusEncodedPathTest {
         mvc.perform(get(URI.create("/%61pi/me")).header("Authorization", ownerToken()))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.error.code").value("PASSWORD_CHANGE_REQUIRED"));
+    }
+
+    @Test
+    @DisplayName("허용 목록은 원문과 정확히 비교 — 사업장정보 미완료(5번) 상태에서 인코딩한 67은 열리지 않음(dyk816 #250 사후 리뷰 ②)")
+    void shopProfileAllowListStaysExact() throws Exception {
+        CURRENT.set(AccountStatus.SHOP_PROFILE_REQUIRED);
+        mvc.perform(get(URI.create("/%61pi/shop/profile")).header("Authorization", ownerToken()))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("SHOP_PROFILE_REQUIRED"));
+    }
+
+    @Test
+    @DisplayName("/API 대문자 접두는 정비소 API가 아니라 필터를 건너뛰고 Security가 403 FORBIDDEN — 막히는 것은 같음(dyk816 #250 사후 리뷰 ①, 08 X23은 문서 PR)")
+    void upperCaseApiPrefixIsForbidden() throws Exception {
+        when(itemService.listItems(1L)).thenReturn(List.of());
+        CURRENT.set(AccountStatus.SHOP_PROFILE_REQUIRED);
+        for (String path : List.of("/API/items", "/API/shop/profile")) {
+            mvc.perform(get(path).header("Authorization", ownerToken()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+        }
+        // 정상 계정이어도 같다 — 상태 확인이 아니라 경로 규칙이 막는다(컨트롤러까지 가지 않음)
+        CURRENT.set(AccountStatus.OK);
+        mvc.perform(get("/API/items").header("Authorization", ownerToken()))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
     }
 }

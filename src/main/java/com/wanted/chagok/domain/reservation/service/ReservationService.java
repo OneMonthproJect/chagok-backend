@@ -552,12 +552,11 @@ public class ReservationService implements ReservationReader {
             requireValidItems(shopId, itemIds);
         }
         Long newAssignee = null;
-        if (request.assigneeId() != null) {
-            long requested = requireAssignee(shopId, request.assigneeId()).staffId();
-            // 지금 담당과 같으면 재배정이 아니다. 마감 판정·이력 없이 넘기고, 다른 바뀐 것이 없으면 아래에서 400이다
-            if (requested != reservation.getAssigneeStaffId()) {
-                newAssignee = requested;
-            }
+        // 지금 담당과 같으면 재배정이 아니다(08 19). 마감 판정·이력 없이 넘기고, 다른 바뀐 것이 없으면 아래에서 400이다.
+        // 같은지를 먼저 본다: requireAssignee는 활성 후보에서만 찾아, 담당이 비활성이 된 예약에 같은 값을 보내면 400이 났다(#276).
+        // 현재 담당은 복합 FK로 이 정비소 직원이 보장된다(07). Long은 equals로 비교한다
+        if (request.assigneeId() != null && !request.assigneeId().equals(reservation.getAssigneeStaffId())) {
+            newAssignee = requireAssignee(shopId, request.assigneeId()).staffId();
         }
         if (newAssignee == null && !countChanged && !request.hasChangeExceptAssigneeAndSlot()) {
             // 지금과 같은 담당·같은 칸 수만 보냄 — 바꾸는 것이 없다(R14). 담당을 보냈으면 그 필드, 아니면 slotCount(D-21 개정)

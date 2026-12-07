@@ -54,6 +54,13 @@ public class CustomerStatsService {
         Map<Long, Long> customerOfVehicle = customerReader.findVehicleCustomerIds(shopId);
         Map<Long, List<LocalDate>> visitDates = customerOfVehicle.isEmpty()
             ? Map.of() : maintenanceReader.findVisitDates(shopId, customerOfVehicle.keySet());
+        return visitStats(from, to, customerOfVehicle, visitDates);
+    }
+
+    /**
+     * 같은 계산을 이미 읽어 둔 차량·고객 맵과 방문일로 한다(운영 분석 58이 이번·직전 기간을 한 번의 읽기로 계산한다). 읽기는 하지 않는다.
+     */
+    public VisitStats visitStats(LocalDate from, LocalDate to, Map<Long, Long> customerOfVehicle, Map<Long, List<LocalDate>> visitDates) {
         Set<Long> visitedInPeriod = new HashSet<>();
         Set<Long> visitedBefore = new HashSet<>();
         Set<Long> vehiclesInPeriod = new HashSet<>();

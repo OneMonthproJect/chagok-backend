@@ -24,6 +24,8 @@ import com.wanted.chagok.domain.maintenance.entity.MaintenanceRecord;
 import com.wanted.chagok.domain.maintenance.entity.MaintenanceRecordRevision;
 import com.wanted.chagok.domain.maintenance.entity.RecordType;
 import com.wanted.chagok.domain.maintenance.repository.MaintenanceRecordRepository;
+import com.wanted.chagok.domain.maintenance.repository.MaintenanceRecordRow;
+import com.wanted.chagok.domain.maintenance.repository.MaintenanceVisitRow;
 import com.wanted.chagok.domain.maintenance.repository.MaintenanceRecordRevisionRepository;
 import com.wanted.chagok.domain.part.api.PartUsageInput;
 import com.wanted.chagok.domain.part.api.PartUsageMode;
@@ -518,11 +520,12 @@ public class MaintenanceService implements MaintenanceReader {
         Set<Long> ids = vehicleIds.stream().filter(Objects::nonNull).collect(Collectors.toSet());
         Map<Long, List<MaintenanceRecordRef>> result = new HashMap<>();
         ids.forEach(id -> result.put(id, new ArrayList<>()));
-        records.findByShopIdAndVehicleIdIn(shopId, ids).stream()
-            .sorted(Comparator.comparing(MaintenanceRecord::getRecordDate)
-                .thenComparing(MaintenanceRecord::getCreatedAt)
-                .thenComparing(MaintenanceRecord::getId))
-            .forEach(r -> result.get(r.getVehicleId()).add(toRecordRef(r)));
+        // 엔티티 대신 칸만 읽는다(영역 1). 정렬·변환은 엔티티로 읽던 때와 같다
+        records.findRowsByVehicleIds(shopId, ids).stream()
+            .sorted(Comparator.comparing(MaintenanceRecordRow::recordDate)
+                .thenComparing(MaintenanceRecordRow::createdAt)
+                .thenComparingLong(MaintenanceRecordRow::id))
+            .forEach(r -> result.get(r.vehicleId()).add(toRecordRef(r)));
         return result;
     }
 
@@ -568,14 +571,24 @@ public class MaintenanceService implements MaintenanceReader {
         Set<Long> ids = vehicleIds.stream().filter(Objects::nonNull).collect(Collectors.toSet());
         Map<Long, List<LocalDate>> result = new HashMap<>();
         ids.forEach(id -> result.put(id, List.of()));
-        // 방문 판정은 countVisits와 같은 VisitGroup 한 곳: 외부 기록만 있는 방문은 세지 않는다 (05 POL-45)
-        records.findByShopIdAndVehicleIdIn(shopId, ids).stream()
-            .collect(Collectors.groupingBy(MaintenanceRecord::getVehicleId))
-            .forEach((vehicleId, rows) -> result.put(vehicleId, visitsNewestFirst(rows).stream()
-                .filter(VisitGroup::hasShopRecord)
-                .map(VisitGroup::visitDate)
+        // 방문 판정은 countVisits의 VisitGroup과 같은 정의를 DB 집계로 한다(방문 한 건당 한 행, 영역 1):
+        // 외부 기록만 있는 방문은 방문일이 null이라 뺀다(05 POL-45). 정렬은 visitsNewestFirst와 같다(방문일 → 저장 시각 → 마지막 기록 id, 모두 내림차순)
+        records.findVisitRows(shopId, ids, RecordType.EXTERNAL).stream()
+            .filter(v -> v.visitDate() != null)
+            .collect(Collectors.groupingBy(MaintenanceVisitRow::vehicleId))
+            .forEach((vehicleId, rows) -> result.put(vehicleId, rows.stream()
+                .sorted(Comparator.comparing(MaintenanceVisitRow::visitDate).reversed()
+                    .thenComparing(Comparator.comparing(MaintenanceVisitRow::savedAt).reversed())
+                    .thenComparing(Comparator.comparingLong(MaintenanceVisitRow::lastRecordId).reversed()))
+                .map(MaintenanceVisitRow::visitDate)
                 .toList()));
         return result;
+    }
+
+    private static MaintenanceRecordRef toRecordRef(MaintenanceRecordRow r) {
+        return new MaintenanceRecordRef(r.id(), r.vehicleId(), r.serviceItemId(), r.recordDate(),
+            r.mileage(), r.recordType().name(), r.recordType().resetsCycle(), r.createdAt(), r.memo(),
+            r.inspectResult());
     }
 
     private static MaintenanceRecordRef toRecordRef(MaintenanceRecord r) {

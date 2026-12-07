@@ -27,6 +27,35 @@ public interface MaintenanceRecordRepository extends JpaRepository<MaintenanceRe
     /** 차량 여러 대의 기록을 한 번에 (MaintenanceReader.findRecordsByVehicle, N+1 방지). */
     List<MaintenanceRecord> findByShopIdAndVehicleIdIn(long shopId, Collection<Long> vehicleIds);
 
+    /**
+     * {@link #findByShopIdAndVehicleIdIn}과 같은 행을 엔티티 대신 필요한 칸만 읽는다 (MaintenanceReader.findRecordsByVehicle).
+     * 읽기 전용 화면(재점검 대상·홈·운영 분석)이 정비소 기록 전부를 읽는 경로라 엔티티 생성·영속성 컨텍스트 등록을 하지 않는다(영역 1).
+     * 결과는 record(생성자 식)로 받는다 — 인터페이스 프로젝션은 행마다 프록시를 만들어 수만 행에서 오히려 느렸다(실측, 개선 스터디 트러블슈팅).
+     */
+    @Query("""
+        select new com.wanted.chagok.domain.maintenance.repository.MaintenanceRecordRow(
+               r.id, r.vehicleId, r.serviceItemId, r.recordDate, r.mileage, r.recordType, r.createdAt, r.memo, r.inspectResult)
+        from MaintenanceRecord r
+        where r.shopId = :shopId and r.vehicleId in :vehicleIds
+        """)
+    List<MaintenanceRecordRow> findRowsByVehicleIds(@Param("shopId") long shopId, @Param("vehicleIds") Collection<Long> vehicleIds);
+
+    /**
+     * 차량들의 방문 한 건당 한 행 (MaintenanceReader.findVisitDates). 방문 = (차량, {@code visit_key}) 묶음이고, 파생 값은 기록 행을 모두 읽어
+     * 메모리에서 묶던 {@code VisitGroup}과 같은 정의로 DB가 계산한다:
+     * 방문일 = 외부가 아닌 기록의 가장 늦은 기록일(외부만 있는 방문이면 null → 호출하는 쪽이 뺀다, 05 POL-45),
+     * 저장 시각 = 묶음 기록의 가장 늦은 {@code created_at}, 마지막 기록 id = 묶음 기록의 가장 큰 id (같은 날 방문의 정렬 기준, 08 11).
+     */
+    @Query("""
+        select new com.wanted.chagok.domain.maintenance.repository.MaintenanceVisitRow(
+               r.vehicleId, max(case when r.recordType <> :external then r.recordDate else null end), max(r.createdAt), max(r.id))
+        from MaintenanceRecord r
+        where r.shopId = :shopId and r.vehicleId in :vehicleIds
+        group by r.vehicleId, r.visitKey
+        """)
+    List<MaintenanceVisitRow> findVisitRows(@Param("shopId") long shopId, @Param("vehicleIds") Collection<Long> vehicleIds,
+                                            @Param("external") RecordType external);
+
     /** 차량들의 기록이 하나라도 있는지 (MaintenanceReader.existsAnyRecord). */
     boolean existsByShopIdAndVehicleIdIn(long shopId, Collection<Long> vehicleIds);
 

@@ -19,6 +19,13 @@ public interface VehicleRepository extends JpaRepository<Vehicle, Long> {
     /** 재방문 집계(F-STAT-01)용: 그 정비소 차량 전부. */
     List<Vehicle> findByShopId(long shopId);
 
+    /**
+     * 그 정비소 차량의 (차량 id, 고객 id)만 (CustomerReader.findVehicleCustomerIds). 엔티티 전체를 읽지 않는다 —
+     * 대형 정비소(차량 1만 대)에서 운영 분석·브리핑이 요청마다 여러 번 부르는 경로라 두 칸만 읽는다(백엔드 개선 스터디 영역 1).
+     */
+    @Query("select new com.wanted.chagok.domain.customer.repository.VehicleCustomerId(v.id, v.customerId) from Vehicle v where v.shopId = :shopId")
+    List<VehicleCustomerId> findVehicleCustomerIds(@Param("shopId") long shopId);
+
     /** 운영 분석 차량 지표(P2-E3): 그 정비소의 그 차량들(다른 정비소 id는 빠진다 — shop_id 조건). */
     List<Vehicle> findByShopIdAndIdIn(long shopId, Collection<Long> ids);
 

@@ -1009,7 +1009,7 @@ VALUES (@shop_a, @p_oil5, 'MAINTENANCE_OUT', -4.00, 56.00, 52.00, @mech_a, @v_55
 INSERT INTO stock_movement (shop_id, part_id, type, delta, before_quantity, after_quantity, staff_id, vehicle_id, visit_key, memo, created_at)
 VALUES (@shop_a, @p_oilflt, 'MAINTENANCE_OUT', -1.00, 29.00, 28.00, @mech_a, @v_55cha, @k_v15, NULL, @t_v15);
 
--- 방문별 사용 부품 (STOCK 5 · EXTERNAL 1 · CUSTOMER 1)
+-- 방문별 사용 부품 (STOCK 6 · EXTERNAL 1 · CUSTOMER 1)
 INSERT INTO maintenance_part_usage (shop_id, vehicle_id, visit_key, part_id, quantity, source, created_at, updated_at)
 VALUES (@shop_a, @v_12ga, @k_v1, @p_oil5, 4.00, 'STOCK', @t_v1, @t_v1);
 INSERT INTO maintenance_part_usage (shop_id, vehicle_id, visit_key, part_id, quantity, source, created_at, updated_at)

@@ -3,6 +3,8 @@ package com.wanted.chagok.domain.account;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -110,7 +112,7 @@ class AccountServiceTest {
     @Test
     void 현재_버전에_동의하면_정비소_사장_버전_시각을_기록한다() {
         when(terms.findByShopIdAndTermsVersion(1L, VERSION)).thenReturn(Optional.empty());
-        when(terms.save(any(TermsAgreement.class))).thenAnswer(i -> i.getArgument(0));
+        when(terms.insertIfAbsent(eq(1L), eq(7L), eq(VERSION), any(LocalDateTime.class))).thenReturn(1);
 
         TermsAgreementResponse response =
             service.agreeTerms(new LoginStaff(7, 1, StaffRole.OWNER), new TermsAgreementRequest(VERSION));
@@ -118,7 +120,20 @@ class AccountServiceTest {
         assertThat(response.shopId()).isEqualTo(1L);
         assertThat(response.termsVersion()).isEqualTo(VERSION);
         assertThat(response.acceptedAt()).isEqualTo(LocalDateTime.of(2026, 11, 30, 10, 0));
-        verify(terms).save(any(TermsAgreement.class));
+        verify(terms).insertIfAbsent(1L, 7L, VERSION, LocalDateTime.of(2026, 11, 30, 10, 0));
+    }
+
+    @Test
+    void 동시에_먼저_기록된_경우_삽입이_0행이면_잠금_읽기로_그_기록을_돌려준다() {
+        TermsAgreement firstOne = TermsAgreement.agree(1, 5, VERSION, LocalDateTime.of(2026, 11, 30, 9, 59));
+        when(terms.findByShopIdAndTermsVersion(1L, VERSION)).thenReturn(Optional.empty());
+        when(terms.insertIfAbsent(eq(1L), eq(7L), eq(VERSION), any(LocalDateTime.class))).thenReturn(0);
+        when(terms.findLockedByShopIdAndTermsVersion(1L, VERSION)).thenReturn(Optional.of(firstOne));
+
+        TermsAgreementResponse response =
+            service.agreeTerms(new LoginStaff(7, 1, StaffRole.OWNER), new TermsAgreementRequest(VERSION));
+
+        assertThat(response.acceptedAt()).isEqualTo(LocalDateTime.of(2026, 11, 30, 9, 59));
     }
 
     @Test
@@ -130,7 +145,7 @@ class AccountServiceTest {
             service.agreeTerms(new LoginStaff(7, 1, StaffRole.OWNER), new TermsAgreementRequest(VERSION));
 
         assertThat(response.acceptedAt()).isEqualTo(LocalDateTime.of(2026, 11, 25, 9, 0));
-        verify(terms, never()).save(any());
+        verify(terms, never()).insertIfAbsent(anyLong(), anyLong(), any(), any());
     }
 
     @Test

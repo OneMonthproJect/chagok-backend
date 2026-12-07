@@ -43,7 +43,7 @@ class TargetControllerTest {
 
     private final MessageDraftService draftService = mock(MessageDraftService.class);
 
-    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new TargetController(service, draftService))
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new TargetController(service, draftService, new com.wanted.chagok.global.web.ShopResponseCache(0, 1, java.time.Clock.systemUTC())))
         .setControllerAdvice(new GlobalExceptionHandler())
         .setCustomArgumentResolvers(new HandlerMethodArgumentResolver() {
             @Override

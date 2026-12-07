@@ -132,15 +132,20 @@ public class ReportService {
         List<ReportResponse.HourCount> byHour = live.stream()
             .collect(Collectors.groupingBy(r -> r.reservedAt().getHour(), TreeMap::new, Collectors.counting()))
             .entrySet().stream().map(e -> new ReportResponse.HourCount(e.getKey(), e.getValue())).toList();
-        VisitStats visitStats = customerStatsService.visitStats(shopId, start, end);
+        // 차량·고객 맵과 방문일은 한 요청 안에서 한 번만 읽어 방문 지표(이번·직전 기간)·취소 후 미재예약·노쇼 회복·제안이 같이 쓴다
+        Map<Long, Long> vehicleCustomer = customerReader.findVehicleCustomerIds(shopId);
+        Map<Long, List<LocalDate>> allVisitDates = vehicleCustomer.isEmpty() ? Map.of()
+            : maintenanceReader.findVisitDates(shopId, vehicleCustomer.keySet());
+        VisitStats visitStats = customerStatsService.visitStats(start, end, vehicleCustomer, allVisitDates);
         ReportResponse.Visits visits = new ReportResponse.Visits(visitStats.visits(), visitStats.visitedVehicles(),
             visitStats.visitedCustomers(), visitStats.returningCustomers(), rate(visitStats.returningCustomers(), visitStats.visitedCustomers()));
         ReportResponse.Contacts contacts = contacts(shopId, start, end);
-        ReportResponse.CanceledNotRebooked canceled = canceledNotRebooked(shopId, reservations);
+        ReportResponse.CanceledNotRebooked canceled = canceledNotRebooked(shopId, reservations, allVisitDates);
         ReportResponse.Cancellations cancellations = cancellations(shopId, reservations);
         List<ReportResponse.AssigneeCount> byAssignee = byAssignee(shopId, live);
         List<ReportResponse.ItemCount> byItem = byItem(shopId, start, end);
-        List<ReportResponse.Comparison> comparison = comparison(shopId, reservationStats, previous, visits, contacts, prevStart, prevEnd, now);
+        List<ReportResponse.Comparison> comparison = comparison(shopId, reservationStats, previous, visits, contacts, prevStart, prevEnd, now,
+            vehicleCustomer, allVisitDates);
 
         // ---- P2-E2 2단계: 취소·노쇼·회복 (계약 chagok-docs#335 issuecomment-7373056467) ----
         LocalDate yearAgo = today.minusMonths(ReportOutcomes.REPEAT_MONTHS);
@@ -154,8 +159,7 @@ public class ReportService {
         canceledWithTime.forEach(r -> vehicles.add(r.vehicleId()));
         Map<Long, List<ReservationStat>> byVehicle = reservationReader.findStatsByVehicleIds(shopId, vehicles).stream()
             .collect(Collectors.groupingBy(ReservationStat::vehicleId));
-        Map<Long, List<LocalDate>> visitDates = vehicles.isEmpty() ? Map.of() : maintenanceReader.findVisitDates(shopId, vehicles);
-        Map<Long, Long> vehicleCustomer = customerReader.findVehicleCustomerIds(shopId);
+        Map<Long, List<LocalDate>> visitDates = visitDatesOf(allVisitDates, vehicles);
         LocalDate contactFrom = start.isBefore(yearAgo) ? start : yearAgo;
         List<ContactRef> contactLog = contactReader.findContactsInPeriod(shopId, contactFrom.atStartOfDay(), today.plusDays(1).atStartOfDay());
         Map<Long, List<ContactRef>> contactsByCustomer = contactLog.stream().collect(Collectors.groupingBy(ContactRef::customerId));
@@ -194,7 +198,7 @@ public class ReportService {
             new ReportResponse.NoShowNotRecovered(notRecoveredItems.size(), notRecoveredItems.stream().limit(LIST_LIMIT).toList()));
         List<ReportResponse.OutcomeCell> outcomeCells = ReportOutcomes.outcomeCells(reservations);
 
-        List<Suggestion> suggestions = new ArrayList<>(suggestions(shopId, canceled));
+        List<Suggestion> suggestions = new ArrayList<>(suggestions(shopId, canceled, vehicleCustomer));
         ReportOutcomes.r6(notRecoveredItems.size()).ifPresent(suggestions::add);
         ReportOutcomes.r7(upcoming, repeatNoShow).ifPresent(suggestions::add);
         ReportOutcomes.r8(outcomeCells).ifPresent(suggestions::add);
@@ -254,10 +258,11 @@ public class ReportService {
      */
     private List<ReportResponse.Comparison> comparison(long shopId, ReportResponse.Reservations cur, List<ReservationStat> previous,
                                                       ReportResponse.Visits visits, ReportResponse.Contacts contacts,
-                                                      LocalDate prevStart, LocalDate prevEnd, LocalDateTime now) {
+                                                      LocalDate prevStart, LocalDate prevEnd, LocalDateTime now,
+                                                      Map<Long, Long> vehicleCustomer, Map<Long, List<LocalDate>> allVisitDates) {
         long prevPast = previous.stream().filter(r -> !r.canceled() && r.reservedAt().isBefore(now)).count();
         long prevNoShow = previous.stream().filter(r -> "NO_SHOW".equals(r.status())).count();
-        VisitStats prevVisits = customerStatsService.visitStats(shopId, prevStart, prevEnd);
+        VisitStats prevVisits = customerStatsService.visitStats(prevStart, prevEnd, vehicleCustomer, allVisitDates);
         ReportResponse.Contacts prevContacts = contacts(shopId, prevStart, prevEnd);
         long prevReserved = prevContacts.byResult().getOrDefault("RESERVED", 0L);
         return List.of(
@@ -336,7 +341,7 @@ public class ReportService {
      * 제안 R3의 고객 수 = 57 {@code CONTACTED_NO_RESERVATION} 건수(PM #315 ③). 57과 같은 두 판정(contact {@code findRecentNoReservationCandidates},
      * reservation {@code findKeysBookedSince})과 같은 활성 고객 조건을 같은 순서로 쓴다. 그래서 기간 선택과 무관하게 오늘 기준 최근 30일이다.
      */
-    private long contactedNoReservationCustomers(long shopId) {
+    private long contactedNoReservationCustomers(long shopId, Map<Long, Long> vehicleCustomer) {
         List<ContactRef> candidates = contactReader.findRecentNoReservationCandidates(shopId);
         if (candidates.isEmpty()) {
             return 0;
@@ -344,7 +349,7 @@ public class ReportService {
         Map<Long, LocalDateTime> contactedAt = new HashMap<>();
         candidates.forEach(c -> contactedAt.put(c.customerId(), c.contactedAt()));
         Map<Long, List<Long>> vehiclesByCustomer = new HashMap<>();
-        customerReader.findVehicleCustomerIds(shopId).forEach((vehicleId, customerId) -> {
+        vehicleCustomer.forEach((vehicleId, customerId) -> {
             if (contactedAt.containsKey(customerId)) {
                 vehiclesByCustomer.computeIfAbsent(customerId, k -> new ArrayList<>()).add(vehicleId);
             }
@@ -356,14 +361,15 @@ public class ReportService {
         return contactedAt.keySet().stream().filter(id -> workableCustomers.contains(id) && !booked.contains(id)).count();
     }
 
-    private ReportResponse.CanceledNotRebooked canceledNotRebooked(long shopId, List<ReservationStat> reservations) {
+    private ReportResponse.CanceledNotRebooked canceledNotRebooked(long shopId, List<ReservationStat> reservations,
+                                                                  Map<Long, List<LocalDate>> allVisitDates) {
         List<ReservationStat> canceled = reservations.stream().filter(ReservationStat::canceled).toList();
         Set<Long> vehicleIds = canceled.stream().map(ReservationStat::vehicleId).collect(Collectors.toSet());
         if (vehicleIds.isEmpty()) {
             return new ReportResponse.CanceledNotRebooked(0, List.of());
         }
         Map<Long, ReservationStat> notRebooked = reservationReader.findCanceledNotRebooked(shopId, canceled,
-            maintenanceReader.findVisitDates(shopId, vehicleIds));
+            visitDatesOf(allVisitDates, vehicleIds));
         // 57과 같은 정의: 활성 고객의 활성 차량만(익명화·비활성은 연락·예약할 수 없음)
         Map<Long, VehicleSummary> workable = customerReader.findWorkableVehicleSummaries(shopId, notRebooked.keySet());
         List<ReportResponse.CanceledItem> matched = notRebooked.values().stream()
@@ -418,13 +424,20 @@ public class ReportService {
      * 사실 기반 제안 R2·R3만 (PM 결정 5장 ⑥, #315 ①). 근거 수치를 함께 싣고, 조건이 풀리면 만들지 않는다.
      * R2 = 기간 안 취소 후 미재예약 차량, R3 = 57 「연락 후 미예약」 고객(오늘 기준 최근 30일, 57 목록 건수와 같다).
      */
-    private List<Suggestion> suggestions(long shopId, ReportResponse.CanceledNotRebooked canceled) {
+    /** 이미 읽어 둔 전체 방문일에서 그 차량들 몫만 고른다(없는 차량도 키는 있고 값은 빈 목록 — {@code findVisitDates}와 같은 모양). */
+    private static Map<Long, List<LocalDate>> visitDatesOf(Map<Long, List<LocalDate>> all, java.util.Collection<Long> vehicleIds) {
+        Map<Long, List<LocalDate>> picked = new HashMap<>();
+        vehicleIds.forEach(id -> picked.put(id, all.getOrDefault(id, List.of())));
+        return picked;
+    }
+
+    private List<Suggestion> suggestions(long shopId, ReportResponse.CanceledNotRebooked canceled, Map<Long, Long> vehicleCustomer) {
         List<Suggestion> result = new ArrayList<>();
         if (canceled.count() > 0) {
             result.add(new Suggestion("R2", "취소 뒤 예약·방문이 확인되지 않은 차량 " + canceled.count() + "대가 있습니다. 방문 일정을 확인해 보세요.",
                 Map.of("vehicles", canceled.count()), "CANCELED_LIST"));
         }
-        long notBooked = contactedNoReservationCustomers(shopId);
+        long notBooked = contactedNoReservationCustomers(shopId, vehicleCustomer);
         if (notBooked > 0) {
             result.add(new Suggestion("R3", "최근 30일 안 마지막 연락이 부재·연락함인데 그 뒤 예약이 확인되지 않은 고객 " + notBooked + "명이 있습니다.",
                 Map.of("customers", notBooked), "CONTACTED_LIST"));

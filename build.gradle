@@ -55,6 +55,11 @@ tasks.named('test') {
     }
 }
 
+// 응답 캐시(ShopResponseCache)는 시험에서 끈다 — DB를 직접 바꾸고 다시 읽는 시험이 옛 값을 보지 않게. 캐시 동작은 ShopResponseCacheTest·ShopCacheEvictionFilterTest가 따로 본다
+tasks.withType(Test).configureEach {
+    systemProperty 'chagok.response-cache.ttl-seconds', '0'
+}
+
 tasks.register('dbTest', Test) {
     description = 'MySQL이 필요한 테스트(@Tag("db"))만 실행한다.'
     group = 'verification'

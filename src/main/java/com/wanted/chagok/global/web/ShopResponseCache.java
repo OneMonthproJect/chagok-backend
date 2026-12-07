@@ -104,6 +104,8 @@ public class ShopResponseCache {
             return;
         }
         long now = ticker.getAsLong();
+        // LIMIT: 정비소별 상한은 확인과 저장이 한 칸 잠금 안이 아니라 동시 저장이 몰리면 잠깐 넘을 수 있다(소프트 상한). 전체 상한이 보조한다.
+        // 정비소 N곳이 각각 정비소별 상한을 채워 합이 전체 상한에 닿으면 아래에서 모두 비운다 / 시연 규모(정비소 몇 곳)에서는 닿기 어렵다 (#278)
         // 한 정비소가 칸을 다 쓰면 그 정비소의 항목만 정리한다 — 58의 from을 바꿔 가며 부르는 정비소가 다른 정비소의 캐시를 비우지 않게
         if (!entries.containsKey(key) && entries.keySet().stream().filter(k -> k.shopId() == key.shopId()).count() >= maxEntriesPerShop) {
             entries.entrySet().removeIf(e -> e.getKey().shopId() == key.shopId() && now - e.getValue().storedAtNanos() >= ttlNanos);

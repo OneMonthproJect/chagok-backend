@@ -152,6 +152,36 @@ class ItemCycleCalculatorTest {
     }
 
     @Test
+    void 기준_km_더하기_주기_km가_INT_범위를_넘으면_다음_km는_없고_날짜_기준만() {
+        // chagok-backend#275: int 덧셈이 넘쳐 음수가 되면 방문 km >= 다음 km가 늘 참이 되어 잘못 도래(KM)가 됐다
+        CycleRule huge = new CycleRule(6, Integer.MAX_VALUE);
+        ItemCycleResult result = calculator.calculate(huge, List.of(replace(d("2026-09-24"), 1)), d("2026-11-24"), 0);
+
+        assertThat(result.nextDueMileage()).isNull();
+        assertThat(result.status()).isEqualTo(ItemStatus.AHEAD);
+        assertThat(result.dueReason()).isNull();
+        // 날짜 기준 판정은 그대로다
+        ItemCycleResult dueByDate = calculator.calculate(huge, List.of(replace(d("2026-09-24"), 1)), d("2027-03-24"), 0);
+        assertThat(dueByDate.status()).isEqualTo(ItemStatus.DUE);
+        assertThat(dueByDate.dueReason()).isEqualTo(DueReason.DATE);
+    }
+
+    @Test
+    void 기준_km_더하기_주기_km가_정확히_INT_최대면_그_값이_다음_km다() {
+        CycleRule rule = new CycleRule(6, Integer.MAX_VALUE - 5);
+        ItemCycleResult atMax = calculator.calculate(rule, List.of(replace(d("2026-09-24"), 5)), d("2026-11-24"), Integer.MAX_VALUE);
+
+        assertThat(atMax.nextDueMileage()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(atMax.status()).isEqualTo(ItemStatus.DUE);
+        assertThat(atMax.dueReason()).isEqualTo(DueReason.KM);
+
+        // 1 더 크면 넘친다 → 다음 km 없음, 같은 방문 km로도 도래가 아니다
+        ItemCycleResult over = calculator.calculate(rule, List.of(replace(d("2026-09-24"), 6)), d("2026-11-24"), Integer.MAX_VALUE);
+        assertThat(over.nextDueMileage()).isNull();
+        assertThat(over.status()).isEqualTo(ItemStatus.AHEAD);
+    }
+
+    @Test
     void T11_방문_주행거리를_입력하지_않으면_날짜_기준만() {
         ItemCycleResult result = calc(List.of(replace(d("2026-09-24"), 45_000)), d("2026-11-24"), null);
 

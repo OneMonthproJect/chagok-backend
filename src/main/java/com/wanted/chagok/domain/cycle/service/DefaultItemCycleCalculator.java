@@ -75,7 +75,8 @@ public class DefaultItemCycleCalculator implements ItemCycleCalculator {
         LocalDate nextDueDate = estimatedKmDueDate(rule.cycleKm(), baseRecord.date(), dateBasedDue, vehicleRecords)
                 .orElse(dateBasedDue);
         // km 판정 생략: 기준 기록에 주행거리가 없으면 다음 km도 없다 (T10)
-        Integer nextDueMileage = baseRecord.mileage() == null ? null : baseRecord.mileage() + rule.cycleKm();
+        // 합이 INT 범위를 넘으면 방문 주행거리(INT)가 닿을 수 없으므로 km 기준은 없다(null). int 덧셈이 넘쳐 음수가 되면 늘 도래가 된다 (#275)
+        Integer nextDueMileage = nextDueMileage(baseRecord.mileage(), rule.cycleKm());
 
         // 근거: 04 §6 "도래" — 오늘 ≥ 다음 정비일 (경계 포함, T5)
         boolean dueByDate = !today.isBefore(nextDueDate);
@@ -99,6 +100,15 @@ public class DefaultItemCycleCalculator implements ItemCycleCalculator {
                 new BaseRecord(baseRecord.date(), baseRecord.mileage(), baseRecord.type()),
                 nextDueDate,
                 nextDueMileage);
+    }
+
+    /** 기준 km + 주기 km (04 §6). 기준 km가 없거나 합이 INT 범위를 넘으면 null. */
+    private static Integer nextDueMileage(Integer baseMileage, int cycleKm) {
+        if (baseMileage == null) {
+            return null;
+        }
+        long sum = (long) baseMileage + cycleKm;
+        return sum > Integer.MAX_VALUE ? null : (int) sum;
     }
 
     /**

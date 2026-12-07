@@ -12,7 +12,7 @@ import java.util.Objects;
  * @param dueReason       도래 이유. 상태가 {@code DUE}일 때만 값이 있고 아니면 null
  * @param baseRecord      기준 기록. 미확인이면 null
  * @param nextDueDate     다음 정비일 (기준일 + 주기 개월). 미확인이면 null
- * @param nextDueMileage  기준 km + 주기 km. 기준 기록에 km가 없으면 null
+ * @param nextDueMileage  기준 km + 주기 km. 기준 기록에 km가 없거나 합이 INT 범위를 넘으면 null
  */
 public record ItemCycleResult(
         ItemStatus status,

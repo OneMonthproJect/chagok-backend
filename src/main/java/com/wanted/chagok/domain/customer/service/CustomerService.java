@@ -229,8 +229,10 @@ public class CustomerService implements CustomerReader, CustomerWriter {
      */
     @Transactional
     public VehicleAddResponse addVehicle(long shopId, long customerId, CustomerCreateRequest.VehicleInput input) {
-        // 잠금 읽기: 고객 비활성화(43)·삭제(45)와 겹쳐도 커밋된 최신 상태로 판정한다 (일반 읽기는 낡은 ACTIVE를 볼 수 있다).
-        // 새 차량은 아직 잠글 행이 없어 잠금 순서(차량 → 고객)와 부딪히지 않는다.
+        // 잠금 읽기: 고객 비활성화(43)·삭제(45)·익명화(49)와 겹쳐도 커밋된 최신 상태로 판정한다 (일반 읽기는 낡은 ACTIVE를 볼 수 있다).
+        // 잠금 순서도 그쪽과 같게 차량 → 고객이다. 고객을 먼저 잠그고 새 차량을 넣으면, 그쪽이 쥔 그 고객의 차량 범위(갭)에서 기다리다
+        // 서로를 기다려 교착이 난다 (#277, VehicleAddLockOrderDbTest).
+        vehicles.findForUpdateByShopIdAndCustomerIdOrderByIdAsc(shopId, customerId);
         Customer customer = lockOwnedCustomer(shopId, customerId);
         customer.requireActive(); // 비활성·익명화 고객에는 차량을 더하지 않는다 (04 F-CUS-10)
         checkModelYearUpperBound(input.modelYear(), "modelYear");

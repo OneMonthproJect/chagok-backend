@@ -180,4 +180,53 @@ class ShopResponseCacheTest {
         small.get(1, "a", "", calls::incrementAndGet);
         assertThat(calls).hasValue(4);
     }
+
+    @Test
+    @DisplayName("한 정비소가 칸을 다 써도 다른 정비소의 캐시는 남는다 — 58의 from을 바꿔 201번 부르는 정비소 A가 B의 14·57을 밀어내지 않는다 (#278)")
+    void oneShopCannotEvictOthers() {
+        ShopResponseCache c = new ShopResponseCache(60, 200, 50, clock, nanos::get);
+        AtomicInteger bCalls = new AtomicInteger();
+        c.get(2, "briefing", "", bCalls::incrementAndGet);
+        c.get(2, "report", "x", bCalls::incrementAndGet);
+        AtomicInteger aCalls = new AtomicInteger();
+        for (int i = 0; i < 201; i++) {
+            c.get(1, "report", "from=" + i, aCalls::incrementAndGet);
+        }
+        c.get(2, "briefing", "", bCalls::incrementAndGet);
+        c.get(2, "report", "x", bCalls::incrementAndGet);
+        assertThat(bCalls).hasValue(2); // B는 다시 계산하지 않았다
+    }
+
+    @Test
+    @DisplayName("정비소별 상한에 닿으면 만료된 것부터, 그래도 넘으면 그 정비소 항목만 비운다")
+    void perShopCapClearsOnlyThatShop() {
+        ShopResponseCache c = new ShopResponseCache(60, 100, 2, clock, nanos::get);
+        AtomicInteger calls = new AtomicInteger();
+        c.get(2, "z", "", calls::incrementAndGet);
+        c.get(1, "a", "", calls::incrementAndGet);
+        c.get(1, "b", "", calls::incrementAndGet);
+        c.get(1, "c", "", calls::incrementAndGet); // A의 상한 → A만 비우고 c 저장
+        assertThat(calls).hasValue(4);
+        c.get(1, "c", "", calls::incrementAndGet);
+        c.get(2, "z", "", calls::incrementAndGet);
+        assertThat(calls).hasValue(4);
+        c.get(1, "a", "", calls::incrementAndGet);
+        assertThat(calls).hasValue(5);
+    }
+
+    @Test
+    @DisplayName("이미 있는 키를 다시 저장하는 것은 칸을 더 쓰지 않는다")
+    void overwriteDoesNotCountAgainstShopCap() {
+        ShopResponseCache c = new ShopResponseCache(60, 100, 2, clock, nanos::get);
+        AtomicInteger calls = new AtomicInteger();
+        c.get(1, "a", "", calls::incrementAndGet);
+        c.get(1, "b", "", calls::incrementAndGet);
+        nanos.addAndGet(61_000_000_000L); // 둘 다 만료 → a를 다시 계산해 저장
+        c.get(1, "a", "", calls::incrementAndGet);
+        c.get(1, "b", "", calls::incrementAndGet);
+        assertThat(calls).hasValue(4);
+        c.get(1, "a", "", calls::incrementAndGet);
+        c.get(1, "b", "", calls::incrementAndGet);
+        assertThat(calls).hasValue(4); // 둘 다 캐시에 있다
+    }
 }

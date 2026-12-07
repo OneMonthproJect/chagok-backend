@@ -31,6 +31,7 @@ public class ShopResponseCache {
 
     private final long ttlNanos;
     private final int maxEntries;
+    private final int maxEntriesPerShop;
     private final Clock clock;
     private final LongSupplier ticker;
     private final ConcurrentHashMap<Key, Entry> entries = new ConcurrentHashMap<>();
@@ -38,12 +39,22 @@ public class ShopResponseCache {
     private final AtomicLong globalVersion = new AtomicLong();
 
     public ShopResponseCache(long ttlSeconds, int maxEntries, Clock clock) {
-        this(ttlSeconds, maxEntries, clock, System::nanoTime);
+        this(ttlSeconds, maxEntries, maxEntries, clock, System::nanoTime);
+    }
+
+    /** {@code maxEntriesPerShop}: 한 정비소가 차지할 수 있는 칸 수. 넘으면 그 정비소의 항목만 비운다(다른 정비소 캐시를 밀어내지 않는다, #278). */
+    public ShopResponseCache(long ttlSeconds, int maxEntries, int maxEntriesPerShop, Clock clock) {
+        this(ttlSeconds, maxEntries, maxEntriesPerShop, clock, System::nanoTime);
     }
 
     ShopResponseCache(long ttlSeconds, int maxEntries, Clock clock, LongSupplier ticker) {
+        this(ttlSeconds, maxEntries, maxEntries, clock, ticker);
+    }
+
+    ShopResponseCache(long ttlSeconds, int maxEntries, int maxEntriesPerShop, Clock clock, LongSupplier ticker) {
         this.ttlNanos = ttlSeconds * 1_000_000_000L;
         this.maxEntries = Math.max(1, maxEntries);
+        this.maxEntriesPerShop = Math.max(1, maxEntriesPerShop);
         this.clock = clock;
         this.ticker = ticker;
     }
@@ -93,6 +104,13 @@ public class ShopResponseCache {
             return;
         }
         long now = ticker.getAsLong();
+        // 한 정비소가 칸을 다 쓰면 그 정비소의 항목만 정리한다 — 58의 from을 바꿔 가며 부르는 정비소가 다른 정비소의 캐시를 비우지 않게
+        if (!entries.containsKey(key) && entries.keySet().stream().filter(k -> k.shopId() == key.shopId()).count() >= maxEntriesPerShop) {
+            entries.entrySet().removeIf(e -> e.getKey().shopId() == key.shopId() && now - e.getValue().storedAtNanos() >= ttlNanos);
+            if (entries.keySet().stream().filter(k -> k.shopId() == key.shopId()).count() >= maxEntriesPerShop) {
+                entries.keySet().removeIf(k -> k.shopId() == key.shopId());
+            }
+        }
         if (entries.size() >= maxEntries) {
             entries.values().removeIf(entry -> now - entry.storedAtNanos() >= ttlNanos);
             if (entries.size() >= maxEntries) {

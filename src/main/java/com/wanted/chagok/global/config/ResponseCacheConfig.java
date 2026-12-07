@@ -11,15 +11,17 @@ import org.springframework.core.Ordered;
 
 /**
  * 정비소별 조회 응답 캐시(14·57·58)와 쓰기 요청 때 비우는 필터. 필터는 Spring Security 체인 뒤에서 돌도록 가장 늦은 쪽에 둔다.
- * {@code chagok.response-cache.ttl-seconds}(기본 60, 0 이하면 끔)·{@code max-entries}(기본 200).
+ * {@code chagok.response-cache.ttl-seconds}(기본 60, 0 이하면 끔)·{@code max-entries}(전체, 기본 200)·{@code max-entries-per-shop}(정비소별, 기본 50).
  */
 @Configuration
 public class ResponseCacheConfig {
 
     @Bean
     public ShopResponseCache shopResponseCache(@Value("${chagok.response-cache.ttl-seconds:60}") long ttlSeconds,
-                                               @Value("${chagok.response-cache.max-entries:200}") int maxEntries, Clock clock) {
-        return new ShopResponseCache(ttlSeconds, maxEntries, clock);
+                                               @Value("${chagok.response-cache.max-entries:200}") int maxEntries,
+                                               @Value("${chagok.response-cache.max-entries-per-shop:50}") int maxEntriesPerShop,
+                                               Clock clock) {
+        return new ShopResponseCache(ttlSeconds, maxEntries, maxEntriesPerShop, clock);
     }
 
     @Bean

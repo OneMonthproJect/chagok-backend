@@ -2,3 +2,10 @@
 chagok:
   security:
     hsts-enabled: true   # HTTPS 요청에만 Strict-Transport-Security max-age=31536000
+
+# API 문서는 운영에서 열지 않는다(개선 스터디 2회차 영역 6, ApiDocsConfig)
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

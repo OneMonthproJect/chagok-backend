@@ -35,6 +35,9 @@ dependencies {
     implementation 'org.springframework.security:spring-security-oauth2-resource-server'
     implementation 'org.springframework.security:spring-security-oauth2-jose'
 
+    // API 문서(Swagger UI). 기본은 꺼져 있고 CHAGOK_API_DOCS_ENABLED=true일 때만 열린다(ApiDocsConfig, 운영 프로필은 항상 끔). 개선 스터디 2회차 영역 6
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1'
+
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     // Spring Boot 4부터 테스트 지원도 기술별 스타터로 나뉜다
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'

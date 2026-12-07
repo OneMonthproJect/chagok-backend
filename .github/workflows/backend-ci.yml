@@ -16,6 +16,12 @@ on:
 permissions:
   contents: read
 
+# 같은 PR(또는 브랜치)에 새 커밋이 오면 아직 도는 이전 실행을 취소한다 — 결과를 볼 일이 없는 실행이 러너 시간을 쓰지 않게.
+# develop·main push는 취소하지 않는다(머지마다 결과를 남긴다). 개선 스터디 2회차 영역 4
+concurrency:
+  group: backend-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   wrapper:
     runs-on: ubuntu-latest
@@ -61,11 +67,13 @@ jobs:
           java-version: "21"
           cache: gradle
       - run: chmod +x gradlew
-      - name: 빌드 + DB 없는 테스트
-        run: ./gradlew build --no-daemon
+      - name: 빌드 + DB 없는 테스트 + 커버리지 리포트
+        run: ./gradlew build coverageReport --no-daemon
       - name: 테스트 결과 요약
         if: always()
-        run: python3 .github/scripts/test-summary.py build/test-results/test "DB 없는 테스트 (test)" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          python3 .github/scripts/test-summary.py build/test-results/test "DB 없는 테스트 (test)" >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/coverage-summary.py build/reports/jacoco/coverageReport/coverageReport.xml "커버리지 (test)" >> "$GITHUB_STEP_SUMMARY"
       - name: 테스트 리포트 보관
         if: always()
         uses: actions/upload-artifact@v4
@@ -74,6 +82,7 @@ jobs:
           path: |
             build/reports/tests/test
             build/test-results/test
+            build/reports/jacoco/coverageReport
           if-no-files-found: warn
 
   db-test:
@@ -107,7 +116,7 @@ jobs:
           JWT_SECRET="$(openssl rand -base64 48)"
           echo "::add-mask::$JWT_SECRET"
           export JWT_SECRET
-          ./gradlew dbTest --no-daemon
+          ./gradlew dbTest coverageReport --no-daemon
         env:
           # CI 전용 일회용 DB 값 (실제 비밀값 아님). application.yaml의 환경변수 이름과 같다
           DB_URL: jdbc:mysql://localhost:3306/chagok?characterEncoding=UTF-8&serverTimezone=Asia/Seoul
@@ -115,7 +124,9 @@ jobs:
           DB_PASSWORD: wanted
       - name: 테스트 결과 요약
         if: always()
-        run: python3 .github/scripts/test-summary.py build/test-results/dbTest "DB 테스트 (dbTest)" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          python3 .github/scripts/test-summary.py build/test-results/dbTest "DB 테스트 (dbTest)" >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/coverage-summary.py build/reports/jacoco/coverageReport/coverageReport.xml "커버리지 (dbTest·tzTest)" >> "$GITHUB_STEP_SUMMARY"
       - name: 테스트 리포트 보관
         if: always()
         uses: actions/upload-artifact@v4
@@ -124,4 +135,5 @@ jobs:
           path: |
             build/reports/tests/dbTest
             build/test-results/dbTest
+            build/reports/jacoco/coverageReport
           if-no-files-found: warn

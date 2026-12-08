@@ -71,6 +71,8 @@ class JacksonConfigTest {
         assertThat(sample.dateTime()).isEqualTo(LocalDateTime.of(2026, 12, 1, 10, 0));
 
         assertThat(read("{\"d\":1.5}").d()).isEqualByComparingTo("1.5");
+        assertThat(read("{\"date\":\"\",\"dateTime\":\"\"}").date()).isNull(); // 날짜·일시 빈 문자열 → null(필수면 @NotNull 칸 오류, API-1 전과 같음)
+        assertThat(read("{\"dateTime\":\"\"}").dateTime()).isNull();
         assertThat(read("{\"s\":\"\"}").s()).isEmpty();   // 문자열 칸의 빈 문자열(20 cancelReason·메모 등)은 문자열 그대로
         Sample empty = read("{\"i\":null,\"b\":null,\"s\":null,\"e\":null}");
         assertThat(empty).isEqualTo(new Sample(null, null, null, null, null, null, null, null));

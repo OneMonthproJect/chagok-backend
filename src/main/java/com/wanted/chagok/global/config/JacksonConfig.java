@@ -45,7 +45,8 @@ public class JacksonConfig {
      * </ul>
      * 정수 → {@code BigDecimal}·{@code Long}, 날짜 문자열 → {@code LocalDate}·{@code LocalDateTime}은 강제 변환이 아니라 그대로 받는다.
      * 모르는 필드(본문의 {@code shopId} 등, X8)는 지금처럼 무시한다.
-     * 한계: 날짜·일시 칸에 배열({@code [2026,12,1]})을 보내면 JSR-310 형식으로 여전히 받는다(이 설정으로 막히지 않음, 화면은 보내지 않음).
+     * 날짜·일시·시각 칸의 빈 문자열은 예전처럼 null(필수면 칸 오류)로 받는다.
+ * 한계: 날짜·일시 칸에 배열({@code [2026,12,1]})을 보내면 JSR-310 형식으로 여전히 받는다(이 설정으로 막히지 않음, 화면은 보내지 않음).
      */
     @Bean
     public JsonMapperBuilderCustomizer strictScalarTypes() {
@@ -55,6 +56,9 @@ public class JacksonConfig {
                 .setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
                 .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
                 .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail))
+            // 날짜·일시·시각 칸의 빈 문자열은 지금처럼 null로 받는다 — 필수 칸이면 @NotNull 칸 오류(「필수 입력입니다.」, 08-08 71 등)가
+            // 그대로 나게 (API-1 전과 같은 응답, 계약 점검 지적). 타입 불일치(숫자 → 날짜)는 위 설정대로 막힌다.
+            .withCoercionConfig(LogicalType.DateTime, cfg -> cfg.setCoercion(CoercionInputShape.EmptyString, CoercionAction.AsNull))
             .enable(EnumFeature.FAIL_ON_NUMBERS_FOR_ENUMS);
     }
 }

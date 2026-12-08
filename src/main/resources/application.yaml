@@ -97,3 +97,6 @@ springdoc:
 logging:
   pattern:
     level: "%5p [%X{requestId:-}]"
+  level:
+    # Tomcat은 첫 요청 파싱 오류를 INFO로 남기며 요청 대상(쿼리 문자열의 전화번호 등)을 그대로 싣는다 → WARN (#312 LOG-1, TomcatParseLogLevelTest)
+    org.apache.coyote.http11.Http11Processor: WARN

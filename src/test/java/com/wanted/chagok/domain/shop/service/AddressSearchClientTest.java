@@ -15,6 +15,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
@@ -63,6 +65,19 @@ class AddressSearchClientTest {
         Map<String, String> q = query(server.rawQuery());
         assertThat(q).containsEntry("currentPage", "2").containsEntry("countPerPage", "10").containsEntry("resultType", "json");
         assertThat(server.method()).isEqualTo("GET");
+    }
+
+    @ParameterizedTest(name = "page {0} → currentPage {1}")
+    @CsvSource({"0, 1", "1, 2", "2147483646, 2147483647", "2147483647, 2147483647"})
+    @DisplayName("쪽 번호가 커도 외부 currentPage는 int 넘침으로 음수가 되지 않는다 — Integer.MAX_VALUE에서 멈춤 (59·73, chagok-backend#312 SEC-B3-1)")
+    void currentPageNeverOverflows(int page, long expected) {
+        server.respond(200, "{\"results\":{\"common\":{\"errorCode\":\"0\",\"totalCount\":\"0\"},\"juso\":[]}}");
+
+        Result result = client(KEY).search("세종대로", page, 10);
+
+        long sent = Long.parseLong(query(server.rawQuery()).get("currentPage"));
+        assertThat(sent).isPositive().isEqualTo(expected);
+        assertThat(result.kind()).isEqualTo(Kind.OK);
     }
 
     @Test

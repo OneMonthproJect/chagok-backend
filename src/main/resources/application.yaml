@@ -97,3 +97,8 @@ springdoc:
 logging:
   pattern:
     level: "%5p [%X{requestId:-}]"
+  level:
+    # Tomcat은 첫 요청 파싱 오류를 INFO로 남기며 요청 대상(쿼리 문자열의 전화번호 등)을 그대로 싣는다 → WARN (#312 LOG-1, TomcatParseLogLevelTest)
+    org.apache.coyote.http11.Http11Processor: WARN
+    # 첫 번째 잘못된 Cookie 헤더도 원문 그대로 INFO로 남긴다(차곡은 쿠키를 쓰지 않지만 같은 호스트의 다른 쿠키가 실릴 수 있음) → WARN (LOG-1 리뷰)
+    org.apache.tomcat.util.http.parser.Cookie: WARN

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.wanted.chagok.domain.customer.dto.CustomerCreateRequest;
 import com.wanted.chagok.domain.customer.repository.VehicleRepository;
 import com.wanted.chagok.domain.customer.service.CustomerService;
+import com.wanted.chagok.global.TestLockWaits;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -79,11 +80,10 @@ class VehicleAddLockOrderDbTest {
                         }
                     };
                     Future<Throwable> started = pool.submit(call);
-                    try {
-                        Thread.sleep(1000); // 차량 추가가 먼저 도착해 기다리는 동안 쥐고 있는다
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
+                    // 차량 추가가 먼저 도착해 차량 잠금 앞에서 기다리는 것을 확인한 뒤 다음 단계로 간다(BE4-6 — 1초 sleep 가정은 CI가 느리면
+                    // 경합 없이 통과할 수 있었다). 잠금 순서가 고객 → 차량으로 되돌아가면 차량 추가는 고객 잠금에서 기다리므로 여기서 실패한다
+                    TestLockWaits.awaitBlocked(jdbc, "from vehicle%for update", 1);
+                    assertThat(started.isDone()).as("차량 추가는 43이 쥔 차량 잠금에서 기다린다").isFalse();
                     // 43의 둘째 단계: 고객을 잠근다(같은 트랜잭션이라 차량은 다시 잠가도 이미 쥐고 있다)
                     service.lockCustomerForDeactivate(shop, customer);
                     return started;

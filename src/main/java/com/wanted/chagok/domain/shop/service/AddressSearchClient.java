@@ -45,7 +45,10 @@ class AddressSearchClient {
         this.apiKey = apiKey == null ? "" : apiKey.strip();
     }
 
-    /** {@code page}는 0부터(08 관례). 외부 API에는 1부터로 바꿔 보낸다. */
+    /**
+     * {@code page}는 0부터(08 관례). 외부 API에는 1부터로 바꿔 보낸다. 59·73은 쪽 번호에 상한이 없으므로(08) {@code page + 1}이
+     * int를 넘어 음수가 되지 않게 {@link Integer#MAX_VALUE}에서 멈춘다 — 그런 쪽은 어차피 건수 밖이라 빈 목록이다 (chagok-backend#312 SEC-B3-1).
+     */
     public Result search(String keyword, int page, int size) {
         if (apiKey.isEmpty()) {
             log.info("public-data juso result=KEY_MISSING");
@@ -55,7 +58,7 @@ class AddressSearchClient {
         try {
             byte[] body = PublicDataHttp.readBody(restClient.get()
                 .uri("/addrlink/addrLinkApi.do?confmKey={key}&currentPage={page}&countPerPage={size}&keyword={keyword}&resultType=json",
-                    Map.of("key", apiKey, "page", page + 1, "size", size, "keyword", keyword)));
+                    Map.of("key", apiKey, "page", currentPage(page), "size", size, "keyword", keyword)));
             Result result = parse(body, page, size);
             log.info("public-data juso result={} elapsedMs={}", result.kind(), elapsedMs(started));
             return result;
@@ -101,6 +104,11 @@ class AddressSearchClient {
             return Result.unavailable();
         }
         return new Result(Kind.OK, items, total);
+    }
+
+    /** 0부터 쪽 번호 → 외부 1부터 currentPage. {@code long}으로 더해 넘침 없이 {@link Integer#MAX_VALUE}에서 자른다. */
+    static int currentPage(int page) {
+        return (int) Math.min((long) page + 1, Integer.MAX_VALUE);
     }
 
     /** 문자열·숫자 값만 글자로 읽는다. null·객체·배열·없음은 빈 글자("null" 글자가 주소로 들어가지 않게). */

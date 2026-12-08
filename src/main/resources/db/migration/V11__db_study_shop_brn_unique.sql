@@ -8,7 +8,9 @@
 --   - 위반(1062, 이름 uk_shop_brn_key)은 서버가 첫 검사와 같은 409 CONFLICT + fieldErrors brn으로 바꾼다(BrnDuplicateCheck.guard).
 --   - Entity는 brn_key를 매핑하지 않는다(ddl-auto validate는 Entity에 있는 칼럼만 본다).
 -- 적용 전 확인(운영·시연 DB): 아래가 0행이어야 한다. 행이 있으면 이 파일은 1062로 실패하고 표는 그대로다(ALTER 한 문장, 원자적).
---   SELECT NULLIF(brn, '') k, COUNT(*) FROM shop GROUP BY k HAVING k IS NOT NULL AND COUNT(*) > 1;
+--   SELECT NULLIF(REPLACE(REPLACE(brn, '-', ''), ' ', ''), '') k, COUNT(*), GROUP_CONCAT(id) FROM shop GROUP BY k HAVING k IS NOT NULL AND COUNT(*) > 1;
+--   SELECT id, brn FROM shop WHERE brn <> '' AND brn NOT REGEXP '^[0-9]{10}$';   -- 하이픈이 남은 옛 행: 있으면 숫자만으로 고친다
+--   (서버 D-104는 하이픈·공백을 뺀 숫자로 비교한다. brn은 #185 이후 숫자만 저장하지만 그 전 행·SQL로 넣은 행은 하이픈이 있을 수 있다)
 --   실패하면 중복을 사람이 정리한 뒤 flyway repair → 다시 기동.
 -- 온라인: VIRTUAL 칼럼 추가는 INSTANT, 그 위 보조 인덱스는 INPLACE(표 재구성 없음). shop은 정비소 수만큼이라 작다.
 -- 되돌리는 방법(머지 전): ALTER TABLE shop DROP INDEX uk_shop_brn_key, DROP COLUMN brn_key;

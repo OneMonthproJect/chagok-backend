@@ -51,8 +51,16 @@ class ShopProfileServiceTest {
     private final ShopChangeRecorder recorder = mock(ShopChangeRecorder.class);
     private final Clock clock = Clock.fixed(Instant.parse("2026-12-04T01:00:00Z"), ZoneId.of("Asia/Seoul"));
     private final ShopProfileService service = new ShopProfileService(shopRepository, hoursService, lookupService, recorder,
-        new BrnDuplicateCheck(shopRepository), mock(EntityManager.class), clock);
+        new BrnDuplicateCheck(shopRepository), mock(EntityManager.class), clock, new NoTx());
     private Shop shop;
+
+    /** DB 없는 단위 시험용: 트랜잭션 템플릿이 콜백만 부르게 한다. */
+    private static final class NoTx extends org.springframework.transaction.support.AbstractPlatformTransactionManager {
+        @Override protected Object doGetTransaction() { return new Object(); }
+        @Override protected void doBegin(Object tx, org.springframework.transaction.TransactionDefinition def) { }
+        @Override protected void doCommit(org.springframework.transaction.support.DefaultTransactionStatus status) { }
+        @Override protected void doRollback(org.springframework.transaction.support.DefaultTransactionStatus status) { }
+    }
 
     @BeforeEach
     void setUp() throws ReflectiveOperationException {

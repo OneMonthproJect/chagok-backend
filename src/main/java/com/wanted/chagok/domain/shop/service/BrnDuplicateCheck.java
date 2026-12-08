@@ -8,6 +8,11 @@ import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.global.response.ApiResponse.FieldErrorDetail;
 import java.util.List;
+import java.util.Locale;
+import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
 /**
@@ -21,11 +26,14 @@ import org.springframework.stereotype.Component;
  *   <li>자기 정비소의 지금 번호를 그대로 두는 저장은 묻지 않고 통과한다(이미 같은 번호가 둘 있던 정비소도 다른 칸은 고칠 수 있게).
  * </ul>
  *
- * <p>LIMIT: 앱 검사다. DB UNIQUE가 없고 다른 정비소 행을 잠그지 않아, 두 요청이 같은 번호를 동시에 저장하면 둘 다 통과할 수 있다
- * (M4 동결 전 DB 변경에 넣지 않음 — 07 3.2 알려진 한계, DB 담당 인계는 chagok-docs#349).
+ * <p>동시 저장: 앱 검사는 다른 정비소 행을 잠그지 않아 두 요청이 같은 번호로 동시에 오면 둘 다 지나친다. 그래서 DB가 마지막으로 막는다 —
+ * 생성 칼럼 {@code brn_key = NULLIF(brn, '')} + {@code uk_shop_brn_key}(V11, 07 3.2 「알려진 한계」의 DB 담당 인계안). 둘째 저장이 이 제약에
+ * 걸리면 {@link #guard}가 첫 검사와 같은 409로 바꾼다(빈 값은 NULL이라 여러 개 허용).
  */
 @Component
 class BrnDuplicateCheck {
+
+    private static final Logger log = LoggerFactory.getLogger(BrnDuplicateCheck.class);
 
     private final ShopRepository shopRepository;
 
@@ -51,6 +59,26 @@ class BrnDuplicateCheck {
             throw taken();
         }
     }
+
+    /**
+     * 저장(또는 flush)을 감싸 {@code uk_shop_brn_key} 위반을 409 {@code CONFLICT} {@code brn}으로 바꾼다. 다른 제약 위반은 그대로 던진다.
+     * 호출한 트랜잭션은 위반 뒤 되돌려야 하므로(Hibernate 세션을 더 쓰지 않음) 예외를 삼키지 않는다.
+     */
+    <T> T guard(Supplier<T> save) {
+        try {
+            return save.get();
+        } catch (DataIntegrityViolationException e) {
+            String message = String.valueOf(e.getMostSpecificCause().getMessage()).toLowerCase(Locale.ROOT);
+            if (message.contains(BRN_UNIQUE)) {
+                // 번호는 남기지 않는다(DB 메시지 줄은 BrnRaceLogFilter가 막음). 요청 ID는 로그 패턴에 있다.
+                log.warn("brn unique race: {} -> 409 CONFLICT brn", BRN_UNIQUE);
+                throw taken();
+            }
+            throw e;
+        }
+    }
+
+    static final String BRN_UNIQUE = "uk_shop_brn_key";
 
     private static BusinessException taken() {
         return new BusinessException(ErrorCode.CONFLICT, List.of(new FieldErrorDetail("brn", BRN_TAKEN)), null, null);

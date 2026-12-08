@@ -79,7 +79,8 @@ public class ShopService implements ShopReader, ShopRegistrar {
     @Transactional
     public long register(String name, String phone, String brn, String shopAddress, long createdByAdminId) {
         brnDuplicateCheck.checkNew(brn);
-        return shopRepository.save(Shop.open(name, phone, brn, shopAddress, createdByAdminId)).getId();
+        // IDENTITY라 save에서 바로 INSERT한다 — 같은 번호가 동시에 오면 둘째가 여기서 uk_shop_brn_key에 걸려 409
+        return brnDuplicateCheck.guard(() -> shopRepository.save(Shop.open(name, phone, brn, shopAddress, createdByAdminId))).getId();
     }
 
     /** API 31: 모든 정비소(정지 포함), {@code shopId} 오름차순. 없으면 빈 목록. */
@@ -130,6 +131,11 @@ public class ShopService implements ShopReader, ShopRegistrar {
         changeRecorder.byAdminMasked(shopId, adminId, "brn", Shop.digitsOnly(shop.getBrn()), Shop.digitsOnly(request.brn()));
         changeRecorder.byAdmin(shopId, adminId, "shopAddress", shop.getShopAddress(), request.shopAddress());
         if (shop.changeInfo(request.name(), request.phone(), request.brn(), request.shopAddress())) {
+            // 커밋 때가 아니라 여기서 UPDATE를 보내 uk_shop_brn_key 위반을 409로 바꾼다(동시 저장의 둘째)
+            brnDuplicateCheck.guard(() -> {
+                shopRepository.flush();
+                return null;
+            });
             AuditLog.ok(Event.SHOP_UPDATED, AuditLog.shop(shopId));
         }
         return ShopInfoResponse.from(shop);

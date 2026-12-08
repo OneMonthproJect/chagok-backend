@@ -27,7 +27,10 @@ public enum ErrorCode {
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 입력한 내용은 그대로 있습니다."),
 
     // P0-나머지 (08 0.3, #45)
-    /** 같은 담당 + 같은 시작 시각에 유효 예약이 있음 (D-51). {@code details}에 {@code { "reservationId": n }}. */
+    /**
+     * 같은 담당에 시간이 겹치는 유효 예약이 있음 (D-51, D-21 개정: 시작~끝 구간이 겹침, 끝 = 다음 시작은 겹치지 않음. 모두 1칸이면 「같은 시작 시각」과 같다).
+     * {@code details}에 {@code { "reservationId": n }} — 여럿이면 시작이 가장 이른 것 (08 0.3).
+     */
     MECHANIC_SLOT_CONFLICT(HttpStatus.CONFLICT, "이 정비사는 해당 시각에 이미 예약이 있습니다. 다른 시각이나 다른 담당을 선택해 주세요."),
     /** 담당 재배정 마감(예약 날짜 전날까지)이 지났거나 지난 날짜 예약 (D-53). 진행중 예약은 INVALID_STATUS_TRANSITION. */
     ASSIGNEE_CHANGE_CLOSED(HttpStatus.CONFLICT, "지금은 담당 정비사를 바꿀 수 없습니다."),

@@ -11,15 +11,15 @@
 
 ## 지금 상태
 
-P0-핵심·P0-나머지가 모두 들어갔고 P1 구현이 거의 끝난 상태입니다(2026-12-02 기준 develop). M2 통합 검증(태그 `v0.5-m2-integration`, 2026-11-26)을 통과했습니다. 08의 P0 API(01~23, 36~42)와 P1 API 중 24~35·43~47·50~52가 있고, D-70 예외로 더한 53·54(관리자 정비소 정보 조회·수정, 계약 chagok-docs#301 — 08 반영은 P1 종료 뒤)가 있습니다. **48·49(보관 기간 경과 고객 목록·익명화, F-CUS-11)는 아직 `develop`에 없습니다**(구현 PR 리뷰 중, chagok-backend#184). Flyway는 `V1`(P0-핵심)·`V2`(P0-나머지)·`V3`(P1 스키마)·`V4`(D-56 칼럼)까지입니다. 다음 마일스톤 순서는 `chagok-docs` README 「지금 단계」를 봅니다.
+2026-12-08 기준 develop: 08 API 번호표의 01~84가 모두 있습니다(P0·P1 — 48·49 보관 기간 경과 고객 목록·익명화(F-CUS-11, `RetentionController`) 포함 — 와 D-70 예외 53·54, PM이 승인한 P2 확장). M4 최종 통합 검증 중입니다. Flyway는 `V1`~`V12`까지입니다(아래 「마이그레이션」). 다음 마일스톤 순서는 `chagok-docs` README 「지금 단계」를 봅니다.
 
 | 항목 | 내용 |
 |---|---|
-| 기술 | Java 21, Spring Boot 4.1.2, Spring Data JPA, Spring Security, MySQL 8, Flyway, Gradle 9.8.2 (Wrapper 포함) |
+| 기술 | Java 21, Spring Boot 4.1.2, Spring Data JPA, Spring Security, MySQL 8.0(CI·검증은 **8.0.46** 고정 — 아래 「로컬 DB 준비」), Flyway, Gradle 9.8.2 (Wrapper 포함) |
 | 패키지 | `com.wanted.chagok` — `global` / `domain` / `screen` (CONVENTIONS 2장). `global`은 공통 기반 구현(아래 「공통 기반 사용법」), `domain`은 account·shop·customer·item·maintenance·reservation·cycle·contact, `screen`은 target·visit·booking·admin·lifecycle·stats |
-| 인증·인가 | 로그인 01(`POST /api/auth/login`, 사장·정비사)·02(`POST /api/admin/auth/login`, 서비스 관리자) → `domain/account`의 `AuthService`가 확인하고 `global/auth/JwtIssuer`가 JWT를 발급(HS256, 12시간, 서버에 저장하지 않음). 검증은 Spring Security OAuth2 Resource Server + Nimbus. `GET /actuator/health`·로그인 POST만 공개, `/api/admin/**` ADMIN, `/api/**` OWNER·MECHANIC(사장만 여는 API는 `SecurityConfig`에 따로), 그 밖 모두 거부. 보호된 정비소 API는 요청마다 `global/auth/AccountStatusFilter`가 계정 상태를 확인해 임시 비밀번호(`PASSWORD_CHANGE_REQUIRED`)·약관 동의 전 사장(`TERMS_AGREEMENT_REQUIRED`)·비활성 계정(`ACCOUNT_INACTIVE`)이면 403 상태 코드를 돌려준다(08 0.6). 정지된 정비소는 로그인에서 막고, 이미 발급된 토큰의 즉시 차단은 P2다(05 POL-15). 401·403도 공통 응답 — 아래 「공통 기반 사용법」 |
+| 인증·인가 | 로그인 01(`POST /api/auth/login`, 사장·정비사)·02(`POST /api/admin/auth/login`, 서비스 관리자) → `domain/account`의 `AuthService`가 확인하고 `global/auth/JwtIssuer`가 JWT를 발급(HS256, 12시간, 서버에 저장하지 않음). 검증은 Spring Security OAuth2 Resource Server + Nimbus. `GET /actuator/health`·로그인 POST만 공개, `/api/admin/**` ADMIN, `/api/**` OWNER·MECHANIC(사장만 여는 API는 `SecurityConfig`에 따로), 그 밖 모두 거부. 보호된 정비소 API는 요청마다 `global/auth/AccountStatusFilter`가 계정 상태를 확인해 정지된 정비소(`SHOP_SUSPENDED` — 로그인뿐 아니라 이미 발급된 토큰의 요청도, 08 0.6 1b·06 2.1 D-97 S6)·비활성 계정(`ACCOUNT_INACTIVE`)·임시 비밀번호(`PASSWORD_CHANGE_REQUIRED`)·약관 동의 전 사장(`TERMS_AGREEMENT_REQUIRED`)·사업장 정보 입력 전 사장(`SHOP_PROFILE_REQUIRED`, P2-E1)이면 403 상태 코드를 돌려준다(08 0.6, 순서도 0.6 표대로). 401·403도 공통 응답 — 아래 「공통 기반 사용법」 |
 | DB | MySQL 8, `ddl-auto: validate`, `open-in-view: false`, `jdbc.time_zone: Asia/Seoul`, `spring.sql.init.mode: never`(schema.sql·data.sql 자동 실행 안 함), 테이블은 Flyway만 만듦 |
-| 마이그레이션 | `src/main/resources/db/migration/V1__init.sql` — 9개 테이블, 복합 FK 8개(`shop_id` 격리)·단일 FK 9개, UNIQUE·CHECK·인덱스 (07 3장·6.1). `V2__p0_remaining.sql` — P0-나머지 칼럼·CHECK와 이력 표 2개(07 4장·6장·6.4, chagok-backend#31). `V3__p1_schema.sql` — `staff.active`·`contact_log`·`terms_agreement`(07 3.3·4.3·4.4, chagok-backend#134). `V4__p1_d56_schema.sql` — `customer.status`·`customer.anonymized_at`·`vehicle.active`(D-56, chagok-backend#153). `V5`(예약 취소 시각)·`V6`(문자 템플릿)·`V7`(동의 이력)은 각 이슈의 PR을 따른다. 머지된 파일은 고치지 않는다. |
+| 마이그레이션 | `src/main/resources/db/migration/V1__init.sql` — 9개 테이블, 복합 FK 8개(`shop_id` 격리)·단일 FK 9개, UNIQUE·CHECK·인덱스 (07 3장·6.1). `V2__p0_remaining.sql` — P0-나머지 칼럼·CHECK와 이력 표 2개(07 4장·6장·6.4, chagok-backend#31). `V3__p1_schema.sql` — `staff.active`·`contact_log`·`terms_agreement`(07 3.3·4.3·4.4, chagok-backend#134). `V4__p1_d56_schema.sql` — `customer.status`·`customer.anonymized_at`·`vehicle.active`(D-56, chagok-backend#153). `V5`(예약 취소 시각)·`V6`(문자 템플릿)·`V7`(동의 이력)·`V8`(P2 확장: 재고·사업장정보·운영시간·취소 사유)·`V9`(예약 소요 칸)·`V10`(조회 인덱스)·`V11`(사업자등록번호 DB UNIQUE `uk_shop_brn_key`, 적용 전 확인은 파일 머리 주석)·`V12`(겹친 인덱스 삭제)는 각 파일 머리 주석과 이슈 PR을 따른다. 머지된 파일은 고치지 않는다. |
 | 시연 데이터 | `db/seed/demo_seed.sql` (07 7장, classpath 밖, 서버가 자동으로 넣지 않음) — [`db/seed/README.md`](db/seed/README.md) |
 | 구조 검사 | `src/test/java/…/architecture/ArchitectureTest.java` (ArchUnit). 검사 대상이 없는 규칙은 SKIPPED로 남는다(통과로 세지 않는다. 실행·건너뜀 개수는 CI 요약에서 확인 — `chagok-docs` TEST 2장) |
 | 확인용 | `GET /actuator/health` → `{"status":"UP"}`면 DB 연결까지 성공 |
@@ -41,13 +41,13 @@ chagok-backend/
     ├── ChagokApplicationTests.java              @Tag("db") 앱 기동·Flyway·validate
     ├── architecture/ArchitectureTest.java
     ├── domain/ · screen/ · global/              기능·격리(X)·인증(EndpointGuardTest) 테스트, 이름에 04·08의 T·R·H·X ID
-    ├── migration/V1InitMigrationTest.java       @Tag("db") 빈 DB에 V1→V7, 07 6.3 V1-1~V1-10·V1-12·V1-13 + V2~V7 기대값 검사
+    ├── migration/V1InitMigrationTest.java       @Tag("db") 빈 DB에 V1→V12, 07 6.3 V1-1~V1-10·V1-12·V1-13 + 이후 버전 기대값 검사
     └── seed/DemoSeedFileTest.java · DemoSeedTest.java   시드 파일 검사(DB 없음) · @Tag("db") V1-11
 ```
 
 ## 실행
 
-준비: JDK 21, 내 PC의 MySQL 8과 그 안에 직접 만든 DB·계정(아래 「로컬 DB 준비」). Gradle은 따로 설치하지 않아도 됩니다(Wrapper가 받음).
+준비: JDK 21, 내 PC의 MySQL 8.0(되도록 8.0.46)과 그 안에 직접 만든 DB·계정(아래 「로컬 DB 준비」). Gradle은 따로 설치하지 않아도 됩니다(Wrapper가 받음).
 
 ```bash
 cp .env.example .env          # Windows PowerShell: copy .env.example .env  → 값 채우기. 처음 한 번만(아래 주의)
@@ -75,7 +75,9 @@ curl http://localhost:8080/actuator/health    # {"status":"UP"}  (Windows PowerS
 
 테스트 리포트: `build/reports/tests/test/index.html`, `build/reports/tests/dbTest/index.html`. SKIPPED(건너뜀)는 "검사 대상이 아직 없어 검증되지 않음"이지 통과가 아닙니다.
 
-### 로컬 DB 준비 (내 PC의 MySQL 8에 직접)
+### 로컬 DB 준비 (내 PC의 MySQL 8.0에 직접)
+
+**버전**: CI `db-test`는 `mysql:8.0.46`으로 고정한다(`backend-ci.yml` 주석 — 콜레이션 가중치 시험 `AuthServiceDbTest`가 패치 버전에 따라 결과가 달라질 수 있음). `dbTest`를 로컬에서 돌릴 때도 8.0.46을 쓰면 CI와 같은 결과를 기대할 수 있다. 다른 8.0.x에서 그 시험만 다르게 나오면 버전 차이부터 확인한다.
 
 DB는 용도별로 나눠 씁니다. 같은 DB를 두 용도로 쓰지 않습니다. 개발·테스트·시연 DB는 모두 각자 PC의 MySQL에 만들고, 팀이 함께 쓰는 DB는 없습니다. CI는 실행마다 새로 만드는 일회용 MySQL 컨테이너를 씁니다(아래 「CI」).
 
@@ -114,15 +116,39 @@ $env:DB_URL = 'jdbc:mysql://localhost:3306/chagok_test?characterEncoding=UTF-8&s
 
 `flyway repair`나 `flyway_schema_history` 직접 수정으로 checksum 오류를 숨기지 않습니다. checksum 오류는 머지된 마이그레이션 파일이 바뀌었다는 뜻이므로 원인을 DB 담당자와 확인합니다.
 
+### 마이그레이션이 데이터 때문에 실패했을 때 (예: V11)
+
+MySQL은 DDL을 되돌리지 못하므로 실패한 버전은 `flyway_schema_history`에 `success = 0`으로 남고, 그 뒤로는 기동할 때마다 Flyway 검증이 실패해 **서버가 뜨지 않습니다**. 그래서 화면·API(예: 관리자 54로 번호 고치기)로는 고칠 수 없습니다(M4 통합 검증 A2 DB-2에서 확인). V11은 다른 정비소와 같은 사업자등록번호가 이미 있으면 1062로 실패합니다.
+
+1. 서버를 멈춘 채 V11 머리 주석의 「적용 전 확인」 SQL 두 개로 원인 행을 찾고, DB 담당자가 그 DB에서 SQL로 번호를 고친다(같은 SQL이 0행이 될 때까지). 마이그레이션 파일은 고치지 않는다.
+2. 실패 기록만 지우는 `flyway repair`를 그 DB에 한 번 실행한다(Flyway CLI 또는 Flyway Java API — 이 레포에는 repair용 Gradle 작업이 없다). 위 「checksum 오류를 숨기지 않는다」와 달리, 실패한 버전 기록(`success = 0`)을 지워 다시 적용하게 하는 용도에만 쓴다.
+3. 서버를 다시 띄우면 V11부터 다시 적용된다(`Successfully applied`).
+
+운영·시연 DB에서는 새 버전을 올리기 전에 각 파일 머리 주석의 「적용 전 확인」을 먼저 돌려 0행인지 기록한다(V11).
+
 ## CI (`.github/workflows/backend-ci.yml`)
 
 | 작업 | 하는 일 |
 |---|---|
 | wrapper | Wrapper 파일이 있는지(없으면 실패), 공식 jar인지(`gradle/actions/wrapper-validation`) |
 | build | `./gradlew build` — 컴파일·DB 없는 테스트. 결과 요약(통과·실패·건너뜀)과 리포트 보관 |
-| db-test | 일회용 MySQL 8 서비스 컨테이너(실행마다 새로 만들고 끝나면 사라짐, CI 전용 값) + `./gradlew dbTest`(이어서 `tzTest`) — 빈 DB에 Flyway 적용·앱 기동. 결과 요약과 리포트 보관 |
+| db-test | 일회용 MySQL 서비스 컨테이너 `mysql:8.0.46`(실행마다 새로 만들고 끝나면 사라짐, CI 전용 값) + `./gradlew dbTest`(이어서 `tzTest`) — 빈 DB에 Flyway 적용·앱 기동. 결과 요약과 리포트 보관 |
 
 pr-check는 여기에 더해 **비밀값**(`.github/scripts/secret-scan.sh`)과 **DB·Flyway 규칙**(`.github/scripts/db-rules.sh`)을 검사합니다. 실패(❌)한 PR은 머지하지 않습니다(GitHub Free 운영이라 자동으로 막히지 않음, CONTRIBUTING 5장).
+
+## 운영 실행 (`prod` 프로필)
+
+공개 배포는 하지 않지만(D-87) 운영처럼 띄워 볼 때의 순서입니다. 백업·복원·롤백 절차는 운영 배포 전에 따로 정합니다(M4 통합 검증 OPS-1·OPS-2).
+
+1. 대상 DB에서 새 마이그레이션의 「적용 전 확인」(파일 머리 주석, 예: V11)이 0행인지 확인한다.
+2. 필수 환경변수(아래 「환경변수」 — `DB_URL`·`DB_USERNAME`·`DB_PASSWORD`·`JWT_SECRET`)와 `SPRING_PROFILES_ACTIVE=prod`를 넣고 띄운다. 값은 실행 환경에만 넣고 이미지·레포에 넣지 않는다.
+   ```bash
+   docker build -t chagok-backend .
+   docker run --rm -p 8080:8080 --env-file <값 파일> -e SPRING_PROFILES_ACTIVE=prod chagok-backend
+   # Docker 없이: SPRING_PROFILES_ACTIVE=prod java -jar build/libs/chagok-backend-0.0.1-SNAPSHOT.jar  (./gradlew bootJar 뒤)
+   ```
+3. `GET /actuator/health`가 `{"status":"UP"}`인지 본다(DB 연결까지 확인, 이미지는 HEALTHCHECK로 15초마다 본다).
+4. 로그는 표준 출력(콘솔)으로만 나간다(파일 설정 없음). 모든 줄에 `[요청 ID]`가 있고 쿼리스트링·토큰은 남기지 않는다(아래 「공통 기반 사용법」 요청 로그).
 
 ## 환경변수
 
@@ -154,6 +180,8 @@ pr-check는 여기에 더해 **비밀값**(`.github/scripts/secret-scan.sh`)과 
 
 **선택 — API 문서** (`CHAGOK_API_DOCS_ENABLED=true`, 기본 꺼짐): 로컬·시연에서만 켜면 `/swagger-ui/index.html`·`/v3/api-docs`에서 코드로 만든 API 목록을 본다(`/api/**`만, 권한 규칙은 그대로). 원본 명세는 chagok-docs 08이고 이 문서는 08과 다른 곳을 찾는 참고용이다. `prod` 프로필에서는 켜도 열리지 않는다(`application-prod.yaml`). `SPRINGDOC_*` 환경변수는 쓰지 않는다.
 
+**운영 프로필** `prod`: 운영처럼 띄울 때는 `SPRING_PROFILES_ACTIVE=prod`를 꼭 넣습니다(`application-prod.yaml` — HTTPS 요청에 HSTS, API 문서는 `CHAGOK_API_DOCS_ENABLED=true`여도 닫힘). 빠뜨리면 기본 프로필로 떠서 HSTS가 빠집니다(API 문서는 기본값이 꺼짐이라 그대로 닫힘). Docker 이미지에도 프로필 기본값이 없으므로 실행할 때 넣습니다 — 아래 「운영 실행」.
+
 **시연 프로필** `demo`: 시연용 시드를 넣은 시연 전용 DB에서만 `SPRING_PROFILES_ACTIVE=demo`로 띄웁니다. 시드 정비소의 가짜 사업자등록번호(`0000000001`·`0000000002`)는 외부를 부르지 않고 「시연용 예외」(`DEMO_EXCEPTION`)로 답합니다(`application-demo.yaml`). 기본·`prod` 프로필에서는 동작하지 않습니다(`DemoWhitelistProfileTest`). `prod`와 함께 켜면(`prod,demo`) 기동하지 않습니다(`DemoWhitelistGuard`).
 
 ## 공통 기반 사용법 (global)
@@ -164,7 +192,7 @@ pr-check는 여기에 더해 **비밀값**(`.github/scripts/secret-scan.sh`)과 
 | 성공 응답 | `return ApiResponse.ok(data);` — `{ success, data, error: null }` (08 0.2) |
 | 업무 오류 | `throw new BusinessException(ErrorCode.NOT_FOUND)`, 화면 안내 값이 있으면 `new BusinessException(code, Map.of("reservationId", id))`, 입력 하나가 틀렸으면 `BusinessException.invalidField("reservedAt", "30분 단위로 입력해 주세요.")`. Controller에서 try/catch 하지 않는다 |
 | 표준 예외 | `@Valid` 실패·잘못된 JSON·타입 불일치·필수 파라미터 누락·405·406·415 → 400 `INVALID_INPUT`, 없는 경로 → 404, `@Version` 충돌 → 409 `CONCURRENT_MODIFICATION`, `AccessDeniedException` → 403 `FORBIDDEN`, `ResponseStatusException` → 401·403·404는 그 코드·그 밖 4xx는 `INVALID_INPUT`·5xx는 `INTERNAL_ERROR`, 그 밖 → 500(내부 정보는 응답에 없음, 서버 로그에 요청 ID와 함께). DB 제약 위반을 `CONFLICT`로 바꾸지 않는다(08 0.3 M1 결정 A, 406·`ResponseStatusException`은 chagok-docs#186) |
-| ErrorCode | 08 0.3과 1:1 — P0-핵심 11개 + P0-나머지 3개(#45) + P1 7개(#142) = 21개. 이미 정해진 코드로 해결되는 기능 이슈는 이 파일을 고치지 않는다. 새 코드는 08과 같은 PR로 |
+| ErrorCode | 08 0.3과 1:1 — 지금 25개(이름·순서·상태는 `ApiResponseJsonTest.errorCodesMatchSpec`이 고정). 이미 정해진 코드로 해결되는 기능 이슈는 이 파일을 고치지 않는다. 새 코드는 08과 같은 PR로 |
 | 입력 규칙 | 비밀번호·로그인 아이디 형식은 `global/validation`(`@PasswordRule`·`@LoginIdRule`) 한 곳. DTO에 어노테이션으로 붙이고 서비스에 규칙을 복사하지 않는다 |
 | 지금 시각 | `Clock` 빈 주입 → `LocalDate.now(clock)`. `now()` 직접 호출 금지. 테스트는 `Clock.fixed(…)` |
 | 생성·수정 시각 | Entity에 `@EntityListeners(AuditingEntityListener.class)` + `@CreatedDate`(updatable = false)·`@LastModifiedDate` (07 6.2). 값은 Clock 기준 |
@@ -192,8 +220,6 @@ pr-check는 여기에 더해 **비밀값**(`.github/scripts/secret-scan.sh`)과 
 
 | 무엇 | 언제 |
 |---|---|
-| P1 API 48·49(보관 기간 경과 고객 목록·익명화, F-CUS-11) | 구현 PR chagok-backend#184 머지 뒤 (프론트 연동은 chagok-frontend 몫) |
-| **정지된 정비소의 이미 발급된 토큰 즉시 차단** (로그인은 막지만 기존 토큰은 만료(최대 12시간)까지 유효) | P2 (05 POL-15). 비활성 정비사·임시 비밀번호·약관 미동의 계정은 요청마다 `AccountStatusFilter`가 막는다 |
 | P2·Non-goal 기능 | 이번 프로젝트에서 착수하지 않음 (00, D-70) |
 
 JWT는 B-1에서 Spring Security `oauth2-resource-server`(Nimbus JOSE)로 정했다(Jackson에 의존하지 않아 Spring Boot 4의 Jackson 3과 충돌 없음).

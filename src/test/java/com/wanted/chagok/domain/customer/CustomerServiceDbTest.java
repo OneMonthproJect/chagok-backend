@@ -149,6 +149,65 @@ class CustomerServiceDbTest {
     }
 
     @Test
+    @DisplayName("검색: 차량번호로 찾을 때 차량이 여러 대여도 고객은 한 번, 다른 정비소 고객은 안 나온다")
+    void search_byPlate_customerOnceAndShopIsolated() {
+        long minsu = register(shopA, "김민수", "010-0000-0001", "12가0001").customerId();
+        jdbc.update("INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at, version, active)"
+            + " VALUES (?, ?, '12가0099', 'M', 2018, 1, NOW(), NOW(), 0, TRUE)", shopA, minsu);
+        register(shopB, "박타사", "010-0000-0009", "12가0002");
+
+        assertThat(search(shopA, "12가").items()).extracting("name").containsExactly("김민수");
+        assertThat(search(shopA, "12가").totalElements()).isEqualTo(1);
+        assertThat(search(shopB, "12가").items()).extracting("name").containsExactly("박타사");
+    }
+
+    /** 차량번호가 {@code ZZ}로 시작하는 고객 {@code count}명(이름 '손님번호')을 한 번에 넣는다. */
+    private void insertPlateCustomers(int count) {
+        // 재귀 CTE 깊이 한도(1000)를 넘지 않게 절반만 재귀하고 2배로 편다
+        jdbc.update("INSERT INTO customer (shop_id, name, phone, consent, created_at, updated_at, version, status)"
+            + " WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < 600)"
+            + " SELECT ?, CONCAT('손님', x.idx), CONCAT('010', LPAD(x.idx, 8, '0')), 1, NOW(), NOW(), 0, 'ACTIVE'"
+            + " FROM (SELECT n.i * 2 - 2 + k.k AS idx FROM n CROSS JOIN (SELECT 1 AS k UNION ALL SELECT 2) k) x"
+            + " WHERE x.idx <= ?", shopA, count);
+        jdbc.update("INSERT INTO vehicle (shop_id, customer_id, plate_number, model, model_year, latest_mileage, created_at, updated_at, version, active)"
+            + " SELECT shop_id, id, CONCAT('ZZ', id), 'M', 2018, 1, NOW(), NOW(), 0, TRUE FROM customer WHERE shop_id = ?", shopA);
+    }
+
+    @Test
+    @DisplayName("검색: 차량번호에 걸린 고객이 1,000명이면 id 목록, 1,001명이면 예전 쿼리로 가도 개수·쪽·정렬이 같다")
+    void search_byPlate_boundaryOfIdListLimit() {
+        insertPlateCustomers(1000);
+        CustomerPage at = search(shopA, "ZZ");
+        assertThat(at.totalElements()).isEqualTo(1000);
+        assertThat(at.items()).hasSize(PageLimit.DEFAULT_SIZE);
+        assertThat(at.totalPages()).isEqualTo(50);
+        assertThat(at.items().stream().map(CustomerPage.Item::customerId).toList()).isSortedAccordingTo(java.util.Comparator.<Long>reverseOrder());
+
+        jdbc.update("DELETE FROM vehicle WHERE shop_id = ?", shopA);
+        jdbc.update("DELETE FROM customer WHERE shop_id = ?", shopA);
+        insertPlateCustomers(1001);
+        CustomerPage over = search(shopA, "ZZ");
+        assertThat(over.totalElements()).isEqualTo(1001);
+        assertThat(over.items()).hasSize(PageLimit.DEFAULT_SIZE);
+        assertThat(over.totalPages()).isEqualTo(51);
+        assertThat(over.items().stream().map(CustomerPage.Item::customerId).toList()).isSortedAccordingTo(java.util.Comparator.<Long>reverseOrder());
+    }
+
+    @Test
+    @DisplayName("검색: 차량번호로 찾아도 익명화 고객은 안 나오고, LIKE 특수문자는 글자 그대로 찾는다")
+    void search_byPlate_excludesAnonymizedAndEscapesWildcards() {
+        long normal = register(shopA, "김민수", "010-0000-0001", "12가0001").customerId();
+        long gone = register(shopA, "박익명", "010-0000-0002", "12가0002").customerId();
+        jdbc.update("UPDATE customer SET status = 'ANONYMIZED', anonymized_at = NOW() WHERE id = ?", gone);
+        jdbc.update("UPDATE vehicle SET plate_number = 'AB%1' WHERE customer_id = ?", normal);
+        register(shopA, "이다른", "010-0000-0003", "ABX1");
+
+        assertThat(search(shopA, "12가").totalElements()).isZero();
+        assertThat(search(shopA, "B%1").items()).extracting("name").containsExactly("김민수");
+        assertThat(search(shopA, "B_1").totalElements()).isZero();
+    }
+
+    @Test
     @DisplayName("검색 F-CUS-07: 응답의 연락처는 마스킹되고(목록), 검색은 전체 번호로 되며 저장된 값은 그대로다")
     void search_masksPhoneInResponseOnly() {
         long id = register(shopA, "김민수", "010-0000-0001", "12가0001").customerId();

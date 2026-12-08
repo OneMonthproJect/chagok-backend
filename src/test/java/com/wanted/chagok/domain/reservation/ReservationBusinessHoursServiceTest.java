@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -219,6 +221,9 @@ class ReservationBusinessHoursServiceTest {
 
         service().update(ReservationTestStaff.owner(SHOP), RES_ID, update(null, "메모만"));
         assertThat(r.getPurposeMemo()).isEqualTo("메모만");
+        // 메모만 바꾸면 직원 행을 잠그지 않으므로 정비소도 잠그지 않는다
+        verify(hours, never()).lockForBooking(anyLong());
+        clearInvocations(hours);
 
         service().update(ReservationTestStaff.owner(SHOP), RES_ID,
             new ReservationUpdateRequest(r.getVersion(), LocalDateTime.of(2026, 11, 26, 10, 0),
@@ -226,7 +231,33 @@ class ReservationBusinessHoursServiceTest {
         assertThat(r.getPurposeMemo()).isEqualTo("같은 일시");
 
         verify(hours, never()).findConflict(anyLong(), any());
-        verify(hours, never()).lockForBooking(anyLong());
+        // 운영시간은 보지 않지만, 같은 일시를 보내면 직원 행을 잠그므로 그 전에 정비소 공유 잠금은 한다(등록과 같은 순서, chagok-backend#312 DL-1)
+        verify(hours, times(1)).lockForBooking(SHOP);
+    }
+
+    @Test
+    @DisplayName("19 담당만 바꿈(DL-1): 운영시간은 보지 않지만 직원 행 잠금 전에 정비소 공유 잠금 — 차량 → 정비소 → 직원 순서(16과 같음)")
+    void reassignOnlyLocksShopBeforeStaff() {
+        Reservation r = existing();
+        long other = STAFF + 1;
+        lenient().when(staffReader.findAssignees(SHOP)).thenReturn(List.of(
+            new AssigneeRef(STAFF, "박사장", StaffRole.OWNER, 0), new AssigneeRef(other, "김정비", StaffRole.MECHANIC, 1)));
+        lenient().when(staffReader.findAssigneesIncludingInactive(SHOP)).thenReturn(List.of(
+            new AssigneeRef(STAFF, "박사장", StaffRole.OWNER, 0), new AssigneeRef(other, "김정비", StaffRole.MECHANIC, 1)));
+        lenient().when(repository.findByVehiclesAndStatusFrom(anyLong(), anyCollection(), any(), any())).thenReturn(List.of());
+
+        new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader,
+            staffReader, hours, null, clock)
+            .update(ReservationTestStaff.owner(SHOP), RES_ID, new ReservationUpdateRequest(0, null, null, other, "교대"));
+
+        assertThat(r.getAssigneeStaffId()).isEqualTo(other);
+        verify(hours, never()).findConflict(anyLong(), any());
+        InOrder order = inOrder(customerWriter, hours, staffReader);
+        order.verify(customerWriter).getOwnedVehicleForVisit(SHOP, VEHICLE);
+        order.verify(hours).lockForBooking(SHOP);
+        // 요청자(ReservationTestStaff.owner = 직원 0)와 새 담당을 id 순으로
+        order.verify(staffReader).lockForAssignment(SHOP, 0L);
+        order.verify(staffReader).lockForAssignment(SHOP, other);
     }
 
     // 기존 예약 11-26 10:00 1칸 — 칸 수만 바꾸는 19(D-21 개정)

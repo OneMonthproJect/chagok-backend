@@ -16,9 +16,12 @@ import com.wanted.chagok.global.auth.TestJwts;
 import com.wanted.chagok.global.auth.TestShopProfile;
 import com.wanted.chagok.global.auth.TestTermsAgreement;
 import java.nio.charset.StandardCharsets;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
@@ -33,6 +36,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -95,9 +100,8 @@ class AuditEventsDbTest {
         mechB = insertStaff(shopA, "an_" + suffix, "이정비", "MECHANIC");
         TestTermsAgreement.agreeShop(jdbc, shopA);
         TestShopProfile.complete(jdbc, shopA);
-        jdbc.update("INSERT INTO platform_admin (login_id, password_hash, name, created_at) VALUES (?, ?, ?, ?)",
+        adminId = insertReturningId("INSERT INTO platform_admin (login_id, password_hash, name, created_at) VALUES (?, ?, ?, ?)",
             "aa_" + suffix, passwordEncoder.encode(PASSWORD), "운영관리자", LocalDateTime.now());
-        adminId = lastInsertId();
         appender.list.clear();
     }
 
@@ -342,23 +346,32 @@ class AuditEventsDbTest {
     }
 
     private long insertShop(String name) {
-        jdbc.update("INSERT INTO shop (name, phone, created_at) VALUES (?, ?, ?)", name, "02-000-0000", LocalDateTime.now());
-        return lastInsertId();
+        return insertReturningId("INSERT INTO shop (name, phone, created_at) VALUES (?, ?, ?)", name, "02-000-0000", LocalDateTime.now());
     }
 
     private long insertStaff(long shop, String loginId, String name, String role) {
-        jdbc.update("INSERT INTO staff (shop_id, login_id, password_hash, name, role, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        return insertReturningId("INSERT INTO staff (shop_id, login_id, password_hash, name, role, created_at) VALUES (?, ?, ?, ?, ?, ?)",
             shop, loginId, passwordEncoder.encode(PASSWORD), name, role, LocalDateTime.now());
-        return lastInsertId();
     }
 
     private long insertCustomer(long shop, String name, String phone, LocalDateTime createdAt) {
-        jdbc.update("INSERT INTO customer (shop_id, name, phone, consent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+        return insertReturningId("INSERT INTO customer (shop_id, name, phone, consent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
             shop, name, phone, false, createdAt, createdAt);
-        return lastInsertId();
     }
 
-    private long lastInsertId() {
-        return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    /**
+     * INSERT가 만든 키를 같은 문장에서 받는다(BE1-3). 이 시험은 트랜잭션 밖이라 {@code JdbcTemplate} 호출마다 풀에서 다른 연결을 빌릴 수 있어,
+     * 따로 부른 {@code SELECT LAST_INSERT_ID()}는 다른 연결의 값을 돌려줄 수 있다({@code TestAccountFixture}와 같은 방식, CodeRabbit 4767051601).
+     */
+    private long insertReturningId(String sql, Object... args) {
+        KeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(con -> {
+            PreparedStatement ps = con.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+            for (int i = 0; i < args.length; i++) {
+                ps.setObject(i + 1, args[i]);
+            }
+            return ps;
+        }, keys);
+        return Objects.requireNonNull(keys.getKey()).longValue();
     }
 }

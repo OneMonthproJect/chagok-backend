@@ -23,6 +23,16 @@ public interface VehicleRepository extends JpaRepository<Vehicle, Long> {
     @Query("select new com.wanted.chagok.domain.customer.repository.VehicleCustomerId(v.id, v.customerId) from Vehicle v where v.shopId = :shopId")
     List<VehicleCustomerId> findVehicleCustomerIds(@Param("shopId") long shopId);
 
+    /**
+     * 차량번호 일부 검색에 걸린 고객 id (CustomerRepository.searchWithPlateIds의 재료). 고객마다 차량을 되묻지 않고 차량 표를 한 번만
+     * 읽는다. 저장값의 공백·하이픈은 빼고 비교한다.
+     */
+    @Query("""
+        select distinct v.customerId from Vehicle v
+        where v.shopId = :shopId and replace(replace(v.plateNumber, ' ', ''), '-', '') like :pattern escape '!'
+        """)
+    List<Long> findCustomerIdsByPlateLike(@Param("shopId") long shopId, @Param("pattern") String pattern);
+
     /** 운영 분석 차량 지표(P2-E3): 그 정비소의 그 차량들(다른 정비소 id는 빠진다 — shop_id 조건). */
     List<Vehicle> findByShopIdAndIdIn(long shopId, Collection<Long> ids);
 

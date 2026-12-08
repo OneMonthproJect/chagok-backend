@@ -109,9 +109,18 @@ public class CustomerService implements CustomerReader, CustomerWriter {
     private Page<Customer> findCustomers(long shopId, String q, boolean includeInactive, Pageable pageable) {
         String keyword = q == null ? "" : q.replaceAll("[\\s-]+", "");
         List<CustomerStatus> statuses = statuses(includeInactive);
-        return keyword.isEmpty()
-            ? customers.findByShopIdAndStatusIn(shopId, statuses, pageable)
-            : customers.search(shopId, likePattern(keyword), statuses, pageable);
+        if (keyword.isEmpty()) {
+            return customers.findByShopIdAndStatusIn(shopId, statuses, pageable);
+        }
+        String pattern = likePattern(keyword);
+        // 차량번호에 걸린 고객 id를 먼저 구해 고객 쿼리에 넣는다(고객마다 차량을 되묻지 않는다). 한두 글자 검색어처럼 id가 너무 많으면
+        // 목록이 커지므로 예전 쿼리(같은 결과)로 돌린다.
+        List<Long> plateCustomerIds = vehicles.findCustomerIdsByPlateLike(shopId, pattern);
+        if (plateCustomerIds.size() > PLATE_ID_LIST_LIMIT) {
+            return customers.search(shopId, pattern, statuses, pageable);
+        }
+        return customers.searchWithPlateIds(shopId, pattern, statuses,
+            plateCustomerIds.isEmpty() ? List.of(NO_CUSTOMER_ID) : plateCustomerIds, pageable);
     }
 
     // LIMIT: CustomerReader.findVehicleRows 참고(정비소당 차량 수백~수천 대 가정, 전부 읽음)
@@ -586,6 +595,12 @@ public class CustomerService implements CustomerReader, CustomerWriter {
     public List<VehicleSummary> findConsentedVehicles(long shopId) {
         return vehicles.findConsentedSummaries(shopId);
     }
+
+    // LIMIT: 1,000은 IN 목록이 너무 길어지지 않게 잡은 임의 값이다(문서 근거 없음). 한두 글자 검색어는 이 값을 넘기 쉽다.
+    /** 차량번호 검색에 걸린 고객 id를 쿼리에 넣는 최대 개수. 넘으면 id 목록 대신 예전 쿼리를 쓴다. */
+    private static final int PLATE_ID_LIST_LIMIT = 1_000;
+    /** 어떤 고객과도 겹치지 않는 id(자동 증가 id는 1부터). 빈 목록을 IN에 넣지 않으려고 쓴다. */
+    private static final long NO_CUSTOMER_ID = -1L;
 
     /** LIKE 특수문자({@code % _ !})를 {@code !}로 이스케이프해 검색어를 글자 그대로 찾는다. */
     private static String likePattern(String keyword) {

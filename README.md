@@ -24,16 +24,29 @@
 | 구조 검사 | `src/test/java/…/architecture/ArchitectureTest.java` (ArchUnit). 검사 대상이 없는 규칙은 SKIPPED로 남는다(통과로 세지 않는다. 실행·건너뜀 개수는 CI 요약에서 확인 — `chagok-docs` TEST 2장) |
 | 확인용 | `GET /actuator/health` → `{"status":"UP"}`면 DB 연결까지 성공 |
 
+### 이 API가 쓰이는 화면 (코드 동결 `4fcb0ee` + frontend `309519c`)
+
+M4 최종 통합검증 3회차(2026-12-08)에 동결 SHA로 띄워 찍은 실제 화면입니다(시연용 가상 데이터, 1440×900). 화면 19장 전체는 chagok-frontend `docs/screenshots/final-2026-12-08/`에 있습니다. API 번호는 `chagok-docs/docs/08`.
+
+| S-02 홈 — API 04 (`screen/target` `HomeController`) | S-04 재점검 대상 — API 14 (`screen/target`, 상태는 `cycle`) |
+|---|---|
+| ![S-02 홈](docs/screenshots/S-02_home_week.png) | ![S-04 재점검 대상](docs/screenshots/S-04_reinspection.png) |
+| **S-12 운영 분석 — API 58 (`screen/stats` `ReportController`, 사장)** | **S-13 운영 브리핑 — API 57 (`screen/target` `BriefingController`, 사장)** |
+| ![S-12 운영 분석](docs/screenshots/S-12_report.png) | ![S-13 운영 브리핑](docs/screenshots/S-13_briefing.png) |
+
+S-14 재고관리(API 75~82, `domain/part`. 화면은 사장만, 75·76 조회는 정비사도 S-08 「사용 부품」에서 씀): [캡처](docs/screenshots/S-14_inventory.png). 성능 측정(A·B·C·D 표·그래프·CSV)은 [`docs/performance/`](docs/performance/README.md)에 있습니다.
+
 ```text
 chagok-backend/
 ├── gradlew · gradlew.bat · gradle/wrapper/      Gradle Wrapper (커밋 대상)
 ├── build.gradle · settings.gradle
 ├── db/seed/                                     시연 시드 (시연 전용 DB에만, 실행기로만)
+├── docs/performance/ · docs/screenshots/        성능 측정 기록(A·B·C·D) · README용 화면 캡처
 ├── src/main/java/com/wanted/chagok/
 │   ├── ChagokApplication.java
 │   ├── global/       auth(JWT·LoginStaff·@CurrentStaff·계정 상태 필터) · config(Security·Clock·Auditing·Jackson) · error · response · validation(비밀번호·로그인 아이디 규칙) · web
-│   ├── domain/       account · shop · customer · item · maintenance · reservation · cycle · contact
-│   └── screen/       target · visit · booking · admin · lifecycle · stats
+│   ├── domain/       account · shop · customer · item · maintenance · reservation · cycle · contact · part
+│   └── screen/       target · visit · booking · admin · lifecycle · stats · businesshours
 ├── src/main/resources/
 │   ├── application.yaml
 │   └── db/migration/         V{번호}__{설명}.sql — DB 담당자

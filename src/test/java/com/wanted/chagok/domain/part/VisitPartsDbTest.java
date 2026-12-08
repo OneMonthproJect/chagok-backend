@@ -11,6 +11,7 @@ import com.wanted.chagok.domain.maintenance.dto.VisitSaveRequest.RecordInput;
 import com.wanted.chagok.domain.maintenance.dto.VisitSaveResponse;
 import com.wanted.chagok.domain.maintenance.entity.RecordType;
 import com.wanted.chagok.domain.maintenance.service.MaintenanceService;
+import com.wanted.chagok.global.TestLockWaits;
 import com.wanted.chagok.domain.part.dto.MovementCreateRequest;
 import com.wanted.chagok.domain.part.dto.PartCreateRequest;
 import com.wanted.chagok.domain.part.entity.Part;
@@ -30,7 +31,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -329,14 +329,14 @@ class VisitPartsDbTest {
     }
 
     @Test
-    @DisplayName("동시 출고: 현재고 5에 서로 다른 두 방문이 3개씩 쓰면 한 건만 반영(현재고 2)되고 다른 쪽은 409 INSUFFICIENT_STOCK — 음수 재고 없음")
+    @DisplayName("동시 출고: 현재고 5에 서로 다른 두 방문이 3개씩 쓰면 한 건만 반영(현재고 2)되고 다른 쪽은 409 INSUFFICIENT_STOCK — 음수 재고 없음. 부품 행을 쥐고 둘 다 대기시킨 뒤 풀어 반드시 겹친다")
     void concurrentOutflows_neverNegative() throws Exception {
         long part = createPart(shopA, ownerA, "CONC-1", "EA", "5");
         long vehicle2 = newVehicle("92가0092");
         String visit1 = saveVisit(ownerA, List.of()).visitKey();
         String visit2 = saveVisit(vehicle2, ownerA, List.of()).visitKey();
 
-        List<Throwable> results = runTogether(
+        List<Throwable> results = runBlockedBehindRowLock("part", part,
             () -> maintenance.replaceVisitParts(owner(), vehicleA, visit1, new VisitPartsRequest(List.of(stock(part, "3")))),
             () -> maintenance.replaceVisitParts(owner(), vehicle2, visit2, new VisitPartsRequest(List.of(stock(part, "3")))));
 
@@ -405,7 +405,7 @@ class VisitPartsDbTest {
     }
 
     @Test
-    @DisplayName("같은 부품 둘을 서로 반대 순서로 보내는 두 방문이 동시에 와도 교착 없이 둘 다 반영된다(부품 id 오름차순 잠금)")
+    @DisplayName("같은 부품 둘을 서로 반대 순서로 보내는 두 방문이 동시에 와도 교착 없이 둘 다 반영된다(부품 id 오름차순 잠금) — 앞 부품 행을 쥐고 둘 다 대기시킨 뒤 풀어 반드시 겹친다")
     void oppositeOrderParts_noDeadlock() throws Exception {
         long first = createPart(shopA, ownerA, "ORD-1", "EA", "10");
         long second = createPart(shopA, ownerA, "ORD-2", "EA", "10");
@@ -413,7 +413,7 @@ class VisitPartsDbTest {
         String visit1 = saveVisit(ownerA, List.of()).visitKey();
         String visit2 = saveVisit(vehicle2, ownerA, List.of()).visitKey();
 
-        List<Throwable> results = runTogether(
+        List<Throwable> results = runBlockedBehindRowLock("part", Math.min(first, second),
             () -> maintenance.replaceVisitParts(owner(), vehicleA, visit1,
                 new VisitPartsRequest(List.of(stock(first, "1"), stock(second, "1")))),
             () -> maintenance.replaceVisitParts(owner(), vehicle2, visit2,
@@ -424,36 +424,8 @@ class VisitPartsDbTest {
         assertThat(quantity(second)).isEqualByComparingTo("7");
     }
 
-    /** 두 호출을 같은 순간에 시작한다. 각 결과는 성공이면 null, 실패면 던져진 예외. */
-    private static List<Throwable> runTogether(Runnable first, Runnable second) throws Exception {
-        CyclicBarrier start = new CyclicBarrier(2);
-        ExecutorService pool = Executors.newFixedThreadPool(2);
-        try {
-            List<Future<Throwable>> futures = new ArrayList<>();
-            for (Runnable call : List.of(first, second)) {
-                Callable<Throwable> task = () -> {
-                    start.await(10, TimeUnit.SECONDS);
-                    try {
-                        call.run();
-                        return null;
-                    } catch (Throwable t) {
-                        return t;
-                    }
-                };
-                futures.add(pool.submit(task));
-            }
-            List<Throwable> results = new ArrayList<>();
-            for (Future<Throwable> f : futures) {
-                results.add(f.get(30, TimeUnit.SECONDS));
-            }
-            return results;
-        } finally {
-            pool.shutdownNow();
-        }
-    }
-
     /**
-     * 시험 스레드가 그 행(차량·부품)을 {@code FOR UPDATE}로 쥔 채 두 호출을 시작해 둘 다 행 잠금 앞에서 기다리게 하고, 잠시 뒤 놓는다.
+     * 시험 스레드가 그 행(차량·부품)을 {@code FOR UPDATE}로 쥔 채 두 호출을 시작해 둘 다 행 잠금 앞에서 기다리는 것을 확인한 뒤({@link TestLockWaits}) 놓는다.
      * 두 요청이 같은 순간 겹치는 것이 보장되므로, 방문 행 잠금·잠금 이후 읽기를 빼면 중복 차감이 드러난다.
      */
     private List<Throwable> runBlockedBehindRowLock(String table, long id, Runnable first, Runnable second) throws Exception {
@@ -473,11 +445,8 @@ class VisitPartsDbTest {
                     };
                     futures.add(pool.submit(task));
                 }
-                try {
-                    Thread.sleep(1000);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
+                // 1초 sleep으로 「기다리고 있을 것」이라 가정하지 않고, 두 호출이 모두 그 행 잠금 앞에서 기다리는 것을 확인한 뒤 놓는다(BE5-3)
+                TestLockWaits.awaitBlocked(jdbc, "from " + table + "%for update", 2);
             });
             List<Throwable> results = new ArrayList<>();
             for (Future<Throwable> f : futures) {

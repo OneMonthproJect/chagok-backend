@@ -3,6 +3,7 @@ package com.wanted.chagok.domain.part;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.wanted.chagok.domain.part.dto.MovementCreateRequest;
+import com.wanted.chagok.global.TestLockWaits;
 import com.wanted.chagok.domain.part.dto.PartCreateRequest;
 import com.wanted.chagok.domain.part.entity.Part;
 import com.wanted.chagok.domain.part.service.PartService;
@@ -125,7 +126,7 @@ class PartMoveConcurrencyDbTest {
     // version 없이 차감하는 정비 사용(12·84)의 동시 차감은 VisitPartsDbTest가 본다.
 
     /**
-     * 시험 스레드가 그 부품 행을 {@code FOR UPDATE}로 쥔 채 두 호출을 시작해 둘 다 행 잠금 앞에서 기다리게 하고, 잠시 뒤 놓는다.
+     * 시험 스레드가 그 부품 행을 {@code FOR UPDATE}로 쥔 채 두 호출을 시작해 둘 다 행 잠금 앞에서 기다리는 것을 확인한 뒤({@link TestLockWaits}) 놓는다.
      * 두 트랜잭션이 반드시 겹치므로, 차례로 실행돼도 통과하던 시험과 달리 행 잠금을 빼면 실패한다. 각 결과는 성공이면 null, 실패면 던져진 예외.
      */
     private List<Throwable> runBlockedBehindPartLock(Runnable first, Runnable second) throws Exception {
@@ -145,11 +146,8 @@ class PartMoveConcurrencyDbTest {
                     };
                     futures.add(pool.submit(task));
                 }
-                try {
-                    Thread.sleep(1000);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
+                // 1초 sleep으로 「기다리고 있을 것」이라 가정하지 않고, 두 호출이 모두 부품 행 잠금 앞에서 기다리는 것을 확인한 뒤 놓는다(BE5-3)
+                TestLockWaits.awaitBlocked(jdbc, "from part%for update", 2);
             });
             List<Throwable> results = new ArrayList<>();
             for (Future<Throwable> f : futures) {

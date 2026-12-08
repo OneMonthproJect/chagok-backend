@@ -110,8 +110,9 @@ class ReservationCancelReasonContactLinkDbTest {
     }
 
     @Test
-    @DisplayName("20 취소 사유: 저장되고, 모르는 값은 400 cancelReason(예약 그대로), 정정으로 취소에서 벗어나면 비우고, DB CHECK는 취소 아닌 예약의 사유를 막는다")
+    @DisplayName("20 취소 사유: 저장되고, 모르는 값은 400 cancelReason(예약 그대로), DB CHECK는 취소 아닌 예약의 사유를 막는다")
     void cancelReason() {
+        // 정정(40)으로 취소에서 벗어나면 사유를 비우는 것은 ReservationCorrectionDbTest·ReservationCorrectionTest가 본다(BE3-2, 이 시험은 정정을 부르지 않음)
         ReservationCreateResponse created = service.create(shopA, staffA,
             new ReservationCreateRequest(vehicleA1, TODAY.plusDays(2).atTime(10, 0), null, staffA));
         long id = created.reservationId();

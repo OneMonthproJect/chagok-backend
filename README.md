@@ -7,16 +7,16 @@
 | 범위·기능 ID·ERD·API 명세 | `chagok-docs/docs/00·04·07·08` |
 | 코드 구조 규칙 (백엔드 1~6·8·9장) | `chagok-docs/CONVENTIONS.md` |
 | 브랜치·이슈·PR·릴리스 | `chagok-docs/CONTRIBUTING.md` |
-| 처음 보는 팀원 안내 | `chagok-docs/docs/etc/GUIDE_레포구조_협업규칙_AI스킬안내.md` |
+| 처음 보는 팀원 안내 | `chagok-docs/docs/guide/GUIDE_레포구조_협업규칙_AI스킬안내.md` |
 
 ## 지금 상태
 
-2026-12-08 기준 develop: 08 API 번호표의 01~84가 모두 있습니다(P0·P1 — 48·49 보관 기간 경과 고객 목록·익명화(F-CUS-11, `RetentionController`) 포함 — 와 D-70 예외 53·54, PM이 승인한 P2 확장). M4 최종 통합 검증 중입니다. Flyway는 `V1`~`V12`까지입니다(아래 「마이그레이션」). 다음 마일스톤 순서는 `chagok-docs` README 「지금 단계」를 봅니다.
+2026-12-08 기준 develop: 08 API 번호표의 01~84가 모두 있습니다(P0·P1 — 48·49 보관 기간 경과 고객 목록·익명화(F-CUS-11, `RetentionController`) 포함 — 와 D-70 예외 53·54, PM이 승인한 P2 확장). 코드 동결(2026-12-08 17:43 KST, develop `4fcb0ee`) 뒤 최종 통합검증 3회차까지 끝났고, 이후는 `fix/`·`docs/`만 받습니다(CONTRIBUTING 9장). 성능 측정 기록은 [`docs/performance/`](docs/performance/README.md)에 있습니다. Flyway는 `V1`~`V12`까지입니다(아래 「마이그레이션」). 다음 마일스톤 순서는 `chagok-docs` README 「지금 단계」를 봅니다.
 
 | 항목 | 내용 |
 |---|---|
 | 기술 | Java 21, Spring Boot 4.1.2, Spring Data JPA, Spring Security, MySQL 8.0(CI·검증은 **8.0.46** 고정 — 아래 「로컬 DB 준비」), Flyway, Gradle 9.8.2 (Wrapper 포함) |
-| 패키지 | `com.wanted.chagok` — `global` / `domain` / `screen` (CONVENTIONS 2장). `global`은 공통 기반 구현(아래 「공통 기반 사용법」), `domain`은 account·shop·customer·item·maintenance·reservation·cycle·contact, `screen`은 target·visit·booking·admin·lifecycle·stats |
+| 패키지 | `com.wanted.chagok` — `global` / `domain` / `screen` (CONVENTIONS 2장). `global`은 공통 기반 구현(아래 「공통 기반 사용법」), `domain`은 account·shop·customer·item·maintenance·reservation·cycle·contact·part(P2-E4 재고), `screen`은 target·visit·booking·admin·lifecycle·stats·businesshours(P2-E1) |
 | 인증·인가 | 로그인 01(`POST /api/auth/login`, 사장·정비사)·02(`POST /api/admin/auth/login`, 서비스 관리자) → `domain/account`의 `AuthService`가 확인하고 `global/auth/JwtIssuer`가 JWT를 발급(HS256, 12시간, 서버에 저장하지 않음). 검증은 Spring Security OAuth2 Resource Server + Nimbus. `GET /actuator/health`·로그인 POST만 공개, `/api/admin/**` ADMIN, `/api/**` OWNER·MECHANIC(사장만 여는 API는 `SecurityConfig`에 따로), 그 밖 모두 거부. 보호된 정비소 API는 요청마다 `global/auth/AccountStatusFilter`가 계정 상태를 확인해 정지된 정비소(`SHOP_SUSPENDED` — 로그인뿐 아니라 이미 발급된 토큰의 요청도, 08 0.6 1b·06 2.1 D-97 S6)·비활성 계정(`ACCOUNT_INACTIVE`)·임시 비밀번호(`PASSWORD_CHANGE_REQUIRED`)·약관 동의 전 사장(`TERMS_AGREEMENT_REQUIRED`)·사업장 정보 입력 전 사장(`SHOP_PROFILE_REQUIRED`, P2-E1)이면 403 상태 코드를 돌려준다(08 0.6, 순서도 0.6 표대로). 401·403도 공통 응답 — 아래 「공통 기반 사용법」 |
 | DB | MySQL 8, `ddl-auto: validate`, `open-in-view: false`, `jdbc.time_zone: Asia/Seoul`, `spring.sql.init.mode: never`(schema.sql·data.sql 자동 실행 안 함), 테이블은 Flyway만 만듦 |
 | 마이그레이션 | `src/main/resources/db/migration/V1__init.sql` — 9개 테이블, 복합 FK 8개(`shop_id` 격리)·단일 FK 9개, UNIQUE·CHECK·인덱스 (07 3장·6.1). `V2__p0_remaining.sql` — P0-나머지 칼럼·CHECK와 이력 표 2개(07 4장·6장·6.4, chagok-backend#31). `V3__p1_schema.sql` — `staff.active`·`contact_log`·`terms_agreement`(07 3.3·4.3·4.4, chagok-backend#134). `V4__p1_d56_schema.sql` — `customer.status`·`customer.anonymized_at`·`vehicle.active`(D-56, chagok-backend#153). `V5`(예약 취소 시각)·`V6`(문자 템플릿)·`V7`(동의 이력)·`V8`(P2 확장: 재고·사업장정보·운영시간·취소 사유)·`V9`(예약 소요 칸)·`V10`(조회 인덱스)·`V11`(사업자등록번호 DB UNIQUE `uk_shop_brn_key`, 적용 전 확인은 파일 머리 주석)·`V12`(겹친 인덱스 삭제)는 각 파일 머리 주석과 이슈 PR을 따른다. 머지된 파일은 고치지 않는다. |
@@ -220,7 +220,9 @@ pr-check는 여기에 더해 **비밀값**(`.github/scripts/secret-scan.sh`)과 
 
 | 무엇 | 언제 |
 |---|---|
-| P2·Non-goal 기능 | 이번 프로젝트에서 착수하지 않음 (00, D-70) |
+| 승인되지 않은 P2·Non-goal 기능 | 이번 프로젝트에서 착수하지 않음 (00 3장. 승인된 P2는 00 3.5 — D-96·D-101) |
+| P2-E4 2단계(차량 호환·신청·발주·수량 분석) | 후속 개발 이관 (D-108, chagok-docs#397) |
+| 저장 요청 키(FU-12)·토큰 DB 대조(FU-13) 등 | 후속 — `chagok-docs/docs/records/FOLLOWUP_후속개발항목.md` 6장(운영 배포 전 필수 표시) |
 
 JWT는 B-1에서 Spring Security `oauth2-resource-server`(Nimbus JOSE)로 정했다(Jackson에 의존하지 않아 Spring Boot 4의 Jackson 3과 충돌 없음).
 

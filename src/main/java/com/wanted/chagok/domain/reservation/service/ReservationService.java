@@ -583,14 +583,20 @@ public class ReservationService implements ReservationReader {
         }
         // 일시만이 아니라 어떤 변경이든 비활성·익명화 고객·차량이면 409다(08 8.5, 04 F-CUS-10 K16). 차량 → 고객 잠금 순서도 이 호출이 지킨다
         customerWriter.getOwnedVehicleForVisit(shopId, reservation.getVehicleId());
-        if (hoursCheck) {
-            // 차량 행 잠금 뒤 정비소를 공유 잠금하고 다시 본다(등록과 같은 차량 → 정비소 → 직원 순서). 위 검사와 이 사이에 70·71이 커밋했을 때만 결과가 다르다
+        boolean locksStaff = reservedAt != null || countChanged || newAssignee != null;
+        if (locksStaff) { // hoursCheck면 locksStaff도 참이다(일시·칸 수 변경)
+            // 직원 행을 잠그기 전에는 운영시간을 보지 않는 변경(담당만 바꿈)이어도 정비소를 공유 잠금한다 — 등록(16)과 같은 차량 → 고객 → 정비소 → 직원 순서.
+            // 건너뛰면 「19: 직원 X를 쥔 채 이력 INSERT의 정비소 FK S 대기 · 16: 정비소 S를 쥔 채 같은 직원 X 대기 · 70: 정비소 X 대기」가
+            // 서로를 기다려 교착(1213 → 500)이 난다(chagok-backend#312 DL-1, ReservationReassignLockOrderDbTest)
             businessHours.lockForBooking(shopId);
+        }
+        if (hoursCheck) {
+            // 정비소 공유 잠금 뒤 다시 본다. 위 검사와 이 사이에 70·71이 커밋했을 때만 결과가 다르다
             requireWithinBusinessHours(shopId, nextAt, nextCount);
         }
         // 담당 활성 확인은 assigneeId를 보내 재배정할 때만 한다(08 8.1 50 「막지 않는다」, chagok-docs#216 PM 답).
         // 일시·목적만 바꾸는 변경은 담당이 비활성이어도 막지 않는다 — 비활성 정비사가 담당인 지난 예약은 사장이 재배정으로 정리한다.
-        if (reservedAt != null || countChanged || newAssignee != null) {
+        if (locksStaff) {
             long target = newAssignee != null ? newAssignee : reservation.getAssigneeStaffId();
             // 재배정이면 이력 행(changed_by_staff_id FK)이 요청한 직원 행도 건드리므로 함께 잠근다
             if (newAssignee != null) {

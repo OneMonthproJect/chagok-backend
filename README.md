@@ -114,15 +114,15 @@ $env:DB_URL = 'jdbc:mysql://localhost:3306/chagok_test?characterEncoding=UTF-8&s
 
 같은 결과로 다시 돌리려면 `./gradlew dbTest --rerun` (환경변수만 바꾸면 Gradle이 "최신"으로 보고 건너뛸 수 있음). 테스트가 `shop`이 비어 있지 않다고 실패하면, 그 DB에 다른 데이터가 들어간 것입니다. 테스트 DB를 새로 만듭니다.
 
-`flyway repair`나 `flyway_schema_history` 직접 수정으로 checksum 오류를 숨기지 않습니다. checksum 오류는 머지된 마이그레이션 파일이 바뀌었다는 뜻이므로 원인을 DB 담당자와 확인합니다.
+`flyway repair`나 `flyway_schema_history` 직접 수정으로 checksum 오류를 숨기지 않습니다. checksum 오류는 머지된 마이그레이션 파일이 바뀌었다는 뜻이므로 원인을 DB 담당자와 확인합니다. (데이터 때문에 적용이 실패한 경우는 아래 절 — 경우가 다릅니다.)
 
 ### 마이그레이션이 데이터 때문에 실패했을 때 (예: V11)
 
-MySQL은 DDL을 되돌리지 못하므로 실패한 버전은 `flyway_schema_history`에 `success = 0`으로 남고, 그 뒤로는 기동할 때마다 Flyway 검증이 실패해 **서버가 뜨지 않습니다**. 그래서 화면·API(예: 관리자 54로 번호 고치기)로는 고칠 수 없습니다(M4 통합 검증 A2 DB-2에서 확인). V11은 다른 정비소와 같은 사업자등록번호가 이미 있으면 1062로 실패합니다.
+MySQL은 DDL을 되돌리지 못하므로 실패한 버전은 `flyway_schema_history`에 `success = 0`으로 남고, 그 뒤로는 기동할 때마다 Flyway 검증이 실패해 **서버가 뜨지 않습니다**. 그래서 화면·API(예: 관리자 54로 번호 고치기)로는 고칠 수 없습니다(M4 통합 검증 A2 DB-2에서 확인). V11은 다른 정비소와 같은 사업자등록번호가 이미 있으면 1062로 실패합니다. 이때 V10은 성공으로 남고 V11만 `success = 0`으로 남습니다(07 6장 V11 행).
 
-1. 서버를 멈춘 채 V11 머리 주석의 「적용 전 확인」 SQL 두 개로 원인 행을 찾고, DB 담당자가 그 DB에서 SQL로 번호를 고친다(같은 SQL이 0행이 될 때까지). 마이그레이션 파일은 고치지 않는다.
+1. 서버를 멈춘 채 V11 머리 주석의 「적용 전 확인」 SQL 두 개(하이픈·공백을 뺀 숫자로 같은 번호, 하이픈이 남은 옛 행)로 원인 행을 찾고, DB 담당자가 그 DB에서 `UPDATE shop SET brn = …`으로 고친다(두 SQL이 모두 0행이 될 때까지, 어느 번호가 맞는지는 서비스 관리자가 정함). 마이그레이션 파일은 고치지 않는다.
 2. 실패 기록만 지우는 `flyway repair`를 그 DB에 한 번 실행한다(Flyway CLI 또는 Flyway Java API — 이 레포에는 repair용 Gradle 작업이 없다). 위 「checksum 오류를 숨기지 않는다」와 달리, 실패한 버전 기록(`success = 0`)을 지워 다시 적용하게 하는 용도에만 쓴다.
-3. 서버를 다시 띄우면 V11부터 다시 적용된다(`Successfully applied`).
+3. 서버를 다시 띄우면 V11·V12가 적용된다(`Successfully applied`).
 
 운영·시연 DB에서는 새 버전을 올리기 전에 각 파일 머리 주석의 「적용 전 확인」을 먼저 돌려 0행인지 기록한다(V11).
 

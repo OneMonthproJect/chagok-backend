@@ -171,7 +171,7 @@ class TargetSeedHttpDbTest {
     }
 
     @Test
-    @DisplayName("줄 구성: 고객·전체 연락처·차량, 도래 항목은 다음 정비일이 오늘 이전, 임박 항목은 한 달 안, baseDate + 주기 = 다음 정비일")
+    @DisplayName("줄 구성: 고객·연락처(목록이라 마스킹, F-CUS-07)·차량, 도래 항목은 다음 정비일이 오늘 이전, 임박 항목은 한 달 안, baseDate + 주기 = 다음 정비일")
     void rowDetails() throws Exception {
         String body = targets(ownerA);
 

@@ -152,7 +152,11 @@ class ReservationReassignLockOrderDbTest {
                 create = f16.get(60, TimeUnit.SECONDS);
                 hours = f70.get(60, TimeUnit.SECONDS);
             } finally {
-                pool.shutdownNow();
+                // 실패해 holder가 먼저 닫혀도 이미 보낸 요청이 끝난 뒤 정리(@AfterEach)가 돌게 기다린다
+                pool.shutdown();
+                if (!pool.awaitTermination(60, TimeUnit.SECONDS)) {
+                    pool.shutdownNow();
+                }
             }
 
             assertThat(reassign.status()).as("라운드 %d 19: 교착 희생이면 500 (%s)", round, reassign).isEqualTo(200);

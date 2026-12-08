@@ -526,6 +526,7 @@ public class ReservationService implements ReservationReader {
      * <p>동시 요청(D-88, 04 R32): 일시를 바꾸면 같은 차량 유효 예약 검사 전에 차량 행을, 일시·담당이 바뀌면 담당 중복 검사 전에 담당
      * 직원 행을 잠근다(등록과 같은 차량 → 담당 순서). 등록(16)과 같은 이유로 READ COMMITTED다.
      * 일시가 바뀌면(P2-E1) 날짜 400 뒤·재배정 마감 앞에서 운영시간 400을 보고, 차량 행 잠금 뒤 정비소를 공유 잠금하고 한 번 더 본다(차량 → 정비소 → 직원).
+     * 직원 행을 잠그는 모든 변경(담당만 변경·같은 일시 재전송 포함)은 직원 잠금 전에 정비소를 공유 잠금한다(chagok-backend#312 DL-1).
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ReservationResponse update(LoginStaff staff, long reservationId, ReservationUpdateRequest request) {

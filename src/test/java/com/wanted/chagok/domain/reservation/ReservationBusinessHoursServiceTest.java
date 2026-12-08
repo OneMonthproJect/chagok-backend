@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -220,6 +221,9 @@ class ReservationBusinessHoursServiceTest {
 
         service().update(ReservationTestStaff.owner(SHOP), RES_ID, update(null, "메모만"));
         assertThat(r.getPurposeMemo()).isEqualTo("메모만");
+        // 메모만 바꾸면 직원 행을 잠그지 않으므로 정비소도 잠그지 않는다
+        verify(hours, never()).lockForBooking(anyLong());
+        clearInvocations(hours);
 
         service().update(ReservationTestStaff.owner(SHOP), RES_ID,
             new ReservationUpdateRequest(r.getVersion(), LocalDateTime.of(2026, 11, 26, 10, 0),
@@ -227,8 +231,7 @@ class ReservationBusinessHoursServiceTest {
         assertThat(r.getPurposeMemo()).isEqualTo("같은 일시");
 
         verify(hours, never()).findConflict(anyLong(), any());
-        // 운영시간은 보지 않지만, 같은 일시를 보내면 직원 행을 잠그므로 그 전에 정비소 공유 잠금은 한다(등록과 같은 순서, chagok-backend#312 DL-1).
-        // 메모만 바꾼 첫 호출은 직원 행을 잠그지 않아 정비소도 잠그지 않는다 — 두 호출을 합쳐 정확히 1번
+        // 운영시간은 보지 않지만, 같은 일시를 보내면 직원 행을 잠그므로 그 전에 정비소 공유 잠금은 한다(등록과 같은 순서, chagok-backend#312 DL-1)
         verify(hours, times(1)).lockForBooking(SHOP);
     }
 

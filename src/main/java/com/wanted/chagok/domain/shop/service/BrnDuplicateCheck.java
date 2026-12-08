@@ -10,6 +10,8 @@ import com.wanted.chagok.global.response.ApiResponse.FieldErrorDetail;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
@@ -30,6 +32,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 class BrnDuplicateCheck {
+
+    private static final Logger log = LoggerFactory.getLogger(BrnDuplicateCheck.class);
 
     private final ShopRepository shopRepository;
 
@@ -66,6 +70,8 @@ class BrnDuplicateCheck {
         } catch (DataIntegrityViolationException e) {
             String message = String.valueOf(e.getMostSpecificCause().getMessage()).toLowerCase(Locale.ROOT);
             if (message.contains(BRN_UNIQUE)) {
+                // 번호는 남기지 않는다(DB 메시지 줄은 BrnRaceLogFilter가 막음). 요청 ID는 로그 패턴에 있다.
+                log.warn("brn unique race: {} -> 409 CONFLICT brn", BRN_UNIQUE);
                 throw taken();
             }
             throw e;

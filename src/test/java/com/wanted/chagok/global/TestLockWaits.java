@@ -21,7 +21,7 @@ public final class TestLockWaits {
 
     /**
      * 이 연결이 아닌 연결에서 {@code sqlFragment}가 든 문장이 {@code count}개 이상 실행 중이 될 때까지 기다린다. 20초 안에 안 되면 실패.
-     * {@code sqlFragment}는 대소문자를 가리지 않는다(예: {@code "insert into shop "}, {@code "for update"}).
+     * {@code sqlFragment}는 대소문자를 가리지 않고 {@code LIKE}의 {@code %}를 쓸 수 있다(예: {@code "insert into shop "}, {@code "from staff%for update"}).
      */
     public static void awaitBlocked(JdbcTemplate jdbc, String sqlFragment, int count) {
         long deadline = System.nanoTime() + TIMEOUT.toNanos();

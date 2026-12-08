@@ -20,7 +20,8 @@ import org.springframework.context.annotation.Configuration;
  */
 class TomcatParseLogLevelTest {
 
-    private static final String LOGGER = "org.apache.coyote.http11.Http11Processor";
+    // 첫 파싱 오류를 요청 원문과 함께 INFO로 남기는 Tomcat 로거들
+    private static final String[] LOGGERS = {"org.apache.coyote.http11.Http11Processor", "org.apache.tomcat.util.http.parser.Cookie"};
 
     @Configuration(proxyBeanMethods = false)
     static class Empty {
@@ -28,7 +29,7 @@ class TomcatParseLogLevelTest {
 
     @ParameterizedTest(name = "프로필 \"{0}\"")
     @ValueSource(strings = {"", "prod", "demo"})
-    @DisplayName("Http11Processor는 WARN — 첫 파싱 오류의 INFO 로그(쿼리 문자열 포함)가 남지 않는다")
+    @DisplayName("Http11Processor·Cookie 파서는 WARN — 첫 파싱 오류의 INFO 로그(쿼리 문자열·쿠키 원문)가 남지 않는다")
     void http11ProcessorIsWarn(String profile) {
         SpringApplication app = new SpringApplication(Empty.class);
         app.setWebApplicationType(WebApplicationType.NONE);
@@ -36,8 +37,10 @@ class TomcatParseLogLevelTest {
             app.setAdditionalProfiles(profile);
         }
         try (ConfigurableApplicationContext context = app.run("--spring.main.banner-mode=off")) {
-            Level level = ((LoggerContext) LoggerFactory.getILoggerFactory()).getLogger(LOGGER).getEffectiveLevel();
-            assertThat(level).isEqualTo(Level.WARN);
+            LoggerContext logs = (LoggerContext) LoggerFactory.getILoggerFactory();
+            for (String logger : LOGGERS) {
+                assertThat(logs.getLogger(logger).getEffectiveLevel()).as(logger).isEqualTo(Level.WARN);
+            }
         }
     }
 }

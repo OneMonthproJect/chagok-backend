@@ -30,7 +30,7 @@ class DemoSeedFileTest {
     void seedPassesRunnerGuards() throws IOException {
         List<String> lines = Files.readAllLines(SEED, StandardCharsets.UTF_8);
 
-        // run-demo-seed.sh: grep -Ev '^\s*(--.*)?$' → 주석·빈 줄만 있으면 거부
+        // run-demo-seed.sh: grep -qEv '^\s*(--.*)?$' → 주석·빈 줄만 있으면 거부
         assertThat(lines).anyMatch(l -> !l.matches("^\\s*(--.*)?$"));
         // run-demo-seed.sh: grep -Eiq '^\s*(delete|truncate|drop|alter|create|update)\b'
         Pattern forbidden = Pattern.compile("^\\s*(delete|truncate|drop|alter|create|update)\\b", Pattern.CASE_INSENSITIVE);

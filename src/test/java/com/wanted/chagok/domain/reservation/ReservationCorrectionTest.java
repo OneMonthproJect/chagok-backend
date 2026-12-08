@@ -3,6 +3,7 @@ package com.wanted.chagok.domain.reservation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.wanted.chagok.domain.reservation.entity.CancelReason;
 import com.wanted.chagok.domain.reservation.entity.Reservation;
 import com.wanted.chagok.domain.reservation.entity.ReservationStatus;
 import com.wanted.chagok.global.error.BusinessException;
@@ -76,6 +77,18 @@ class ReservationCorrectionTest {
         r.correctStatus(to, AT);
 
         assertThat(r.getCanceledAt()).isEqualTo(kept ? AT : null);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"CANCELED,COMPLETED", "CANCELED,NO_SHOW", "NO_SHOW,CANCELED"})
+    @DisplayName("취소 사유: 취소에서 벗어나는 정정은 사유를 비우고(DB CHECK — 취소에만 값), 정정으로 취소가 되면 「미입력」(null) (BE3-2)")
+    void cancelReasonClearedByCorrection(ReservationStatus from, ReservationStatus to) {
+        Reservation r = loaded(from, 0, null);
+        ReflectionTestUtils.setField(r, "cancelReason", from == ReservationStatus.CANCELED ? CancelReason.DONE_ELSEWHERE : null);
+
+        r.correctStatus(to, AT);
+
+        assertThat(r.getCancelReason()).isNull();
     }
 
     @ParameterizedTest

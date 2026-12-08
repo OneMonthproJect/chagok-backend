@@ -108,7 +108,7 @@ class HomeSeedHttpDbTest {
     }
 
     @Test
-    @DisplayName("오늘 예약 목록: 90마0005 09:00(진행중)·78라0004 10:00(엔진오일)·22사0007 14:30(기타) 시각 순, 연락처는 전체 번호, 어제·D+2 예약은 나오지 않고 담당(assignee)이 실린다")
+    @DisplayName("오늘 예약 목록: 90마0005 09:00(진행중)·78라0004 10:00(엔진오일)·22사0007 14:30(기타) 시각 순, 연락처는 목록이라 마스킹(F-CUS-07), 어제·D+2 예약은 나오지 않고 담당(assignee)이 실린다")
     void todayReservations() throws Exception {
         mvc.perform(get("/api/home").header("Authorization", ownerA))
             .andExpect(status().isOk())

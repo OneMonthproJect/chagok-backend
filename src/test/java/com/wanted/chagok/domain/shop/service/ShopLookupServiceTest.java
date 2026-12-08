@@ -68,6 +68,18 @@ class ShopLookupServiceTest {
     }
 
     @Test
+    @DisplayName("59·73 쪽 번호 상한 없음: Integer.MAX_VALUE-1·MAX_VALUE도 400 없이 그대로 클라이언트에 넘기고 응답 page에 싣는다 (chagok-backend#312 SEC-B3-1)")
+    void addressHugePagePassesThrough() {
+        for (int page : new int[] {Integer.MAX_VALUE - 1, Integer.MAX_VALUE}) {
+            when(addressClient.search("세종대로", page, 10)).thenReturn(new AddressSearchClient.Result(AddressSearchClient.Kind.OK, List.of(), 21));
+
+            assertThat(service(List.of()).searchAddress("세종대로", page))
+                .isEqualTo(new AddressSearchResponse("OK", List.of(), page, 10, 21, 3));
+            verify(addressClient).search("세종대로", page, 10);
+        }
+    }
+
+    @Test
     @DisplayName("59 이용 불가 → 200 UNAVAILABLE + 빈 목록·건수 0, 외부가 검색어를 거부 → 400 keyword")
     void addressUnavailableAndInvalid() {
         when(addressClient.search("세종대로", 0, 10)).thenReturn(new AddressSearchClient.Result(AddressSearchClient.Kind.UNAVAILABLE, List.of(), 0));

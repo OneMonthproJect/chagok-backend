@@ -136,8 +136,9 @@ public class ItemStatusService {
         return records.stream().collect(Collectors.groupingBy(MaintenanceRecordRef::itemId));
     }
 
-    /** 한 차량의 도래·임박 항목 수 (API 07). */
     /**
+     * 한 차량의 도래·임박 항목 수 (API 07).
+     *
      * @param nextDueDate 사용 항목들의 다음 정비일({@code ItemCycleResult.nextDueDate}, API 10과 같은 값) 중 가장 이른 날. 모두 미확인이면 null
      *                    (05 {@code sort=nextDueDate}, P2-E5)
      */

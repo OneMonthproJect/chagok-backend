@@ -179,6 +179,25 @@ class ReservationCorrectionDbTest {
     }
 
     @Test
+    @DisplayName("BE3-2 사유가 있는 취소를 40으로 완료·노쇼로 정정하면 cancel_reason을 비운다 — 남기면 ck_reservation_cancel_reason(취소에만 값)에 걸려 500")
+    void cancelReasonIsClearedWhenCorrectedAwayFromCanceled() throws Exception {
+        for (String target : new String[] {"COMPLETED", "NO_SHOW"}) {
+            long canceled = finished("12가009" + (target.equals("COMPLETED") ? "4" : "3"), 5, "CANCELED", null);
+            jdbc.update("UPDATE reservation SET canceled_at = ?, cancel_reason = 'DONE_ELSEWHERE' WHERE id = ?",
+                TODAY.minusDays(6).atTime(9, 0), canceled);
+            em.clear();
+
+            correct(ownerToken(), canceled, "{\"version\":0,\"status\":\"" + target + "\"}").andExpect(status().isOk());
+            em.flush();
+            em.clear();
+
+            assertThat(statusOf(canceled)).isEqualTo(target);
+            assertThat(jdbc.queryForObject("SELECT cancel_reason FROM reservation WHERE id = ?", String.class, canceled))
+                .as("%s로 정정한 뒤 사유", target).isNull();
+        }
+    }
+
+    @Test
     @DisplayName("㉑ 58 취소 집계 격리: A의 취소 뒤 재예약은 A로 세면 1건, 같은 취소 목록을 B 정비소로 세면 A 예약을 읽지 않아 0건")
     void cancellationSummaryIsShopIsolated() {
         long canceled = finished("12가0096", 1, "CANCELED", null);

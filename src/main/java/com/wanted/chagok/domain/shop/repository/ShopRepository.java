@@ -16,7 +16,7 @@ public interface ShopRepository extends JpaRepository<Shop, Long> {
 
     /**
      * 정비소 행을 잠가 읽는다(P2-E1). 사업장정보·운영시간 version 비교·증가와 임시 휴무 추가·삭제가 같은 정비소에서 겹쳐도 차례로 처리된다
-     * (관리자 54는 아직 이 잠금·version을 쓰지 않는다 — chagok-docs#349 결정 뒤). 사장 API는 토큰의 {@code shopId}만 넘긴다.
+     * 관리자 54도 이 잠금으로 같은 사업장정보 version을 비교·증가한다(D-104). 사장 API는 토큰의 {@code shopId}만 넘긴다.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from Shop s where s.id = :id")

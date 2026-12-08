@@ -24,7 +24,7 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
  *
  * <p>{@code @DynamicUpdate}: UPDATE에 바뀐 칼럼만 쓴다. 정보 수정(54)이 읽은 뒤 정지(33)가 먼저 커밋돼도 54가 옛 {@code status}로
  * 덮어써 정지를 풀지 않게, 반대로 33·34가 옛 이름·연락처로 되돌리지 않게 한다(chagok-docs#301 「상태는 바뀌지 않는다」).
- * 네 칸끼리는 마지막 저장이 이긴다(version 없음, DB 변경 없음).
+ * 54·68은 정비소 행을 잠근 뒤 사업장정보 {@code profileVersion}을 비교·증가하므로(D-104) 낡은 화면의 저장은 409 {@code CONCURRENT_MODIFICATION}이다.
  */
 @Entity
 @DynamicUpdate
@@ -46,7 +46,8 @@ public class Shop {
     @Column(name = "status", nullable = false, length = 20)
     private String status;
 
-    // 사업자등록번호: 하이픈을 뺀 숫자 10자리로 저장한다(08 8.1 32, D-73, V2). UNIQUE 없음
+    // 사업자등록번호: 하이픈을 뺀 숫자 10자리로 저장한다(08 8.1 32, D-73, V2). 다른 정비소와 같은 번호는 앱 검사(D-104) + DB UNIQUE
+    // uk_shop_brn_key(V11, 생성 칼럼 brn_key = NULLIF(brn, ''), D-107)로 막는다 — 빈 값은 여러 개 허용
     @Column(name = "brn", nullable = false, length = 20)
     private String brn;
 

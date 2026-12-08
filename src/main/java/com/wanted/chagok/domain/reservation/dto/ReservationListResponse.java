@@ -8,7 +8,7 @@ import java.util.List;
 
 /**
  * API 15 기간 조회 응답 (08 15번). 쪽 나누기 없이 기간 전체를 돌려주고, 예약이 없으면 {@code items}는 {@code []}다.
- * 각 항목에 담당 정비사 {@code assignee}가 있다 (P0-나머지부터, 08 15번 표). 연락처는 P0-핵심에서 전체 번호다 (08 0.5).
+ * 각 항목에 담당 정비사 {@code assignee}가 있다 (P0-나머지부터, 08 15번 표). 연락처는 목록이라 마스킹한다(08 0.5, D-40 — {@code customerReader.maskPhone}).
  *
  * @param from  요청 기간 그대로
  * @param to    요청 기간 그대로

@@ -64,6 +64,8 @@ class TargetSeedHttpDbTest {
         jdbc = new JdbcTemplate(dataSource);
         Connection connection = DataSourceUtils.getConnection(dataSource);
         ScriptUtils.executeSqlScript(connection, new EncodedResource(SEED, StandardCharsets.UTF_8));
+        com.wanted.chagok.global.auth.TestTermsAgreement.agreeAllOwners(jdbc);
+        com.wanted.chagok.global.auth.TestShopProfile.completeAll(jdbc);
 
         // 시드의 오늘(@today)은 서울 날짜로 계산된다(07 7장, chagok-docs#110). 앱의 오늘과 같아야 한다
         LocalDate seedToday = LocalDate.parse(jdbc.queryForObject("SELECT DATE_FORMAT(@today, '%Y-%m-%d')", String.class));
@@ -169,7 +171,7 @@ class TargetSeedHttpDbTest {
     }
 
     @Test
-    @DisplayName("줄 구성: 고객·전체 연락처·차량, 도래 항목은 다음 정비일이 오늘 이전, 임박 항목은 한 달 안, baseDate + 주기 = 다음 정비일")
+    @DisplayName("줄 구성: 고객·연락처(목록이라 마스킹, F-CUS-07)·차량, 도래 항목은 다음 정비일이 오늘 이전, 임박 항목은 한 달 안, baseDate + 주기 = 다음 정비일")
     void rowDetails() throws Exception {
         String body = targets(ownerA);
 

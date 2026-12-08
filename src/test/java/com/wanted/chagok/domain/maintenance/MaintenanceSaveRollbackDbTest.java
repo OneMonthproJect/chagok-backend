@@ -77,6 +77,7 @@ class MaintenanceSaveRollbackDbTest {
         jdbc.update("DELETE FROM maintenance_record WHERE shop_id = ?", shop);
         jdbc.update("DELETE FROM service_item WHERE shop_id = ?", shop);
         jdbc.update("DELETE FROM vehicle WHERE shop_id = ?", shop);
+        jdbc.update("DELETE FROM customer_consent_history WHERE shop_id = ?", shop); // customer보다 먼저 (P2-B5 FK)
         jdbc.update("DELETE FROM customer WHERE shop_id = ?", shop);
         jdbc.update("DELETE FROM staff WHERE shop_id = ?", shop);
         jdbc.update("DELETE FROM shop WHERE id = ?", shop);
@@ -89,7 +90,7 @@ class MaintenanceSaveRollbackDbTest {
         VisitSaveRequest request = new VisitSaveRequest(LocalDate.now(clock), 55_000,
             new VisitSaveRequest.VehicleInput(2019), null, List.of(
                 new RecordInput(oil, RecordType.REPLACE, null, null, null, null),
-                new RecordInput(filter, RecordType.INSPECT, tooLong, null, null, null)));
+                new RecordInput(filter, RecordType.INSPECT, tooLong, null, null, null)), null);
 
         // DB 오류(DataAccessException)여야 한다. 검증 실패(BusinessException)로 던져져도 통과하는 시험이 되지 않게 좁힌다.
         assertThatThrownBy(() -> service.saveVisit(shop, staff, vehicle, request)).isInstanceOf(DataAccessException.class);
@@ -106,7 +107,7 @@ class MaintenanceSaveRollbackDbTest {
         VisitSaveRequest request = new VisitSaveRequest(LocalDate.now(clock), 55_000,
             new VisitSaveRequest.VehicleInput(2019), null, List.of(
                 new RecordInput(oil, RecordType.REPLACE, null, null, null, null),
-                new RecordInput(filter, RecordType.INSPECT, "확인", null, null, null)));
+                new RecordInput(filter, RecordType.INSPECT, "확인", null, null, null)), null);
 
         assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
             service.saveVisit(shop, staff, vehicle, request);
@@ -131,7 +132,7 @@ class MaintenanceSaveRollbackDbTest {
         VisitSaveRequest request = new VisitSaveRequest(LocalDate.now(clock), 55_000,
             new VisitSaveRequest.VehicleInput(2019), null, List.of(
                 new RecordInput(oil, RecordType.REPLACE, null, null, null, null),
-                new RecordInput(filter, RecordType.INSPECT, "확인", null, null, null)));
+                new RecordInput(filter, RecordType.INSPECT, "확인", null, null, null)), null);
 
         service.saveVisit(shop, staff, vehicle, request);
 

@@ -87,6 +87,8 @@ class ReservationAssigneeDbTest {
         vehicle1 = insertVehicle(shopA, customer, "12가0001");
         vehicle2 = insertVehicle(shopA, customer, "12가0002");
         vehicle3 = insertVehicle(shopA, customer, "12가0003");
+        com.wanted.chagok.global.auth.TestTermsAgreement.agreeAllOwners(jdbc);
+        com.wanted.chagok.global.auth.TestShopProfile.completeAll(jdbc);
     }
 
     private ReservationCreateResponse create(long vehicleId, LocalDateTime at, long assigneeId) {

@@ -4,13 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.wanted.chagok.domain.customer.dto.CustomerCreateRequest;
 import com.wanted.chagok.domain.customer.entity.Customer;
 import com.wanted.chagok.domain.customer.entity.Vehicle;
+import com.wanted.chagok.domain.customer.repository.CustomerConsentHistoryRepository;
 import com.wanted.chagok.domain.customer.repository.CustomerRepository;
 import com.wanted.chagok.domain.customer.repository.VehicleRepository;
 import com.wanted.chagok.domain.customer.service.CustomerService;
@@ -37,6 +38,7 @@ class CustomerServiceModelYearTest {
 
     private static final long SHOP = 3L;
     private static final long CUSTOMER = 11L;
+    private static final long STAFF = 7L;
 
     // 2026-11-24 15:00 (Asia/Seoul) → 연식 상한 2027
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-24T06:00:00Z"), ClockConfig.SEOUL);
@@ -47,8 +49,11 @@ class CustomerServiceModelYearTest {
     @Mock
     private VehicleRepository vehicles;
 
+    @Mock
+    private CustomerConsentHistoryRepository consentHistories;
+
     private CustomerService service() {
-        return new CustomerService(customers, vehicles, clock);
+        return new CustomerService(customers, vehicles, consentHistories, clock);
     }
 
     private static CustomerCreateRequest.VehicleInput vehicle(Integer modelYear) {
@@ -83,9 +88,9 @@ class CustomerServiceModelYearTest {
     @DisplayName("06 등록: 상한(현재 연도+1)은 통과, 그보다 크면 400이고 필드 이름은 vehicle.modelYear, 고객·차량 모두 저장하지 않는다")
     void registerUpperBound() {
         stubSaves();
-        assertThatCode(() -> service().register(SHOP, registerRequest(2027))).doesNotThrowAnyException();
+        assertThatCode(() -> service().register(SHOP, STAFF, registerRequest(2027))).doesNotThrowAnyException();
 
-        assertModelYearError(() -> service().register(SHOP, registerRequest(2028)), "vehicle.modelYear");
+        assertModelYearError(() -> service().register(SHOP, STAFF, registerRequest(2028)), "vehicle.modelYear");
 
         // 통과한 한 번만 저장되었고, 상한을 넘긴 요청은 고객도 저장하지 않았다
         verify(customers).save(any(Customer.class));
@@ -97,7 +102,7 @@ class CustomerServiceModelYearTest {
     void registerWithoutModelYear() {
         stubSaves();
 
-        assertThatCode(() -> service().register(SHOP, registerRequest(null))).doesNotThrowAnyException();
+        assertThatCode(() -> service().register(SHOP, STAFF, registerRequest(null))).doesNotThrowAnyException();
     }
 
     @Test
@@ -105,7 +110,7 @@ class CustomerServiceModelYearTest {
     void addVehicleUpperBound() {
         Customer owned = Customer.register(SHOP, "홍길동", "010-1234-5678", true);
         ReflectionTestUtils.setField(owned, "id", CUSTOMER);
-        when(customers.findByIdAndShopId(CUSTOMER, SHOP)).thenReturn(Optional.of(owned));
+        when(customers.findForUpdateByIdAndShopId(CUSTOMER, SHOP)).thenReturn(Optional.of(owned));
         when(vehicles.save(any(Vehicle.class))).thenAnswer(inv -> {
             Vehicle v = inv.getArgument(0);
             ReflectionTestUtils.setField(v, "id", 12L);
@@ -121,11 +126,12 @@ class CustomerServiceModelYearTest {
     @Test
     @DisplayName("X17 08 차량 추가: 없거나 남의 정비소 고객이면 연식이 틀려도 404가 먼저이고 차량을 저장하지 않는다")
     void addVehicleNotOwnedCustomerIsNotFoundFirst() {
-        when(customers.findByIdAndShopId(CUSTOMER, SHOP)).thenReturn(Optional.empty());
+        when(customers.findForUpdateByIdAndShopId(CUSTOMER, SHOP)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service().addVehicle(SHOP, CUSTOMER, vehicle(2099)))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
 
-        verifyNoInteractions(vehicles);
+        // 43과 같은 순서로 차량 잠금 읽기는 먼저 하지만(#277) 저장은 하지 않는다
+        verify(vehicles, never()).save(any());
     }
 }

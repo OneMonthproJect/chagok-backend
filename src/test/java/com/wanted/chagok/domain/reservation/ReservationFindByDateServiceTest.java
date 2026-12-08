@@ -1,6 +1,7 @@
 package com.wanted.chagok.domain.reservation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -26,6 +27,7 @@ import com.wanted.chagok.domain.reservation.repository.ReservationRevisionReposi
 import com.wanted.chagok.domain.reservation.service.ReservationService;
 import com.wanted.chagok.global.auth.StaffRole;
 import com.wanted.chagok.global.config.ClockConfig;
+import com.wanted.chagok.domain.reservation.api.BusinessHoursForBooking;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -76,7 +78,8 @@ class ReservationFindByDateServiceTest {
     private ReservationService service() {
         // 이 정비소의 담당 후보는 예약 자료의 담당(7번 사장) 한 명. 응답의 assignee를 채우려고 읽는다
         lenient().when(staffReader.findAssignees(SHOP)).thenReturn(List.of(new AssigneeRef(7L, "박사장", StaffRole.OWNER, 0)));
-        return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, clock);
+        lenient().when(staffReader.findAssigneesIncludingInactive(SHOP)).thenReturn(List.of(new AssigneeRef(7L, "박사장", StaffRole.OWNER, 0)));
+        return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, mock(BusinessHoursForBooking.class), null, clock);
     }
 
     private static Reservation reservation(long id, long vehicleId, LocalDateTime at, ReservationStatus status,
@@ -93,6 +96,7 @@ class ReservationFindByDateServiceTest {
     void mapsTheDayLikeTheList() {
         Reservation morning = reservation(1, 4, LocalDateTime.of(2026, 11, 24, 10, 0), ReservationStatus.RESERVED, false, null);
         Reservation afternoon = reservation(2, 7, LocalDateTime.of(2026, 11, 24, 14, 30), ReservationStatus.RESERVED, true, "에어컨 냄새");
+        ReflectionTestUtils.setField(afternoon, "slotCount", (byte) 3); // 소요 칸(D-21 개정) — version과 같은 int라 순서가 바뀌어도 컴파일되므로 값으로 단언
         when(repository.findInPeriod(SHOP, LocalDate.of(2026, 11, 24).atStartOfDay(), LocalDate.of(2026, 11, 25).atStartOfDay()))
             .thenReturn(List.of(morning, afternoon));
         when(customerReader.findVehicleSummaries(SHOP, Set.of(4L, 7L))).thenReturn(Map.of(
@@ -107,6 +111,8 @@ class ReservationFindByDateServiceTest {
         ReservationDay day = service().findByDate(SHOP, DAY);
 
         assertThat(day.reservations()).extracting("reservationId").containsExactly(1L, 2L);
+        assertThat(day.reservations()).extracting("slotCount").containsExactly(1, 3);
+        assertThat(day.reservations()).extracting("version").containsExactly(0, 0);
         assertThat(day.reservations().get(0).plateNumber()).isEqualTo("78라0004");
         assertThat(day.reservations().get(0).customerName()).isEqualTo("최지은");
         assertThat(day.reservations().get(0).phone()).isEqualTo("010-****-0004");

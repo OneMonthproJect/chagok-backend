@@ -6,6 +6,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.wanted.chagok.domain.reservation.api.CancellationSummary;
+import com.wanted.chagok.domain.reservation.api.ReservationReader;
+import com.wanted.chagok.domain.reservation.api.ReservationStat;
 import com.wanted.chagok.domain.reservation.entity.Reservation;
 import com.wanted.chagok.domain.reservation.repository.ReservationRepository;
 import com.wanted.chagok.global.auth.TestJwts;
@@ -40,7 +43,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 지난 예약 정정(API 40)과 이력 조회(API 41)를 실제 표(V1·V2)·실제 account 구현·실제 보안 필터로 확인한다 (08 7.1 40·41번, R25~R29, X14):
  * STATUS·MEMO 이력 행이 V2 CHECK를 지나 저장되는 것, 토큰의 역할로 가려지는 403(정비사의 상태 정정·담당이 아닌 정비사·기간 4일째),
  * 허용표 밖이면 이력이 남지 않는 것, 41의 순서·이름·빈 목록, 다른 정비소 404. 앱 전체가 뜨므로 MySQL이 필요하다
- * ({@code ./gradlew dbTest}). 정비소·계정·고객·차량은 이 테스트가 넣고 롤백한다. 날짜는 실제 오늘({@code Asia/Seoul}) 기준이다.
+ * ({@code ./gradlew dbTest}). 정비소·계정·고객·차량은 이 테스트가 넣고 롤백한다. 업무 날짜·시각과 이 테스트가 넣는 행의 시각은 고정 Clock({@code BUSINESS_CLOCK}) 기준이다(실제 시계를 섞으면 날짜가 지나며 이력 순서가
+ * 뒤집힌다, #177). JWT 만료와 약관 동의 기록은 실제 시계지만 판정에 쓰지 않는다.
  */
 @Tag("db")
 @SpringBootTest
@@ -70,6 +74,9 @@ class ReservationCorrectionDbTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private ReservationReader reader;
+
     @PersistenceContext
     private EntityManager em;
 
@@ -97,6 +104,8 @@ class ReservationCorrectionDbTest {
         staffB = insertStaff(shopB, "t_sb_" + suffix, "타정비소사람", "MECHANIC");
         customerA = insertCustomer(shopA, "김민수", "010-0000-0001");
         vehicleB = insertVehicle(shopB, insertCustomer(shopB, "박지영", "010-0000-0009"), "99나0009");
+        com.wanted.chagok.global.auth.TestTermsAgreement.agreeAllOwners(jdbc);
+        com.wanted.chagok.global.auth.TestShopProfile.completeAll(jdbc);
     }
 
     private String ownerToken() {
@@ -128,6 +137,87 @@ class ReservationCorrectionDbTest {
 
     private String statusOf(long reservationId) {
         return jdbc.queryForObject("SELECT status FROM reservation WHERE id = ?", String.class, reservationId);
+    }
+
+    private java.time.LocalDateTime canceledAtOf(long reservationId) {
+        return jdbc.queryForObject("SELECT canceled_at FROM reservation WHERE id = ?", java.time.LocalDateTime.class, reservationId);
+    }
+
+    @Test
+    @DisplayName("㉑ 20 취소는 canceled_at을 남기고, 40 노쇼→취소는 정정 시각을 남기고, 취소→완료·노쇼는 비운다(V5 CHECK에 걸리지 않음)")
+    void canceledAtIsStoredAndClearedWithinCheck() throws Exception {
+        long vehicle = insertVehicle(shopA, customerA, "12가0099");
+        long live = reservations.saveAndFlush(
+            Reservation.register(shopA, vehicle, TODAY.plusDays(2).atTime(10, 0), false, null, assigneeA, ownerA)).getId();
+        em.clear();
+        mvc.perform(post("/api/reservations/" + live + "/cancel").header("Authorization", ownerToken())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
+            .andExpect(status().isOk());
+        em.clear();
+        assertThat(canceledAtOf(live)).isEqualTo(java.time.LocalDateTime.now(BUSINESS_CLOCK)); // 서버 Clock 값 그대로(PM 리뷰 minor 1)
+
+        long noShow = finished("12가0098", 5, "NO_SHOW", null);
+        correct(ownerToken(), noShow, "{\"version\":0,\"status\":\"CANCELED\"}").andExpect(status().isOk());
+        em.clear();
+        assertThat(canceledAtOf(noShow)).isEqualTo(java.time.LocalDateTime.now(BUSINESS_CLOCK)); // 정정한 시각
+
+        long canceled = finished("12가0097", 5, "CANCELED", null);
+        jdbc.update("UPDATE reservation SET canceled_at = ? WHERE id = ?", TODAY.minusDays(6).atTime(9, 0), canceled);
+        em.clear();
+        correct(ownerToken(), canceled, "{\"version\":0,\"status\":\"COMPLETED\"}").andExpect(status().isOk());
+        em.clear();
+        assertThat(statusOf(canceled)).isEqualTo("COMPLETED");
+        assertThat(canceledAtOf(canceled)).isNull();
+
+        long canceledToNoShow = finished("12가0095", 5, "CANCELED", null);
+        jdbc.update("UPDATE reservation SET canceled_at = ? WHERE id = ?", TODAY.minusDays(6).atTime(9, 0), canceledToNoShow);
+        em.clear();
+        correct(ownerToken(), canceledToNoShow, "{\"version\":0,\"status\":\"NO_SHOW\"}").andExpect(status().isOk());
+        em.clear();
+        assertThat(statusOf(canceledToNoShow)).isEqualTo("NO_SHOW");
+        assertThat(canceledAtOf(canceledToNoShow)).isNull();
+    }
+
+    @Test
+    @DisplayName("BE3-2 사유가 있는 취소를 40으로 완료·노쇼로 정정하면 cancel_reason을 비운다 — 남기면 ck_reservation_cancel_reason(취소에만 값)에 걸려 500")
+    void cancelReasonIsClearedWhenCorrectedAwayFromCanceled() throws Exception {
+        for (String target : new String[] {"COMPLETED", "NO_SHOW"}) {
+            long canceled = finished("12가009" + (target.equals("COMPLETED") ? "4" : "3"), 5, "CANCELED", null);
+            jdbc.update("UPDATE reservation SET canceled_at = ?, cancel_reason = 'DONE_ELSEWHERE' WHERE id = ?",
+                TODAY.minusDays(6).atTime(9, 0), canceled);
+            em.clear();
+
+            correct(ownerToken(), canceled, "{\"version\":0,\"status\":\"" + target + "\"}").andExpect(status().isOk());
+            em.flush();
+            em.clear();
+
+            assertThat(statusOf(canceled)).isEqualTo(target);
+            assertThat(jdbc.queryForObject("SELECT cancel_reason FROM reservation WHERE id = ?", String.class, canceled))
+                .as("%s로 정정한 뒤 사유", target).isNull();
+        }
+    }
+
+    @Test
+    @DisplayName("㉑ 58 취소 집계 격리: A의 취소 뒤 재예약은 A로 세면 1건, 같은 취소 목록을 B 정비소로 세면 A 예약을 읽지 않아 0건")
+    void cancellationSummaryIsShopIsolated() {
+        long canceled = finished("12가0096", 1, "CANCELED", null);
+        long vehicle = jdbc.queryForObject("SELECT vehicle_id FROM reservation WHERE id = ?", Long.class, canceled);
+        jdbc.update("UPDATE reservation SET canceled_at = ? WHERE id = ?", java.time.LocalDateTime.now(BUSINESS_CLOCK).minusHours(1), canceled);
+        reservations.saveAndFlush(Reservation.register(shopA, vehicle, TODAY.plusDays(3).atTime(10, 0), false, null, assigneeA, ownerA));
+        em.clear();
+        List<ReservationStat> stats = reader.findStatsInPeriod(shopA, TODAY.minusDays(3).atStartOfDay(), TODAY.plusDays(1).atStartOfDay())
+            .stream().filter(s -> s.reservationId() == canceled).toList();
+        assertThat(stats).singleElement().satisfies(s -> assertThat(s.canceledAt()).isNotNull());
+
+        CancellationSummary ofA = reader.summarizeCancellations(shopA, stats);
+        CancellationSummary ofB = reader.summarizeCancellations(shopB, stats);
+
+        assertThat(ofA.withTime()).isEqualTo(1);
+        assertThat(ofA.rebookedWithin14Days()).isEqualTo(1);
+        // 넘긴 취소 목록은 그대로 세지만(호출하는 쪽이 자기 정비소 목록을 넘긴다), 재예약 조회는 B 정비소 조건이라 A 예약을 읽지 않는다
+        assertThat(ofB.withTime()).isEqualTo(1);
+        assertThat(ofB.leadTime().values().stream().mapToLong(Long::longValue).sum()).isEqualTo(1);
+        assertThat(ofB.rebookedWithin14Days()).isZero();
     }
 
     @Test
@@ -193,6 +283,66 @@ class ReservationCorrectionDbTest {
     }
 
     @Test
+    @DisplayName("K22 익명화한 고객 차량의 예약 정정은 409 INVALID_STATUS_TRANSITION — 낡은 version이어도, 담당 정비사 메모여도 같고 예약·이력은 그대로 (chagok-docs#305)")
+    void anonymizedCustomerCannotBeCorrected() throws Exception {
+        long id = finished("12가0010", 1, "NO_SHOW", "기존 메모");
+        jdbc.update("UPDATE customer SET status = 'ANONYMIZED', anonymized_at = NOW(), name = '(삭제된 고객)', phone = '', consent = FALSE WHERE id = ?",
+            customerA);
+
+        correct(ownerToken(), id, "{\"version\":0,\"status\":\"CANCELED\"}")
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
+        correct(ownerToken(), id, "{\"version\":9,\"purposeMemo\":\"낡은 화면\"}")
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
+        correct(token(assigneeA, shopA, "MECHANIC"), id, "{\"version\":0,\"purposeMemo\":\"담당이 고침\"}")
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
+        em.clear();
+
+        assertThat(statusOf(id)).isEqualTo("NO_SHOW");
+        assertThat(jdbc.queryForObject("SELECT purpose_memo FROM reservation WHERE id = ?", String.class, id)).isEqualTo("기존 메모");
+        assertThat(jdbc.queryForObject("SELECT version FROM reservation WHERE id = ?", Integer.class, id)).isZero();
+        assertThat(revisionCount(id)).isZero();
+    }
+
+    @Test
+    @DisplayName("K22 원래 403인 요청(정비사의 상태 정정, R27)도 익명화 뒤에는 409 — 익명화 확인이 권한보다 먼저. 다른 정비소 토큰은 익명화 뒤에도 404(X14)")
+    void anonymizedCheckedBeforePermission_ownershipFirst() throws Exception {
+        long id = finished("12가0011", 1, "NO_SHOW", null);
+        String mechanic = token(assigneeA, shopA, "MECHANIC");
+
+        // 익명화 전: 정비사의 상태 정정은 담당이어도 403 (이 요청이 원래 권한에서 막힌다는 대조)
+        correct(mechanic, id, "{\"version\":0,\"status\":\"CANCELED\"}")
+            .andExpect(status().isForbidden());
+
+        jdbc.update("UPDATE customer SET status = 'ANONYMIZED', anonymized_at = NOW(), name = '(삭제된 고객)', phone = '', consent = FALSE WHERE id = ?",
+            customerA);
+        em.clear();
+
+        correct(mechanic, id, "{\"version\":0,\"status\":\"CANCELED\"}")
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("INVALID_STATUS_TRANSITION"));
+        correct(token(staffB, shopB, "MECHANIC"), id, "{\"version\":0,\"status\":\"CANCELED\"}")
+            .andExpect(status().isNotFound());
+        em.clear();
+
+        assertThat(statusOf(id)).isEqualTo("NO_SHOW");
+        assertThat(revisionCount(id)).isZero();
+    }
+
+    @Test
+    @DisplayName("K22 비활성 고객 차량의 예약은 그대로 정정할 수 있다(익명화만 막는다)")
+    void inactiveCustomerCanStillBeCorrected() throws Exception {
+        long id = finished("12가0009", 5, "NO_SHOW", null);
+        jdbc.update("UPDATE customer SET status = 'INACTIVE' WHERE id = ?", customerA);
+
+        correct(ownerToken(), id, "{\"version\":0,\"status\":\"CANCELED\",\"reason\":\"비활성 고객 정정\"}")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value("CANCELED"));
+    }
+
+    @Test
     @DisplayName("R27·R29 정비사의 상태 정정은 403 FORBIDDEN(담당이어도), 담당이 아닌 정비사의 메모 정정도 403 — 역할은 토큰에서 온다")
     void roleFromTheToken() throws Exception {
         long id = finished("12가0004", 1, "NO_SHOW", "기존");
@@ -238,7 +388,7 @@ class ReservationCorrectionDbTest {
         long empty = finished("12가0008", 5, "COMPLETED", null);
         jdbc.update("INSERT INTO reservation_revision (shop_id, reservation_id, kind, changed_by_staff_id, reason, "
             + "prev_assignee_id, new_assignee_id, created_at) VALUES (?, ?, 'ASSIGNEE', ?, NULL, ?, ?, ?)",
-            shopA, id, ownerA, otherMechanicA, assigneeA, LocalDateTime.now().minusDays(6));
+            shopA, id, ownerA, otherMechanicA, assigneeA, TODAY.minusDays(6).atTime(10, 0));
         correct(ownerToken(), id, "{\"version\":0,\"status\":\"CANCELED\",\"purposeMemo\":\"정정 메모\",\"reason\":\"사후 정정\"}")
             .andExpect(status().isOk());
         em.flush();
@@ -282,25 +432,25 @@ class ReservationCorrectionDbTest {
     }
 
     private long insertShop(String name) {
-        jdbc.update("INSERT INTO shop (name, phone, created_at) VALUES (?, ?, ?)", name, "02-000-0000", LocalDateTime.now());
+        jdbc.update("INSERT INTO shop (name, phone, created_at) VALUES (?, ?, ?)", name, "02-000-0000", LocalDateTime.now(BUSINESS_CLOCK));
         return lastInsertId();
     }
 
     private long insertStaff(long shopId, String loginId, String name, String role) {
         jdbc.update("INSERT INTO staff (shop_id, login_id, password_hash, name, role, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            shopId, loginId, "x", name, role, LocalDateTime.now());
+            shopId, loginId, "x", name, role, LocalDateTime.now(BUSINESS_CLOCK));
         return lastInsertId();
     }
 
     private long insertCustomer(long shopId, String name, String phone) {
         jdbc.update("INSERT INTO customer (shop_id, name, phone, consent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-            shopId, name, phone, true, LocalDateTime.now(), LocalDateTime.now());
+            shopId, name, phone, true, LocalDateTime.now(BUSINESS_CLOCK), LocalDateTime.now(BUSINESS_CLOCK));
         return lastInsertId();
     }
 
     private long insertVehicle(long shopId, long customerId, String plate) {
         jdbc.update("INSERT INTO vehicle (shop_id, customer_id, plate_number, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-            shopId, customerId, plate, LocalDateTime.now(), LocalDateTime.now());
+            shopId, customerId, plate, LocalDateTime.now(BUSINESS_CLOCK), LocalDateTime.now(BUSINESS_CLOCK));
         return lastInsertId();
     }
 

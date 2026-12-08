@@ -56,6 +56,8 @@ class CustomerVehicleUpdateDbTest {
 
     private long shopA;
     private long shopB;
+    private long staffA;
+    private long staffB;
     private long customerA;
     private long vehicleA;
     private long customerB;
@@ -65,10 +67,13 @@ class CustomerVehicleUpdateDbTest {
     void data() {
         shopA = insertShop("A정비소", "02-000-0001");
         shopB = insertShop("B정비소", "02-000-0002");
-        var a = service.register(shopA, request("김민수", "010-0000-0001", "12가0001"));
+        // 동의 이력(P2-B5)의 변경 직원은 그 정비소 직원이어야 한다 (복합 FK)
+        staffA = insertStaff(shopA, "cvu-a-mech");
+        staffB = insertStaff(shopB, "cvu-b-mech");
+        var a = service.register(shopA, staffA, request("김민수", "010-0000-0001", "12가0001"));
         customerA = a.customerId();
         vehicleA = a.vehicleId();
-        var b = service.register(shopB, request("박지성", "010-0000-0002", "34나0002"));
+        var b = service.register(shopB, staffB, request("박지성", "010-0000-0002", "34나0002"));
         customerB = b.customerId();
         vehicleB = b.vehicleId();
         em.flush();
@@ -112,7 +117,7 @@ class CustomerVehicleUpdateDbTest {
     @Test
     @DisplayName("22: 보낸 필드만 바뀌고 version이 1 오른다(응답·DB 모두), 안 보낸 필드는 그대로")
     void updateCustomer_changesOnlySentFieldsAndBumpsVersion() {
-        CustomerUpdateResponse response = service.updateCustomer(shopA, customerA, customerReq(0, null, null, false));
+        CustomerUpdateResponse response = service.updateCustomer(shopA, staffA, customerA, customerReq(0, null, null, false));
 
         assertThat(response.version()).isEqualTo(1);
         assertThat(response.consent()).isFalse();
@@ -122,7 +127,7 @@ class CustomerVehicleUpdateDbTest {
         assertThat(jdbc.queryForObject("SELECT consent FROM customer WHERE id = ?", Boolean.class, customerA)).isFalse();
 
         // 응답의 version을 다음 수정에 쓴다
-        CustomerUpdateResponse second = service.updateCustomer(shopA, customerA, customerReq(1, "김민수2", "010-9999-0001", null));
+        CustomerUpdateResponse second = service.updateCustomer(shopA, staffA, customerA, customerReq(1, "김민수2", "010-9999-0001", null));
         assertThat(second.version()).isEqualTo(2);
         assertThat(second.name()).isEqualTo("김민수2");
         assertThat(second.phone()).isEqualTo("010-9999-0001");
@@ -132,7 +137,7 @@ class CustomerVehicleUpdateDbTest {
     @Test
     @DisplayName("22: 보낸 값이 지금 값과 같으면 200으로 그대로 돌려주고 version은 오르지 않는다")
     void updateCustomer_sameValues_keepsVersion() {
-        CustomerUpdateResponse response = service.updateCustomer(shopA, customerA,
+        CustomerUpdateResponse response = service.updateCustomer(shopA, staffA, customerA,
             customerReq(0, "김민수", "010-0000-0001", true));
 
         assertThat(response.version()).isZero();
@@ -142,10 +147,10 @@ class CustomerVehicleUpdateDbTest {
     @Test
     @DisplayName("22 X12: version이 서버 값과 다르면(낮아도 높아도 음수여도) 409 CONCURRENT_MODIFICATION이고 아무것도 바꾸지 않는다")
     void updateCustomer_versionMismatch() {
-        service.updateCustomer(shopA, customerA, customerReq(0, "김민수2", null, null)); // 이제 서버 version은 1
+        service.updateCustomer(shopA, staffA, customerA, customerReq(0, "김민수2", null, null)); // 이제 서버 version은 1
 
         for (int stale : new int[] {0, 2, -1}) {
-            assertThatThrownBy(() -> service.updateCustomer(shopA, customerA, customerReq(stale, "덮어쓰기", null, false)))
+            assertThatThrownBy(() -> service.updateCustomer(shopA, staffA, customerA, customerReq(stale, "덮어쓰기", null, false)))
                 .satisfies(e -> assertErrorCode(e, ErrorCode.CONCURRENT_MODIFICATION));
         }
         assertThat(customerVersionInDb(customerA)).isEqualTo(1);
@@ -157,7 +162,7 @@ class CustomerVehicleUpdateDbTest {
     @DisplayName("22 X12: 남의 정비소 고객·없는 고객은 version이 맞아도 404이고 바꾸지 않는다 (소유 확인이 version 비교보다 먼저)")
     void updateCustomer_notOwned() {
         for (long customer : new long[] {customerB, 999_999L}) {
-            assertThatThrownBy(() -> service.updateCustomer(shopA, customer, customerReq(0, "침범", null, false)))
+            assertThatThrownBy(() -> service.updateCustomer(shopA, staffA, customer, customerReq(0, "침범", null, false)))
                 .satisfies(e -> assertErrorCode(e, ErrorCode.NOT_FOUND));
         }
         assertThat(jdbc.queryForObject("SELECT name FROM customer WHERE id = ?", String.class, customerB)).isEqualTo("박지성");
@@ -167,7 +172,7 @@ class CustomerVehicleUpdateDbTest {
     @Test
     @DisplayName("22 X12: 남의 정비소 고객은 틀린 version을 보내도 409가 아니라 404다 (소유 확인이 먼저라 남의 version이 드러나지 않는다)")
     void updateCustomer_notOwned_wrongVersionStill404() {
-        assertThatThrownBy(() -> service.updateCustomer(shopA, customerB, customerReq(99, "침범", null, null)))
+        assertThatThrownBy(() -> service.updateCustomer(shopA, staffA, customerB, customerReq(99, "침범", null, null)))
             .satisfies(e -> assertErrorCode(e, ErrorCode.NOT_FOUND));
     }
 
@@ -176,7 +181,7 @@ class CustomerVehicleUpdateDbTest {
     void updateCustomer_concurrentWriteDetectedOnFlush() {
         jdbc.update("UPDATE customer SET version = version + 1 WHERE id = ?", customerA);
 
-        assertThatThrownBy(() -> service.updateCustomer(shopA, customerA, customerReq(0, "덮어쓰기", null, null)))
+        assertThatThrownBy(() -> service.updateCustomer(shopA, staffA, customerA, customerReq(0, "덮어쓰기", null, null)))
             .isInstanceOf(OptimisticLockingFailureException.class);
     }
 
@@ -298,6 +303,12 @@ class CustomerVehicleUpdateDbTest {
 
     private long insertShop(String name, String phone) {
         jdbc.update("INSERT INTO shop (name, phone, status, created_at) VALUES (?, ?, 'ACTIVE', NOW())", name, phone);
+        return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    }
+
+    private long insertStaff(long shopId, String loginId) {
+        jdbc.update("INSERT INTO staff (shop_id, login_id, password_hash, name, role, created_at) VALUES (?, ?, 'x', '김정비', 'MECHANIC', NOW())",
+            shopId, loginId);
         return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
     }
 }

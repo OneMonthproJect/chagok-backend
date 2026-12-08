@@ -3,9 +3,11 @@ package com.wanted.chagok.domain.maintenance;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.wanted.chagok.domain.customer.api.CustomerWriter;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceRecordRef;
 import com.wanted.chagok.domain.maintenance.api.VisitRef;
+import com.wanted.chagok.domain.maintenance.dto.VisitFilter;
 import com.wanted.chagok.domain.maintenance.dto.VisitListResponse;
 import com.wanted.chagok.domain.maintenance.service.MaintenanceService;
 import com.wanted.chagok.global.error.BusinessException;
@@ -47,6 +49,9 @@ class MaintenanceServiceDbTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private CustomerWriter customerWriter;
+
     private long shopA;
     private long shopB;
     private long vehicleA;
@@ -80,6 +85,9 @@ class MaintenanceServiceDbTest {
         VisitListResponse result = service.listVisits(shopA, vehicleA, PageLimit.of(null, null));
 
         assertThat(result.totalElements()).isEqualTo(3);
+        // chagok-docs#317 ⑳: 방문 횟수는 외부만 있는 KEY_EXT를 빼고 2 — 17 totalVisitCount(countVisits)와 같다
+        assertThat(result.visitCount()).isEqualTo(2);
+        assertThat(result.visitCount()).isEqualTo(reader.countVisits(shopA, vehicleA));
         assertThat(result.items()).extracting(VisitRef::visitKey).containsExactly(KEY_NEW, KEY_OLD, KEY_EXT);
         VisitRef latest = result.items().get(0);
         assertThat(latest.visitDate()).isEqualTo(LocalDate.parse("2026-10-24"));
@@ -93,10 +101,104 @@ class MaintenanceServiceDbTest {
     }
 
     @Test
+    @DisplayName("API 11 필터(chagok-docs#317 03-2): 실제 DB에서 항목·기간으로 거르고 건수·방문 횟수가 맞다, 다른 정비소 항목 id는 빈 결과")
+    void listVisits_filterOnDb() {
+        VisitListResponse air = service.listVisits(shopA, vehicleA, PageLimit.of(null, null), new VisitFilter(filter, null, null));
+        assertThat(air.items()).extracting(VisitRef::visitKey).containsExactly(KEY_NEW, KEY_EXT);
+        assertThat(air.items().get(0).records()).extracting(VisitRef.VisitRecord::itemName).containsExactly("에어클리너");
+        assertThat(air.items().get(0).staffName()).isEqualTo("김정비"); // 머리 값 그대로
+        assertThat(air.recordCount()).isEqualTo(2);
+        assertThat(air.visitCount()).isEqualTo(2);
+
+        VisitListResponse spring = service.listVisits(shopA, vehicleA, PageLimit.of(null, null),
+            new VisitFilter(null, LocalDate.parse("2026-01-02"), LocalDate.parse("2026-05-14")));
+        assertThat(spring.items()).extracting(VisitRef::visitKey).containsExactly(KEY_OLD, KEY_EXT);
+        assertThat(spring.recordCount()).isEqualTo(2);
+
+        long oilOfShopB = jdbc.queryForObject("SELECT id FROM service_item WHERE shop_id = ? AND code = 'ENGINE_OIL'", Long.class, shopB);
+        VisitListResponse foreign = service.listVisits(shopA, vehicleA, PageLimit.of(null, null), new VisitFilter(oilOfShopB, null, null));
+        assertThat(foreign.items()).isEmpty();
+        assertThat(foreign.totalElements()).isZero();
+    }
+
+    @Test
+    @DisplayName("API 11·17(#110 PR-B): source·inspectResult가 DB 값 그대로 — 점검 CAUTION, 교체는 null, 외부는 CUSTOMER_STATEMENT")
+    void listVisits_carriesSourceAndInspectResult() {
+        jdbc.update("UPDATE maintenance_record SET inspect_result = 'CAUTION' WHERE visit_key = ? AND record_type = 'INSPECT'", KEY_NEW);
+        // 옛 방문에 양호(GOOD) 점검 한 건을 더한다
+        insertRecord(shopA, vehicleA, filter, KEY_OLD, "2026-05-14", null, "INSPECT", "SHOP", staffA, "2026-05-14 10:00:00", null);
+        jdbc.update("UPDATE maintenance_record SET inspect_result = 'GOOD' WHERE visit_key = ? AND record_type = 'INSPECT'", KEY_OLD);
+
+        VisitListResponse result = service.listVisits(shopA, vehicleA, PageLimit.of(null, null));
+
+        VisitRef latest = result.items().get(0);
+        assertThat(latest.records()).extracting(VisitRef.VisitRecord::type).containsExactly("REPLACE", "INSPECT");
+        assertThat(latest.records()).extracting(VisitRef.VisitRecord::source).containsExactly("SHOP", "SHOP");
+        assertThat(latest.records()).extracting(VisitRef.VisitRecord::inspectResult).containsExactly(null, "CAUTION");
+        VisitRef old = result.items().get(1);
+        assertThat(old.records()).extracting(VisitRef.VisitRecord::type).containsExactly("REPLACE", "INSPECT");
+        assertThat(old.records()).extracting(VisitRef.VisitRecord::inspectResult).containsExactly(null, "GOOD");
+        VisitRef external = result.items().get(2);
+        assertThat(external.records()).extracting(VisitRef.VisitRecord::source).containsExactly("CUSTOMER_STATEMENT");
+        assertThat(external.records()).extracting(VisitRef.VisitRecord::inspectResult).containsExactly((String) null);
+        // 17의 recentVisits도 같은 매핑(toRefs)을 쓴다
+        assertThat(service.findRecentVisits(shopA, vehicleA, 2).get(0).records())
+            .extracting(VisitRef.VisitRecord::inspectResult).containsExactly(null, "CAUTION");
+    }
+
+    @Test
     @DisplayName("X2: 남의 정비소 차량·없는 차량은 404 NOT_FOUND")
     void listVisits_notOwnedVehicle() {
         for (long vehicle : new long[] {vehicleB, 999_999L}) {
             assertThatThrownBy(() -> service.listVisits(shopA, vehicle, PageLimit.of(null, null)))
+                .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+        }
+    }
+
+    @Test
+    @DisplayName("API 55: 방문 한 건 = 11 items[]의 같은 방문과 같은 값(같은 묶음 계산), 외부만 있는 방문도 조회된다")
+    void getVisit_sameAsListRow() {
+        VisitListResponse list = service.listVisits(shopA, vehicleA, PageLimit.of(null, null));
+
+        assertThat(service.getVisit(shopA, vehicleA, KEY_NEW)).isEqualTo(list.items().get(0));
+        assertThat(service.getVisit(shopA, vehicleA, KEY_EXT)).isEqualTo(list.items().get(2));
+    }
+
+    @Test
+    @DisplayName("API 55: 익명화 고객의 차량도 방문 한 건을 조회한다(200, 11과 같은 값) — 정비 이력은 남는다(K22는 37·40만 막음, chagok-backend#202 PM 사후 리뷰)")
+    void getVisit_anonymizedCustomerVehicle() {
+        long customer = insertCustomer(shopA, "익명화될고객", "010-0000-0003");
+        long vehicle = insertVehicle(shopA, customer, "56다0003");
+        String key = "00000000-0000-4000-8000-0000000000a5";
+        insertRecord(shopA, vehicle, oil, key, "2020-03-02", 30_000, "REPLACE", "SHOP", staffA, "2020-03-02 10:00:00", null);
+        customerWriter.anonymizeCustomer(shopA, staffA, customer);
+        assertThat(jdbc.queryForObject("SELECT status FROM customer WHERE id = ?", String.class, customer)).isEqualTo("ANONYMIZED");
+
+        VisitListResponse list = service.listVisits(shopA, vehicle, PageLimit.of(null, null));
+
+        assertThat(service.getVisit(shopA, vehicle, key)).isEqualTo(list.items().get(0));
+        assertThat(list.items().get(0).visitKey()).isEqualTo(key);
+    }
+
+    @Test
+    @DisplayName("API 55 확인 순서: 형식 400(field visitKey, 남의 차량이어도 먼저) → 차량 404(X2) → 그 차량에 없는 방문 404(같은 정비소 다른 차량 방문·없는 키, X14 확장)")
+    void getVisit_validationOrderAndIsolation() {
+        for (String bad : new String[] {"abc", KEY_NEW + "0", KEY_NEW.replace('-', '_'), "zzzzzzzz-0000-4000-8000-000000000002"}) {
+            assertThatThrownBy(() -> service.getVisit(shopA, vehicleB, bad))
+                .isInstanceOfSatisfying(BusinessException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT);
+                    assertThat(e.fieldErrors()).extracting(f -> f.field()).containsExactly("visitKey");
+                });
+        }
+        // 남의 정비소 차량·없는 차량 (B 정비소 차량의 실제 방문 키여도 404)
+        for (long vehicle : new long[] {vehicleB, 999_999L}) {
+            assertThatThrownBy(() -> service.getVisit(shopA, vehicle, KEY_B))
+                .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+        }
+        // 같은 정비소의 다른 차량 방문은 그 차량 경로로 볼 수 없다
+        long otherVehicle = insertVehicle(shopA, insertCustomer(shopA, "이영희", "010-0000-0003"), "56다0003");
+        for (String key : new String[] {KEY_NEW, "00000000-0000-4000-8000-0000000000ff"}) {
+            assertThatThrownBy(() -> service.getVisit(shopA, otherVehicle, key))
                 .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
         }
     }
@@ -113,6 +215,24 @@ class MaintenanceServiceDbTest {
         assertThat(reader.countVisits(shopA, vehicleA)).isEqualTo(2);
         assertThat(reader.countVisits(shopA, vehicleB)).isZero();
         assertThat(reader.findRecentVisits(shopA, vehicleA, 1)).extracting(VisitRef::visitKey).containsExactly(KEY_NEW);
+    }
+
+    @Test
+    @DisplayName("findVisitDates: 방문 = 서로 다른 visit_key(같은 날 두 방문은 2), 외부 기록만 있는 방문 제외, 방문일은 외부가 아닌 기록의 날, 다른 정비소 기록은 섞이지 않음 (F-CUS-09·F-STAT-01, D-80 ①)")
+    void findVisitDates() {
+        // 10-24에 방문 하나 더(다른 visit_key) — 같은 날 두 방문
+        insertRecord(shopA, vehicleA, oil, "00000000-0000-4000-8000-000000000009", "2026-10-24", null, "INSPECT", "SHOP", staffA,
+            "2026-10-24 15:00:00", null);
+
+        Map<Long, List<LocalDate>> result = reader.findVisitDates(shopA, List.of(vehicleA, vehicleB));
+
+        // KEY_EXT(외부만)는 빠지고 KEY_OLD·KEY_NEW·새 방문 세 개, 최신순
+        assertThat(result.get(vehicleA)).containsExactly(LocalDate.of(2026, 10, 24), LocalDate.of(2026, 10, 24),
+            LocalDate.of(2026, 5, 14));
+        assertThat(result.get(vehicleA)).hasSize((int) reader.countVisits(shopA, vehicleA)); // countVisits와 같은 판정
+        // B 정비소 차량은 A의 shopId로 물으면 기록이 섞이지 않는다(I-3)
+        assertThat(result.get(vehicleB)).isEmpty();
+        assertThat(reader.findVisitDates(shopA, List.of())).isEmpty();
     }
 
     private long insertShop(String name, String phone) {

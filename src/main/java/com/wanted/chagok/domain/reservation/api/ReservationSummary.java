@@ -10,11 +10,13 @@ import java.time.LocalDateTime;
  * @param needsAction    "처리 필요" (D-23): 상태가 {@code RESERVED}인데 예약 시각이 현재보다 이전. 판정은 reservation 한 곳
  * @param version        변경(19)·방문 완료(18) 요청에 그대로 보낸다 (D-42)
  * @param purposeSummary 고른 항목 이름을 {@code ·}로 잇고 "기타"를 붙인다. 없으면 null
+ * @param slotCount      소요 칸 수 1~4 (D-21 개정, 08 15번 항목과 같음). 끝 시각 = reservedAt + 칸 수 × 30분
  * @param assignee       담당 정비사 (P0-나머지부터, {@code colorIndex}는 API 36과 같은 값)
  */
 public record ReservationSummary(
     long reservationId,
     LocalDateTime reservedAt,
+    int slotCount,
     String status,
     boolean needsAction,
     int version,

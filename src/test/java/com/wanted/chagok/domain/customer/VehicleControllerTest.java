@@ -19,6 +19,7 @@ import com.wanted.chagok.domain.customer.service.CustomerService;
 import com.wanted.chagok.global.auth.TestJwts;
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.config.JacksonConfig;
+import com.wanted.chagok.global.auth.TestAccountStatusConfig;
 import com.wanted.chagok.global.config.SecurityConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
@@ -41,7 +42,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * 저장 정합성·격리(X17·X2)는 {@link VehicleServiceDbTest}.
  */
 @WebMvcTest(VehicleController.class)
-@Import({SecurityConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, TestAccountStatusConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class})
 @TestPropertySource(properties = "chagok.jwt.secret=" + VehicleControllerTest.SECRET)
 class VehicleControllerTest {
 
@@ -130,9 +131,9 @@ class VehicleControllerTest {
     @Test
     @DisplayName("09: 토큰의 shopId로 조회하고 08 모양(고객 연락처 전체 포함)으로 응답, 비어 있는 값은 null")
     void detail_returnsSpecShape() throws Exception {
-        when(customerService.getVehicleDetail(1L, 4L)).thenReturn(new VehicleDetailResponse(4, "78라0004", "K5", 2020, 45_000, 3,
+        when(customerService.getVehicleDetail(1L, 4L)).thenReturn(new VehicleDetailResponse(4, "78라0004", "K5", 2020, 45_000, true, 3,
             new VehicleDetailResponse.CustomerInfo(4, "최지은", "010-0000-0004", true)));
-        when(customerService.getVehicleDetail(1L, 5L)).thenReturn(new VehicleDetailResponse(5, "12가0005", "K3", null, null, 0,
+        when(customerService.getVehicleDetail(1L, 5L)).thenReturn(new VehicleDetailResponse(5, "12가0005", "K3", null, null, true, 0,
             new VehicleDetailResponse.CustomerInfo(4, "최지은", "010-0000-0004", true)));
 
         mvc.perform(get("/api/vehicles/4").header("Authorization", token(1, "MECHANIC")))

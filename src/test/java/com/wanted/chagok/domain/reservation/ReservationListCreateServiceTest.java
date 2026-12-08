@@ -1,6 +1,7 @@
 package com.wanted.chagok.domain.reservation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -33,6 +34,7 @@ import com.wanted.chagok.global.auth.StaffRole;
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
+import com.wanted.chagok.domain.reservation.api.BusinessHoursForBooking;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -86,7 +88,8 @@ class ReservationListCreateServiceTest {
     private ReservationService service() {
         // 이 정비소의 담당 후보는 등록자(STAFF) 한 명. 목록 테스트는 쓰지 않으므로 lenient
         lenient().when(staffReader.findAssignees(SHOP)).thenReturn(List.of(new AssigneeRef(STAFF, "박사장", StaffRole.OWNER, 0)));
-        return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, clock);
+        lenient().when(staffReader.findAssigneesIncludingInactive(SHOP)).thenReturn(List.of(new AssigneeRef(STAFF, "박사장", StaffRole.OWNER, 0)));
+        return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, mock(BusinessHoursForBooking.class), null, clock);
     }
 
     private static ReservationCreateRequest request(LocalDateTime at, List<Long> itemIds, Boolean other, String memo) {
@@ -156,7 +159,8 @@ class ReservationListCreateServiceTest {
         assertThat(items.getValue()).extracting(ReservationItem::getReservationId).containsOnly(10L);
         assertThat(items.getValue()).extracting(ReservationItem::getServiceItemId).containsExactly(1L, 4L);
         assertThat(items.getValue()).extracting(ReservationItem::getShopId).containsOnly(SHOP);
-        verify(customerReader).getOwnedVehicle(SHOP, VEHICLE);
+        verify(customerWriter).getOwnedVehicleForVisit(SHOP, VEHICLE); // 차량 행 잠금 읽기 (D-88)
+        verify(staffReader).lockForAssignment(SHOP, STAFF); // 담당 행 잠금 (D-88)
         verify(itemReader).requireActiveItems(SHOP, List.of(1L, 4L), "purpose.itemIds");
     }
 
@@ -182,7 +186,7 @@ class ReservationListCreateServiceTest {
         assertInvalidInput(() -> service().create(SHOP, STAFF,
             request(LocalDateTime.of(2026, 11, 27, 10, 15), List.of(), false, null)), "reservedAt");
 
-        verify(customerReader).getOwnedVehicle(SHOP, VEHICLE);
+        verify(customerWriter).getOwnedVehicleForVisit(SHOP, VEHICLE);
         verify(repository, never()).save(any());
     }
 
@@ -251,7 +255,7 @@ class ReservationListCreateServiceTest {
     @Test
     @DisplayName("X4 다른 정비소 차량 → customer 계약의 404 NOT_FOUND가 그대로 나가고, 항목 확인·저장은 하지 않는다")
     void otherShopsVehicle() {
-        when(customerReader.getOwnedVehicle(SHOP, VEHICLE)).thenThrow(new BusinessException(ErrorCode.NOT_FOUND));
+        when(customerWriter.getOwnedVehicleForVisit(SHOP, VEHICLE)).thenThrow(new BusinessException(ErrorCode.NOT_FOUND));
 
         assertCode(() -> service().create(SHOP, STAFF,
             request(LocalDateTime.of(2026, 11, 27, 10, 0), List.of(1L), false, null)), ErrorCode.NOT_FOUND);

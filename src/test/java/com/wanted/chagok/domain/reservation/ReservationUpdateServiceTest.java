@@ -1,6 +1,7 @@
 package com.wanted.chagok.domain.reservation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -32,6 +33,7 @@ import com.wanted.chagok.global.auth.StaffRole;
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
+import com.wanted.chagok.domain.reservation.api.BusinessHoursForBooking;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -85,7 +87,8 @@ class ReservationUpdateServiceTest {
     private ReservationService service() {
         // 이 정비소의 담당 후보는 예약 자료의 담당(7번 사장) 한 명. 응답의 assignee를 채우려고 읽는다
         lenient().when(staffReader.findAssignees(SHOP)).thenReturn(List.of(new AssigneeRef(7L, "박사장", StaffRole.OWNER, 0)));
-        return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, clock);
+        lenient().when(staffReader.findAssigneesIncludingInactive(SHOP)).thenReturn(List.of(new AssigneeRef(7L, "박사장", StaffRole.OWNER, 0)));
+        return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, mock(BusinessHoursForBooking.class), null, clock);
     }
 
     private static Reservation reservation(long id, LocalDateTime at, ReservationStatus status, int version) {
@@ -138,6 +141,31 @@ class ReservationUpdateServiceTest {
         assertThat(r.isPurposeOther()).isFalse();
         verify(repository).saveAndFlush(r);
         verifyNoInteractions(itemRepository, itemReader);
+    }
+
+    @Test
+    @DisplayName("일시만 바꾸는 변경은 담당이 비활성이어도 200이다(08 8.1 50 「막지 않는다」) — 담당 행은 잠그되 활성 확인은 하지 않고 저장한다")
+    void changeTimeWithInactiveAssignee() {
+        Reservation r = existing();
+        when(repository.findByVehiclesAndStatusFrom(anyLong(), anyCollection(), any(), any())).thenReturn(List.of(r));
+
+        service().update(ReservationTestStaff.owner(SHOP), RES_ID,
+            request(0, LocalDateTime.of(2026, 11, 28, 9, 0), null, null, null));
+
+        verify(staffReader).lockForAssignment(SHOP, r.getAssigneeStaffId());
+        verify(staffReader, never()).requireActiveAssignee(anyLong(), anyLong());
+        verify(repository).saveAndFlush(r);
+    }
+
+    @Test
+    @DisplayName("메모만 바꾸는 변경은 담당 활성 여부를 보지 않는다 — 비활성이 된 정비사의 지난 예약도 고칠 수 있다")
+    void changeMemoDoesNotCheckAssigneeActive() {
+        Reservation r = existing();
+
+        service().update(ReservationTestStaff.owner(SHOP), RES_ID, request(0, null, null, null, "메모만"));
+
+        verify(staffReader, never()).requireActiveAssignee(anyLong(), anyLong());
+        assertThat(r.getPurposeMemo()).isEqualTo("메모만");
     }
 
     @Test

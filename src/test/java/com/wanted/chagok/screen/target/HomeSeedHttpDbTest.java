@@ -63,6 +63,8 @@ class HomeSeedHttpDbTest {
         jdbc = new JdbcTemplate(dataSource);
         Connection connection = DataSourceUtils.getConnection(dataSource);
         ScriptUtils.executeSqlScript(connection, new EncodedResource(SEED, StandardCharsets.UTF_8));
+        com.wanted.chagok.global.auth.TestTermsAgreement.agreeAllOwners(jdbc);
+        com.wanted.chagok.global.auth.TestShopProfile.completeAll(jdbc);
 
         // 시드의 오늘(@today)은 서울 날짜로 계산된다(07 7장, chagok-docs#110). 앱의 오늘과 같아야 한다
         LocalDate seedToday = LocalDate.parse(jdbc.queryForObject("SELECT DATE_FORMAT(@today, '%Y-%m-%d')", String.class));
@@ -106,7 +108,7 @@ class HomeSeedHttpDbTest {
     }
 
     @Test
-    @DisplayName("오늘 예약 목록: 90마0005 09:00(진행중)·78라0004 10:00(엔진오일)·22사0007 14:30(기타) 시각 순, 연락처는 전체 번호, 어제·D+2 예약은 나오지 않고 담당(assignee)이 실린다")
+    @DisplayName("오늘 예약 목록: 90마0005 09:00(진행중)·78라0004 10:00(엔진오일)·22사0007 14:30(기타) 시각 순, 연락처는 목록이라 마스킹(F-CUS-07), 어제·D+2 예약은 나오지 않고 담당(assignee)이 실린다")
     void todayReservations() throws Exception {
         mvc.perform(get("/api/home").header("Authorization", ownerA))
             .andExpect(status().isOk())

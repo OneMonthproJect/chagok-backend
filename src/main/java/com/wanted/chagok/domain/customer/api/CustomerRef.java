@@ -15,6 +15,13 @@ public record CustomerRef(
     String phone,
     boolean consent,
     List<VehicleRef> vehicles,
-    int version
+    int version,
+    CustomerStatus status
 ) {
+
+    /** {@code status}를 모르는 호출용: 활성 고객으로 만든다. */
+    public CustomerRef(long customerId, String name, String phone, boolean consent, List<VehicleRef> vehicles,
+                       int version) {
+        this(customerId, name, phone, consent, vehicles, version, CustomerStatus.ACTIVE);
+    }
 }

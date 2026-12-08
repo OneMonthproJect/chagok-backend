@@ -8,23 +8,36 @@ import com.wanted.chagok.domain.item.api.ItemReader;
 import com.wanted.chagok.domain.item.api.ItemRef;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceReader;
 import com.wanted.chagok.domain.maintenance.api.MaintenanceRecordRef;
+import com.wanted.chagok.domain.maintenance.api.RecordCount;
 import com.wanted.chagok.domain.maintenance.api.VisitRef;
 import com.wanted.chagok.domain.maintenance.dto.RecordEditRequest;
 import com.wanted.chagok.domain.maintenance.dto.RecordEditResponse;
 import com.wanted.chagok.domain.maintenance.dto.RecordRevisionListResponse;
+import com.wanted.chagok.domain.maintenance.dto.VisitFilter;
+import com.wanted.chagok.domain.maintenance.dto.UsageInput;
 import com.wanted.chagok.domain.maintenance.dto.VisitListResponse;
+import com.wanted.chagok.domain.maintenance.dto.VisitPartsRequest;
+import com.wanted.chagok.domain.maintenance.dto.VisitPartsResponse;
 import com.wanted.chagok.domain.maintenance.dto.VisitSaveRequest;
 import com.wanted.chagok.domain.maintenance.dto.VisitSaveResponse;
 import com.wanted.chagok.domain.maintenance.entity.MaintenanceRecord;
 import com.wanted.chagok.domain.maintenance.entity.MaintenanceRecordRevision;
 import com.wanted.chagok.domain.maintenance.entity.RecordType;
 import com.wanted.chagok.domain.maintenance.repository.MaintenanceRecordRepository;
+import com.wanted.chagok.domain.maintenance.repository.MaintenanceRecordRow;
+import com.wanted.chagok.domain.maintenance.repository.MaintenanceVisitRow;
 import com.wanted.chagok.domain.maintenance.repository.MaintenanceRecordRevisionRepository;
+import com.wanted.chagok.domain.part.api.PartUsageInput;
+import com.wanted.chagok.domain.part.api.PartUsageMode;
+import com.wanted.chagok.domain.part.api.PartUsageReader;
+import com.wanted.chagok.domain.part.api.PartUsageWriter;
 import com.wanted.chagok.global.auth.LoginStaff;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
 import com.wanted.chagok.global.response.ApiResponse.FieldErrorDetail;
+import com.wanted.chagok.global.web.MileageRange;
 import com.wanted.chagok.global.web.PageLimit;
+import com.wanted.chagok.global.web.PageSlice;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -39,6 +52,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,7 +60,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 방문 이력 조회(API 11, F-MNT-01), 방문·정비 기록 저장(API 12), 기록 수정(API 37)·수정 이력(API 38, F-MNT-04)과 다른 도메인에 주는 읽기 계약 구현.
  * 차량 소속은 {@code customer.api}, 항목은 {@code item.api}, 담당 이름은 {@code account.api}로만 확인한다. 차량 값 반영도 {@code customer.api}의
- * 쓰기 계약({@link CustomerWriter})으로만 한다. 모든 조회는 {@code shopId}와 함께 한다(I-3).
+ * 쓰기 계약({@link CustomerWriter})으로만 한다. 방문에 쓴 부품(API 12 {@code parts}·83·84)과 재고 반영은 {@code part.api}로만 한다.
+ * 모든 조회는 {@code shopId}와 함께 한다(I-3).
  */
 @Service
 @Transactional(readOnly = true)
@@ -54,8 +69,10 @@ public class MaintenanceService implements MaintenanceReader {
 
     private static final String REQUIRED = "필수 입력입니다.";
     private static final String EXTERNAL_ONLY = "외부 기록일 때만 입력할 수 있습니다.";
-    private static final int MAX_MILEAGE = 2_000_000;
     private static final Set<String> INSPECT_RESULTS = Set.of("GOOD", "CAUTION");
+    /** 07 3.7 {@code visit_key CHAR(36)}: UUID 8-4-4-4-12 (API 55 경로 변수 형식 검사) */
+    private static final Pattern VISIT_KEY =
+        Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 
     private final MaintenanceRecordRepository records;
     private final MaintenanceRecordRevisionRepository revisions;
@@ -63,17 +80,22 @@ public class MaintenanceService implements MaintenanceReader {
     private final CustomerWriter vehicleWriter;
     private final ItemReader items;
     private final StaffReader staff;
+    private final PartUsageWriter partUsageWriter;
+    private final PartUsageReader partUsageReader;
     private final Clock clock;
 
     public MaintenanceService(MaintenanceRecordRepository records, MaintenanceRecordRevisionRepository revisions,
                               CustomerReader customers, CustomerWriter vehicleWriter, ItemReader items,
-                              StaffReader staff, Clock clock) {
+                              StaffReader staff, PartUsageWriter partUsageWriter, PartUsageReader partUsageReader,
+                              Clock clock) {
         this.records = records;
         this.revisions = revisions;
         this.customers = customers;
         this.vehicleWriter = vehicleWriter;
         this.items = items;
         this.staff = staff;
+        this.partUsageWriter = partUsageWriter;
+        this.partUsageReader = partUsageReader;
         this.clock = clock;
     }
 
@@ -114,7 +136,17 @@ public class MaintenanceService implements MaintenanceReader {
                 : MaintenanceRecord.record(shopId, vehicleId, r.itemId(), visitKey, request.visitDate(),
                     request.mileage(), r.type(), mechanicId, blankToNull(r.memo()), r.inspectResult()))
             .toList();
-        return new VisitSaveResponse(vehicleId, visitKey, records.saveAll(rows).size());
+        int savedCount = records.saveAll(rows).size();
+        // 사용 부품은 기록 저장과 같은 트랜잭션에서 STOCK분만큼 재고를 줄인다. 재고 부족(409) 등 하나라도 실패하면 기록도 저장하지 않는다
+        if (request.parts() != null && !request.parts().isEmpty()) {
+            partUsageWriter.replaceUsage(shopId, staffId, vehicleId, visitKey, toPartInputs(request.parts()),
+                PartUsageMode.VISIT_SAVE);
+        }
+        return new VisitSaveResponse(vehicleId, visitKey, savedCount);
+    }
+
+    private static List<PartUsageInput> toPartInputs(List<UsageInput> parts) {
+        return parts.stream().map(p -> new PartUsageInput(p.partId(), p.quantity(), p.source())).toList();
     }
 
     /**
@@ -132,7 +164,7 @@ public class MaintenanceService implements MaintenanceReader {
                 } else if (r.externalDate().isAfter(today)) {
                     errors.add(new FieldErrorDetail(at + "externalDate", "오늘 이전 날짜만 입력할 수 있습니다."));
                 }
-                if (r.externalMileage() != null && (r.externalMileage() < 0 || r.externalMileage() > MAX_MILEAGE)) {
+                if (MileageRange.isOutOfRange(r.externalMileage())) {
                     errors.add(new FieldErrorDetail(at + "externalMileage", "0 ~ 2,000,000 사이로 입력해 주세요."));
                 }
             } else {
@@ -159,8 +191,9 @@ public class MaintenanceService implements MaintenanceReader {
         if (mechanicId == null) {
             return staffId;
         }
-        // 근거: staff.role은 OWNER·MECHANIC 둘뿐이라(07 3.3) "그 정비소 직원"이 곧 사장·정비사다. 활성 판정은 P1(V3)부터 (08 0.1).
-        if (!staff.findNames(shopId, List.of(mechanicId)).containsKey(mechanicId)) {
+        // 근거: 담당 후보(36)는 그 정비소의 활성 사장·정비사다. 없음·남의 것·비활성은 같은 400 (08 0.1·X13, F-STF-01).
+        // LIMIT: 방문 기록(12·37)의 담당은 예약(16·19)과 달리 행을 잠그지 않는다. 비활성화와 동시에 오면 방금 비활성이 된 정비사가 담당으로 저장될 수 있다 / 기록 이름은 비활성 뒤에도 보이는 값이라 해가 없고, 예약처럼 막아야 할 불변식(K10)이 아니다.
+        if (staff.findAssignees(shopId).stream().noneMatch(a -> a.staffId() == mechanicId)) {
             throw BusinessException.invalidField("mechanicId", "담당 정비사를 확인해 주세요.");
         }
         return mechanicId;
@@ -194,7 +227,7 @@ public class MaintenanceService implements MaintenanceReader {
     }
 
     /**
-     * API 37 정비 기록 수정 (04 F-MNT-04, D-55). 순서(08 37번): 형식(400) → 정비소 소유(404, X14) → {@code version}(409) →
+     * API 37 정비 기록 수정 (04 F-MNT-04, D-55). 순서(08 37번): 형식(400) → 정비소 소유(404, X14) → 익명화한 고객(409, K22) → {@code version}(409) →
      * 권한({@link MaintenanceEditRule}, 403) → 항목·담당(400, X11·X13) → 구분·점검 결과 짝(400) → 바뀐 필드가 있는지(400) →
      * 같은 방문 항목 중복(400) → 저장. 하나라도 어긋나면 기록·{@code version}·이력이 모두 그대로다.
      * 수정 전 값 전체를 이력 1행으로 같은 트랜잭션에 남기고, 바뀐 주행거리가 차량의 최근 주행거리보다 크면 차량을 갱신한다(POL-60).
@@ -207,6 +240,8 @@ public class MaintenanceService implements MaintenanceReader {
 
         MaintenanceRecord record = records.findByShopIdAndId(shopId, recordId)
             .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        // 익명화한 고객 차량의 기록은 고치지 않는다(409, K22, chagok-docs#305). version·권한보다 먼저(22·23 K21과 같은 순서)
+        vehicleWriter.lockVehicleForRecordEdit(shopId, record.getVehicleId());
         record.requireVersion(request.version());
         MaintenanceEditRule.requireAllowed(staff.isOwner(), staff.staffId() == record.getStaffId(), today,
             record.editPeriodBaseDate());
@@ -267,7 +302,7 @@ public class MaintenanceService implements MaintenanceReader {
         if (request.recordDate() != null && request.recordDate().isAfter(today)) {
             errors.add(new FieldErrorDetail("recordDate", "오늘 이전 날짜만 입력할 수 있습니다."));
         }
-        if (request.mileage() != null && (request.mileage() < 0 || request.mileage() > MAX_MILEAGE)) {
+        if (MileageRange.isOutOfRange(request.mileage())) {
             errors.add(new FieldErrorDetail("mileage", "0 ~ 2,000,000 사이로 입력해 주세요."));
         }
         if (request.inspectResult() != null && !INSPECT_RESULTS.contains(request.inspectResult())) {
@@ -371,20 +406,110 @@ public class MaintenanceService implements MaintenanceReader {
                             String memo, long staffId) {
     }
 
-    /** API 11. 없거나 남의 정비소 차량이면 404(X2)이고, 기록이 없으면 {@code items: []}. */
+    /** API 11 (필터 없음). 없거나 남의 정비소 차량이면 404(X2)이고, 기록이 없으면 {@code items: []}. */
     public VisitListResponse listVisits(long shopId, long vehicleId, PageLimit limit) {
+        return listVisits(shopId, vehicleId, limit, VisitFilter.NONE);
+    }
+
+    /**
+     * API 11 + 선택 필터(chagok-docs#317 03-2). 확인 순서: {@code from} > {@code to} 400 → 차량 소유 404(X2).
+     * 거르기·쪽 나누기·건수 모두 서버가 한다(화면이 받은 쪽만 거르지 않게). 방문 머리 값은 거르기 전 묶음 전체 기준이다.
+     */
+    public VisitListResponse listVisits(long shopId, long vehicleId, PageLimit limit, VisitFilter filter) {
+        if (filter.from() != null && filter.to() != null && filter.from().isAfter(filter.to())) {
+            throw BusinessException.invalidField("from", "시작일은 종료일보다 늦을 수 없습니다.");
+        }
         customers.getOwnedVehicle(shopId, vehicleId);
 
         // LIMIT: 한 차량의 기록 전부를 읽어 메모리에서 묶는다. 차량당 기록은 수십~수백 건 이하 가정.
-        // 넘으면 visit_key 단위 집계 쿼리로 바꾼다.
+        // 넘으면 visit_key 단위 집계 쿼리로 바꾼다. 필터도 같은 한 번의 조회 결과를 거른다(조회 수 그대로).
         List<VisitGroup> visits = visitsNewestFirst(records.findByShopIdAndVehicleId(shopId, vehicleId));
-        long total = visits.size();
-        int totalPages = (int) ((total + limit.size() - 1) / limit.size());
-        long from = Math.min((long) limit.page() * limit.size(), total);
-        long to = Math.min(from + limit.size(), total);
+        // visitCount는 필터와 무관한 차량 전체 값(countVisits와 같은 규칙, chagok-docs#317 ⑳)
+        long visitCount = countShopVisits(visits);
+        List<VisitGroup> matched = visits.stream()
+            .filter(v -> filter.matchesDate(v.visitDate()))
+            .map(v -> filter.itemId() == null ? v : v.onlyItem(filter.itemId()))
+            .filter(v -> !v.rows().isEmpty())
+            .toList();
+        long recordCount = matched.stream().mapToLong(v -> v.rows().size()).sum();
+        // 범위 밖 쪽은 마지막 쪽 (P2-E5 공통 목록 규약 chagok-docs#335, 응답 page가 실제 쪽)
+        PageSlice<VisitGroup> slice = PageSlice.of(matched, limit);
+        return new VisitListResponse(toRefs(shopId, slice.items()), slice.page(), slice.size(), slice.totalElements(),
+            slice.totalPages(), visitCount, recordCount);
+    }
 
-        List<VisitRef> page = toRefs(shopId, visits.subList((int) from, (int) to));
-        return new VisitListResponse(page, limit.page(), limit.size(), total, totalPages);
+    /**
+     * API 55 방문 한 건 (chagok-docs#317 03-3, S-11). 응답은 11 {@code items[]} 한 줄과 같은 모양·같은 규칙(같은 묶음 계산·toRefs).
+     * 확인 순서: {@code visitKey} 형식 400 → 차량 소유 404(X2) → 그 차량에 그 방문이 없으면 404(같은 정비소 다른 차량 방문 포함).
+     * 방문 식별자가 P2-B1에서 {@code visit} 테이블로 옮겨지면 이 메서드 한 곳에서 조회·변환을 바꾼다.
+     */
+    public VisitRef getVisit(long shopId, long vehicleId, String visitKey) {
+        if (visitKey == null || !VISIT_KEY.matcher(visitKey).matches()) {
+            throw BusinessException.invalidField("visitKey", "방문 식별자 형식이 올바르지 않습니다.");
+        }
+        customers.getOwnedVehicle(shopId, vehicleId);
+        List<MaintenanceRecord> rows = records.findByShopIdAndVehicleIdAndVisitKey(shopId, vehicleId, visitKey);
+        if (rows.isEmpty()) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        return toRefs(shopId, List.of(VisitGroup.of(rows))).get(0);
+    }
+
+    /**
+     * API 83 방문에 쓴 부품 (chagok-docs#335 P2-E4 계약 2장, 사장·정비사). 확인 순서: {@code visitKey} 형식 400 → 차량 소유 404 →
+     * 그 차량에 그 방문이 없으면 404(같은 정비소 다른 차량 방문 포함, API 55와 같음) → 조회. 사용 부품이 없으면 빈 배열이다.
+     */
+    public VisitPartsResponse getVisitParts(long shopId, long vehicleId, String visitKey) {
+        requireVisitKeyFormat(visitKey);
+        customers.getOwnedVehicle(shopId, vehicleId);
+        if (records.findByShopIdAndVehicleIdAndVisitKey(shopId, vehicleId, visitKey).isEmpty()) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        return VisitPartsResponse.of(visitKey, partUsageReader.findUsage(shopId, visitKey));
+    }
+
+    /**
+     * API 84 방문의 사용 부품 전체 교체 (chagok-docs#335 P2-E4 계약 2·3장). 순서: 형식 400({@code @Valid}·{@code visitKey}·
+     * {@code parts[i]}의 출처·수량 형식·중복 — {@code part.api requireUsageFormat}) →
+     * 소유 404(차량, 다른 정비소 포함) + 익명화한 고객 차량 409(K22) → 방문 404(그 차량에 없는 방문, 다른 정비소 포함) →
+     * 권한({@link MaintenanceEditRule}, 403) → {@code part.api}의 교체(404 부품·400 EA 정수·400 사용 안 함 부품·409 재고 부족).
+     * 하나라도 어긋나면 사용 목록·재고·이동 이력이 모두 그대로다.
+     *
+     * <p>권한은 37과 같은 규칙을 <b>방문 단위</b>로 쓴다: 사장은 전부, 정비사는 그 방문의 기록 중 하나라도 본인 담당이고 방문일 기준
+     * 3일 이내(기준일은 방문 기록들의 {@code editPeriodBaseDate} 중 가장 늦은 날)일 때만. 같은 방문의 기록은 37 수정으로 담당이 서로 다를 수 있다.
+     * 같은 방문의 두 번째 84는 방문 기록 행의 잠금으로 순서를 맞춘다(H7). 정비 기록 삭제 API가 없어 사용 부품 보정은 이 API 하나다.
+     *
+     * <p><b>읽기 순서가 중요하다</b>: 이 트랜잭션의 첫 읽기는 잠금 읽기(차량·고객 {@code FOR UPDATE}, 방문 행 {@code FOR UPDATE})여야 한다.
+     * 일반 읽기가 먼저 오면 REPEATABLE READ 스냅샷이 잠금 대기 전에 잡혀, 기다렸다 들어온 두 번째 84가 첫 번째의 사용 목록을 못 보고
+     * 중복 차감한다. 그래서 방문 존재 확인도 잠금 읽기 하나로 한다(없는 방문이 익명화 고객 차량이면 404 대신 409가 나온다 — 허용).
+     */
+    @Transactional
+    public VisitPartsResponse replaceVisitParts(LoginStaff staff, long vehicleId, String visitKey, VisitPartsRequest request) {
+        long shopId = staff.shopId();
+        requireVisitKeyFormat(visitKey);
+        // 부품 입력 형식(출처·수량·중복) 400도 소유 404·권한 403보다 먼저 본다(계약 4장·08 0.1). DB를 읽지 않아 아래 잠금 순서와 무관하다
+        List<PartUsageInput> inputs = toPartInputs(request.parts());
+        partUsageWriter.requireUsageFormat(inputs);
+        // 익명화한 고객 차량의 방문 부품은 고치지 않는다(409, K22). 권한보다 먼저(37과 같은 순서). 차량 → 고객 순으로 잠근다.
+        // 다른 정비소·없는 차량은 여기서 404다. 이 트랜잭션의 첫 읽기가 잠금 읽기여야 한다(위 설명)
+        vehicleWriter.lockVehicleForRecordEdit(shopId, vehicleId);
+        // 같은 방문의 기록 행을 잠근 채로 읽어 동시에 같은 방문을 바꾸는 다른 84와 순서를 맞춘다 (H7)
+        List<MaintenanceRecord> visit = records.findByShopIdAndVisitKeyOrderByIdAsc(shopId, visitKey);
+        if (visit.isEmpty() || visit.stream().anyMatch(r -> r.getVehicleId() != vehicleId)) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+        boolean assignee = visit.stream().anyMatch(r -> r.getStaffId() == staff.staffId());
+        LocalDate baseDate = visit.stream().map(MaintenanceRecord::editPeriodBaseDate).max(Comparator.naturalOrder()).orElseThrow();
+        MaintenanceEditRule.requireAllowed(staff.isOwner(), assignee, LocalDate.now(clock), baseDate);
+
+        return VisitPartsResponse.of(visitKey, partUsageWriter.replaceUsage(shopId, staff.staffId(), vehicleId, visitKey,
+            inputs, PartUsageMode.VISIT_EDIT));
+    }
+
+    private static void requireVisitKeyFormat(String visitKey) {
+        if (visitKey == null || !VISIT_KEY.matcher(visitKey).matches()) {
+            throw BusinessException.invalidField("visitKey", "방문 식별자 형식이 올바르지 않습니다.");
+        }
     }
 
     @Override
@@ -395,11 +520,12 @@ public class MaintenanceService implements MaintenanceReader {
         Set<Long> ids = vehicleIds.stream().filter(Objects::nonNull).collect(Collectors.toSet());
         Map<Long, List<MaintenanceRecordRef>> result = new HashMap<>();
         ids.forEach(id -> result.put(id, new ArrayList<>()));
-        records.findByShopIdAndVehicleIdIn(shopId, ids).stream()
-            .sorted(Comparator.comparing(MaintenanceRecord::getRecordDate)
-                .thenComparing(MaintenanceRecord::getCreatedAt)
-                .thenComparing(MaintenanceRecord::getId))
-            .forEach(r -> result.get(r.getVehicleId()).add(toRecordRef(r)));
+        // 엔티티 대신 칸만 읽는다(#298). 정렬·변환은 엔티티로 읽던 때와 같다
+        records.findRowsByVehicleIds(shopId, ids).stream()
+            .sorted(Comparator.comparing(MaintenanceRecordRow::recordDate)
+                .thenComparing(MaintenanceRecordRow::createdAt)
+                .thenComparingLong(MaintenanceRecordRow::id))
+            .forEach(r -> result.get(r.vehicleId()).add(toRecordRef(r)));
         return result;
     }
 
@@ -415,17 +541,54 @@ public class MaintenanceService implements MaintenanceReader {
 
     @Override
     public long countVisits(long shopId, long vehicleId) {
-        // 외부 기록만 있는 방문은 세지 않는다 (05 POL-45)
         // LIMIT: listVisits와 같은 가정(차량당 기록 수십~수백 건 이하). 넘으면 visit_key 집계 쿼리로 바꾼다.
-        return visitsNewestFirst(records.findByShopIdAndVehicleId(shopId, vehicleId)).stream()
-            .filter(VisitGroup::hasShopRecord)
-            .count();
+        return countShopVisits(visitsNewestFirst(records.findByShopIdAndVehicleId(shopId, vehicleId)));
     }
 
-    private static MaintenanceRecordRef toRecordRef(MaintenanceRecord r) {
-        return new MaintenanceRecordRef(r.getId(), r.getVehicleId(), r.getServiceItemId(), r.getRecordDate(),
-            r.getMileage(), r.getRecordType().name(), r.getRecordType().resetsCycle(), r.getCreatedAt(), r.getMemo(),
-            r.getInspectResult());
+    /** 방문 횟수: 외부 기록만 있는 방문은 세지 않는다 (05 POL-45). 11 {@code visitCount}·17 {@code totalVisitCount}가 같이 쓴다. */
+    private static long countShopVisits(List<VisitGroup> visits) {
+        return visits.stream().filter(VisitGroup::hasShopRecord).count();
+    }
+
+    @Override
+    public List<RecordCount> countRecordsByItemAndType(long shopId, LocalDate from, LocalDate to) {
+        return records.countByItemAndType(shopId, from, to).stream()
+            .map(row -> new RecordCount(row.getItemId(), row.getType().name(), row.getCnt()))
+            .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean existsAnyRecord(long shopId, Collection<Long> vehicleIds) {
+        return !vehicleIds.isEmpty() && records.existsByShopIdAndVehicleIdIn(shopId, vehicleIds);
+    }
+
+    @Override
+    public Map<Long, List<LocalDate>> findVisitDates(long shopId, Collection<Long> vehicleIds) {
+        if (vehicleIds == null || vehicleIds.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> ids = vehicleIds.stream().filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, List<LocalDate>> result = new HashMap<>();
+        ids.forEach(id -> result.put(id, List.of()));
+        // 방문 판정은 countVisits의 VisitGroup과 같은 정의를 DB 집계로 한다(방문 한 건당 한 행, #298):
+        // 외부 기록만 있는 방문은 방문일이 null이라 뺀다(05 POL-45). 정렬은 visitsNewestFirst와 같다(방문일 → 저장 시각 → 마지막 기록 id, 모두 내림차순)
+        records.findVisitRows(shopId, ids, RecordType.EXTERNAL).stream()
+            .filter(v -> v.visitDate() != null)
+            .collect(Collectors.groupingBy(MaintenanceVisitRow::vehicleId))
+            .forEach((vehicleId, rows) -> result.put(vehicleId, rows.stream()
+                .sorted(Comparator.comparing(MaintenanceVisitRow::visitDate).reversed()
+                    .thenComparing(Comparator.comparing(MaintenanceVisitRow::savedAt).reversed())
+                    .thenComparing(Comparator.comparingLong(MaintenanceVisitRow::lastRecordId).reversed()))
+                .map(MaintenanceVisitRow::visitDate)
+                .toList()));
+        return result;
+    }
+
+    private static MaintenanceRecordRef toRecordRef(MaintenanceRecordRow r) {
+        return new MaintenanceRecordRef(r.id(), r.vehicleId(), r.serviceItemId(), r.recordDate(),
+            r.mileage(), r.recordType().name(), r.recordType().resetsCycle(), r.createdAt(), r.memo(),
+            r.inspectResult());
     }
 
     /** {@code visit_key}로 묶어 최신순: visitDate 내림차순, 같으면 나중에 저장한 방문 먼저 (08 11). */
@@ -453,7 +616,9 @@ public class MaintenanceService implements MaintenanceReader {
             .collect(Collectors.toSet());
         Map<Long, ItemRef> itemRefs = items.findItems(shopId, itemIds);
         Set<Long> recordIds = visits.stream().flatMap(v -> v.rows().stream())
-            .map(MaintenanceRecord::getId).collect(Collectors.toSet());
+            .map(MaintenanceRecord::getId).collect(Collectors.toCollection(HashSet::new));
+        // 묶음 이름의 기준(첫 기록)은 항목 필터로 rows에서 빠졌을 수 있어 따로 넣는다(03-2: 필터로 머리 값이 바뀌지 않게)
+        visits.forEach(v -> recordIds.add(v.firstRecordId()));
         // 수정 이력이 있는 기록(edited)과 그 기록의 처음 담당. 묶음의 staffName은 담당을 고쳐도 바뀌지 않게 처음 담당으로 정한다(08 11)
         Map<Long, Long> originalStaff = revisions.findOriginalStaff(shopId, recordIds).stream()
             .collect(Collectors.toMap(MaintenanceRecordRevisionRepository.OriginalStaff::getRecordId,
@@ -467,21 +632,33 @@ public class MaintenanceService implements MaintenanceReader {
         return visits.stream()
             .map(v -> new VisitRef(v.visitKey(), v.visitDate(), v.mileage(),
                 // 근거: staff_id는 NOT NULL FK라 항상 존재한다. 08 11의 staffName은 필수 문자열이라 방어용 "".
-                staffNames.getOrDefault(originalStaff.getOrDefault(v.rows().get(0).getId(), v.staffId()), ""),
+                staffNames.getOrDefault(originalStaff.getOrDefault(v.firstRecordId(), v.staffId()), ""),
                 v.rows().stream()
                     .map(r -> new VisitRef.VisitRecord(r.getId(), r.getServiceItemId(),
                         // 근거: (shop_id, service_item_id) 복합 FK로 항목은 항상 존재한다. ""는 방어용이다.
                         itemRefs.containsKey(r.getServiceItemId()) ? itemRefs.get(r.getServiceItemId()).name() : "",
                         r.getRecordType().name(), r.getRecordDate(), r.getMemo(),
+                        r.getSource(), r.getInspectResult(),
                         r.getVersion(), originalStaff.containsKey(r.getId()),
-                        new VisitRef.RecordStaff(r.getStaffId(), staffNames.getOrDefault(r.getStaffId(), ""))))
+                        new VisitRef.RecordStaff(r.getStaffId(), staffNames.getOrDefault(r.getStaffId(), "")), r.getMileage()))
                     .toList()))
             .toList();
     }
 
-    /** 같은 {@code visit_key}의 기록 묶음과 그 묶음의 파생 값. */
+    /**
+     * 같은 {@code visit_key}의 기록 묶음과 그 묶음의 파생 값. 파생 값(방문일·주행거리·담당·첫 기록)은 묶음 전체로 정하고,
+     * {@link #onlyItem}으로 기록을 걸러도 바뀌지 않는다(03-2).
+     */
     private record VisitGroup(String visitKey, List<MaintenanceRecord> rows, LocalDate visitDate, Integer mileage,
-                              LocalDateTime savedAt, long lastRecordId, long staffId, boolean hasShopRecord) {
+                              LocalDateTime savedAt, long lastRecordId, long staffId, boolean hasShopRecord,
+                              long firstRecordId) {
+
+        /** 그 항목 기록만 남긴 같은 묶음(머리 값은 그대로). 남는 기록이 없으면 rows가 빈 목록 */
+        VisitGroup onlyItem(long itemId) {
+            List<MaintenanceRecord> kept = rows.stream().filter(r -> r.getServiceItemId() == itemId).toList();
+            return new VisitGroup(visitKey, kept, visitDate, mileage, savedAt, lastRecordId, staffId, hasShopRecord,
+                firstRecordId);
+        }
 
         static VisitGroup of(List<MaintenanceRecord> group) {
             List<MaintenanceRecord> rows = group.stream()
@@ -495,7 +672,7 @@ public class MaintenanceService implements MaintenanceReader {
             LocalDateTime savedAt = rows.stream().map(MaintenanceRecord::getCreatedAt).max(Comparator.naturalOrder()).orElseThrow();
             long lastId = rows.get(rows.size() - 1).getId();
             return new VisitGroup(rows.get(0).getVisitKey(), rows, visitDate, mileage, savedAt, lastId,
-                rows.get(0).getStaffId(), !shopRows.isEmpty());
+                rows.get(0).getStaffId(), !shopRows.isEmpty(), rows.get(0).getId());
         }
     }
 }

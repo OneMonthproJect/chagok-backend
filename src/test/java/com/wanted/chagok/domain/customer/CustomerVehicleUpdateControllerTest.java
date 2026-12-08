@@ -19,6 +19,7 @@ import com.wanted.chagok.domain.customer.service.CustomerService;
 import com.wanted.chagok.global.auth.TestJwts;
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.config.JacksonConfig;
+import com.wanted.chagok.global.auth.TestAccountStatusConfig;
 import com.wanted.chagok.global.config.SecurityConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
@@ -41,7 +42,7 @@ import org.springframework.test.web.servlet.ResultActions;
  * {@code version} 비교·저장·격리(X12)는 {@link CustomerVehicleUpdateDbTest}.
  */
 @WebMvcTest({CustomerController.class, VehicleController.class})
-@Import({SecurityConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, TestAccountStatusConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class})
 @TestPropertySource(properties = "chagok.jwt.secret=" + CustomerVehicleUpdateControllerTest.SECRET)
 class CustomerVehicleUpdateControllerTest {
 
@@ -52,6 +53,7 @@ class CustomerVehicleUpdateControllerTest {
 
     @MockitoBean
     private CustomerService customerService;
+
 
     private String token(long shopId, String role) {
         return "Bearer " + TestJwts.sign(SECRET, TestJwts.staff(7, shopId, role, Instant.now().plusSeconds(3_600)));
@@ -72,7 +74,7 @@ class CustomerVehicleUpdateControllerTest {
     @Test
     @DisplayName("22: 토큰의 shopId·경로의 id·보낸 필드로 수정하고 08 예시 모양(바뀐 version 포함)으로 응답")
     void customer_returnsSpecShape() throws Exception {
-        when(customerService.updateCustomer(eq(1L), eq(1L), any(CustomerUpdateRequest.class)))
+        when(customerService.updateCustomer(eq(1L), eq(7L), eq(1L), any(CustomerUpdateRequest.class)))
             .thenReturn(new CustomerUpdateResponse(1, "김민수", "010-0000-0001", false, 1));
 
         patchCustomer("{\"version\":0,\"consent\":false}")
@@ -86,7 +88,7 @@ class CustomerVehicleUpdateControllerTest {
             .andExpect(jsonPath("$.data.version").value(1));
 
         ArgumentCaptor<CustomerUpdateRequest> sent = ArgumentCaptor.forClass(CustomerUpdateRequest.class);
-        verify(customerService).updateCustomer(eq(1L), eq(1L), sent.capture());
+        verify(customerService).updateCustomer(eq(1L), eq(7L), eq(1L), sent.capture());
         org.assertj.core.api.Assertions.assertThat(sent.getValue().version()).isZero();
         org.assertj.core.api.Assertions.assertThat(sent.getValue().name()).isNull();
         org.assertj.core.api.Assertions.assertThat(sent.getValue().consent()).isFalse();
@@ -122,12 +124,12 @@ class CustomerVehicleUpdateControllerTest {
     @Test
     @DisplayName("22: Service의 409 CONCURRENT_MODIFICATION·404 NOT_FOUND를 그대로 응답")
     void customer_passesThroughServiceErrors() throws Exception {
-        when(customerService.updateCustomer(eq(1L), eq(1L), any(CustomerUpdateRequest.class)))
+        when(customerService.updateCustomer(eq(1L), eq(7L), eq(1L), any(CustomerUpdateRequest.class)))
             .thenThrow(new BusinessException(ErrorCode.CONCURRENT_MODIFICATION));
         patchCustomer("{\"version\":0,\"consent\":false}").andExpect(status().isConflict())
             .andExpect(jsonPath("$.error.code").value("CONCURRENT_MODIFICATION"));
 
-        when(customerService.updateCustomer(eq(1L), eq(1L), any(CustomerUpdateRequest.class)))
+        when(customerService.updateCustomer(eq(1L), eq(7L), eq(1L), any(CustomerUpdateRequest.class)))
             .thenThrow(new BusinessException(ErrorCode.NOT_FOUND));
         patchCustomer("{\"version\":0,\"consent\":false}").andExpect(status().isNotFound())
             .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
@@ -143,7 +145,7 @@ class CustomerVehicleUpdateControllerTest {
             .content("{\"version\":0}")).andExpect(status().isForbidden());
         verifyNoInteractions(customerService);
 
-        when(customerService.updateCustomer(eq(1L), eq(1L), any(CustomerUpdateRequest.class)))
+        when(customerService.updateCustomer(eq(1L), eq(7L), eq(1L), any(CustomerUpdateRequest.class)))
             .thenReturn(new CustomerUpdateResponse(1, "김민수", "010-0000-0001", true, 0));
         mvc.perform(patch("/api/customers/1").header("Authorization", token(1, "MECHANIC"))
             .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}")).andExpect(status().isOk());

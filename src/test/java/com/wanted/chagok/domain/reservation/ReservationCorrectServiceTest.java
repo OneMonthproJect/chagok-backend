@@ -28,6 +28,7 @@ import com.wanted.chagok.global.auth.StaffRole;
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
+import com.wanted.chagok.domain.reservation.api.BusinessHoursForBooking;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -62,7 +63,7 @@ class ReservationCorrectServiceTest {
     private final ReservationRevisionRepository revisions = mock(ReservationRevisionRepository.class);
     private final ReservationService service = new ReservationService(repository, mock(ReservationItemRepository.class),
         revisions, mock(CustomerReader.class), mock(CustomerWriter.class), mock(ItemReader.class),
-        mock(StaffReader.class), clock);
+        mock(StaffReader.class), mock(BusinessHoursForBooking.class), null, clock);
 
     private Reservation existing(ReservationStatus status, LocalDateTime at, String memo) {
         Reservation r = Reservation.register(SHOP, 4L, at, false, memo, ASSIGNEE_ID, OWNER_ID);

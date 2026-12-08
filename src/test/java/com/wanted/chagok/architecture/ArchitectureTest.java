@@ -44,8 +44,10 @@ class ArchitectureTest {
         "account", new String[] {"shop"},
         "customer", new String[] {},
         "item", new String[] {},
-        "maintenance", new String[] {"customer", "item", "account"},
-        "reservation", new String[] {"customer", "item", "account"}, // account.api: 담당 정비사 검증 (CONVENTIONS 3장, D-51, #35)
+        "maintenance", new String[] {"customer", "item", "account", "part"}, // part.api: 방문에 쓴 부품·재고 반영 (API 12 parts·83·84, chagok-docs#335 E4 2차, #235)
+        "reservation", new String[] {"customer", "item", "account", "contact"}, // account.api: 담당 정비사 검증 (CONVENTIONS 3장, D-51, #35) · contact.api: 「예약함」 연락 → 예약 연결(P2-E2 3단계, FK reservation.contact_log_id 방향과 같음)
+        "contact", new String[] {"customer"}, // customer.api: 고객 소속 확인 (chagok-docs#263 결정 (a), #138)
+        "part", new String[] {"account", "customer"}, // account.api: 재고 이력의 직원 이름(FK stock_movement.staff_id), customer.api: 정비 사용 이력의 차량 번호(FK stock_movement.vehicle_id) (chagok-docs#335 E4, #235)
         "cycle", new String[] {}
     );
 
@@ -90,7 +92,7 @@ class ArchitectureTest {
 
     // cycle도 api(값 타입·ItemCycleCalculator)로만 부른다. cycle이 다른 것을 import하지 않는 쪽은 cycle은_순수_계산이다()가 따로 검사한다
     @ParameterizedTest(name = "{0} 도메인은 {0}.api로만 접근한다")
-    @ValueSource(strings = {"shop", "account", "customer", "item", "maintenance", "reservation", "cycle"})
+    @ValueSource(strings = {"shop", "account", "customer", "item", "maintenance", "reservation", "contact", "part", "cycle"})
     void 다른_도메인은_api로만(String domain) {
         String base = "..domain." + domain;
         requireClassesIn(base + "..");
@@ -101,7 +103,7 @@ class ArchitectureTest {
     }
 
     @ParameterizedTest(name = "{0} 도메인은 허용된 방향으로만 의존한다")
-    @ValueSource(strings = {"shop", "account", "customer", "item", "maintenance", "reservation", "cycle"})
+    @ValueSource(strings = {"shop", "account", "customer", "item", "maintenance", "reservation", "contact", "part", "cycle"})
     void 도메인_의존_방향(String domain) {
         String base = "..domain." + domain;
         requireClassesIn(base + "..");
@@ -136,6 +138,21 @@ class ArchitectureTest {
                 resideInAPackage(DOMAIN_ROOT).and(not(resideInAPackage("..domain.cycle..")))
                     .or(resideInAnyPackage("org.springframework..", "jakarta.persistence..")))
             .because("cycle은 값을 받아 값을 돌려주는 순수 계산이다 (CONVENTIONS 3장)")
+            .check(classes);
+    }
+
+    /**
+     * 도메인 사이 계약(Port)인 {@code api}는 값(record·enum·인터페이스)만 주고받는다. {@code api}가 Entity·Repository를 쓰면 다른 도메인이
+     * api를 거쳐 Entity를 받게 되어(지연 로딩·변경 감지까지 같이 넘어감) "다른 도메인은 ID 참조 + api"가 무너진다. 지금 위반은 0이고, 이 규칙은
+     * 그 상태를 지킨다 (#298, CONVENTIONS 1장 1번·3장).
+     */
+    @Test
+    void api는_Entity와_Repository를_쓰지_않는다() {
+        requireClassesIn("..domain.*.api..");
+        noClasses().that().resideInAPackage("..domain.*.api..")
+            .should().dependOnClassesThat().areAnnotatedWith("jakarta.persistence.Entity")
+            .orShould().dependOnClassesThat().haveSimpleNameEndingWith("Repository")
+            .because("api는 도메인 사이 계약이라 값만 주고받는다 — Entity를 넘기면 다른 도메인이 영속성 상태까지 알게 된다 (CONVENTIONS 1장 1번)")
             .check(classes);
     }
 

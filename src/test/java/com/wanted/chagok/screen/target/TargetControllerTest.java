@@ -15,6 +15,8 @@ import com.wanted.chagok.global.auth.StaffRole;
 import com.wanted.chagok.global.error.GlobalExceptionHandler;
 import com.wanted.chagok.screen.target.controller.TargetController;
 import com.wanted.chagok.screen.target.dto.TargetListResponse;
+import com.wanted.chagok.screen.target.dto.MessageDraftResponse;
+import com.wanted.chagok.screen.target.service.MessageDraftService;
 import com.wanted.chagok.screen.target.service.TargetService;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -39,7 +41,9 @@ class TargetControllerTest {
 
     private final TargetService service = mock(TargetService.class);
 
-    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new TargetController(service))
+    private final MessageDraftService draftService = mock(MessageDraftService.class);
+
+    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new TargetController(service, draftService, new com.wanted.chagok.global.web.ShopResponseCache(0, 1, java.time.Clock.systemUTC())))
         .setControllerAdvice(new GlobalExceptionHandler())
         .setCustomArgumentResolvers(new HandlerMethodArgumentResolver() {
             @Override
@@ -63,11 +67,11 @@ class TargetControllerTest {
                 List.of(new TargetListResponse.TargetItem(1L, "엔진오일", ItemStatus.DUE,
                     LocalDate.of(2026, 11, 14), LocalDate.of(2026, 5, 14),
                     new CycleNote(LocalDate.of(2026, 10, 24), "다음에 하겠다고 함"), null)),
-                new TargetListResponse.ActiveReservation(3L, LocalDateTime.of(2026, 11, 26, 10, 0))),
+                new TargetListResponse.ActiveReservation(3L, LocalDateTime.of(2026, 11, 26, 10, 0)), LocalDate.of(2026, 11, 20)),
             new TargetListResponse.Item(1L, "김민수", "010-0000-0001", 1L, "12가0001",
                 List.of(new TargetListResponse.TargetItem(1L, "엔진오일", ItemStatus.DUE,
                     LocalDate.of(2026, 11, 17), LocalDate.of(2026, 5, 17), null, null)),
-                null))));
+                null, null))));
 
         mvc.perform(get("/api/targets"))
             .andExpect(status().isOk())
@@ -79,6 +83,8 @@ class TargetControllerTest {
             .andExpect(jsonPath("$.data.items[0].phone").value("010-0000-0002"))
             .andExpect(jsonPath("$.data.items[0].vehicleId").value(2))
             .andExpect(jsonPath("$.data.items[0].plateNumber").value("34나0002"))
+            .andExpect(jsonPath("$.data.items[0].contactedAt").value("2026-11-20"))
+            .andExpect(jsonPath("$.data.items[1].contactedAt").value(org.hamcrest.Matchers.nullValue()))
             .andExpect(jsonPath("$.data.items[0].targetItems[0].itemId").value(1))
             .andExpect(jsonPath("$.data.items[0].targetItems[0].name").value("엔진오일"))
             .andExpect(jsonPath("$.data.items[0].targetItems[0].status").value("DUE"))
@@ -105,5 +111,33 @@ class TargetControllerTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.items").isArray())
             .andExpect(jsonPath("$.data.items.length()").value(0));
+    }
+
+    @Test
+    @DisplayName("28 문자 초안: 08 응답 모양 {customerId, phone, text}, 정비소는 토큰의 값(3)")
+    void messageDraft() throws Exception {
+        when(draftService.draft(3L, 2L)).thenReturn(new MessageDraftResponse(2L, "010-0000-0002", "[차곡카센터] 이영희님, 안녕하세요."));
+
+        mvc.perform(get("/api/targets/2/message-draft"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.customerId").value(2))
+            .andExpect(jsonPath("$.data.phone").value("010-0000-0002"))
+            .andExpect(jsonPath("$.data.text").value("[차곡카센터] 이영희님, 안녕하세요."))
+            .andExpect(jsonPath("$.error").isEmpty());
+        org.mockito.Mockito.verify(draftService).draft(3L, 2L);
+    }
+
+    @Test
+    @DisplayName("28 동의하지 않은·다른 정비소 고객 → 404 NOT_FOUND, 고객 id가 숫자가 아니면 400 INVALID_INPUT")
+    void messageDraftErrors() throws Exception {
+        when(draftService.draft(3L, 9L)).thenThrow(new com.wanted.chagok.global.error.BusinessException(com.wanted.chagok.global.error.ErrorCode.NOT_FOUND));
+
+        mvc.perform(get("/api/targets/9/message-draft"))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+        mvc.perform(get("/api/targets/abc/message-draft"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"));
     }
 }

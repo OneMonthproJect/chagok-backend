@@ -20,7 +20,8 @@ case "$DB_NAME" in
 esac
 
 # 실행할 문장이 있는지 (주석·빈 줄만이면 아직 작성 전)
-if ! grep -Ev '^\s*(--.*)?$' "$SEED_FILE" | grep -q .; then
+# 파이프로 grep을 두 번 잇지 않는다 — 뒤 grep -q가 먼저 끝나면 앞 grep이 SIGPIPE(141)로 끝나 pipefail이 「비어 있음」으로 오판한다(#310)
+if ! grep -qEv '^\s*(--.*)?$' "$SEED_FILE"; then
   fail "demo_seed.sql이 아직 비어 있습니다 (ERD 확정 뒤 DB 담당자가 작성)"
 fi
 # 데이터를 지우거나 구조를 바꾸는 문장은 허용하지 않는다

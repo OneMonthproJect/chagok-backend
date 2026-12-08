@@ -1,8 +1,10 @@
 package com.wanted.chagok.domain.reservation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -23,6 +25,7 @@ import com.wanted.chagok.domain.reservation.service.ReservationService;
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
+import com.wanted.chagok.domain.reservation.api.BusinessHoursForBooking;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -69,7 +72,7 @@ class ReservationServiceTest {
     private StaffReader staffReader;
 
     private ReservationService service() {
-        return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, clock);
+        return new ReservationService(repository, itemRepository, revisionRepository, customerReader, customerWriter, itemReader, staffReader, mock(BusinessHoursForBooking.class), null, clock);
     }
 
     private static Reservation reservation(long id, long shopId, long vehicleId, LocalDateTime at,
@@ -167,5 +170,27 @@ class ReservationServiceTest {
         assertThat(active).containsOnlyKeys(4L, 8L);
         assertThat(active.get(4L)).isEqualTo(new ReservationRef(5L, 4L, LocalDateTime.of(2026, 11, 26, 10, 0)));
         assertThat(active.get(8L)).isEqualTo(new ReservationRef(7L, 8L, LocalDateTime.of(2026, 11, 24, 9, 0)));
+    }
+
+    // ---- ReservationReader.findKeysBookedSince (57·58 R3 공용) ----
+
+    @Test
+    @DisplayName("연락 뒤 예약 확인: 유효 예약이 있거나 연락 시각 뒤 등록된 예약이 있는 묶음 키만, 연락 전 등록·차량 없음은 아님")
+    void keysBookedSince() {
+        LocalDateTime contacted = LocalDateTime.of(2026, 11, 20, 10, 0);
+        Reservation active = reservation(5, 3, 4, LocalDateTime.of(2026, 11, 26, 10, 0), ReservationStatus.RESERVED, 0);
+        ReflectionTestUtils.setField(active, "createdAt", contacted.minusDays(3));
+        when(repository.findByVehiclesAndStatusFrom(any(), any(), any(), any())).thenReturn(List.of(active));
+        Reservation after = reservation(6, 3, 8, LocalDateTime.of(2026, 11, 22, 10, 0), ReservationStatus.COMPLETED, 0);
+        Reservation before = reservation(7, 3, 12, LocalDateTime.of(2026, 11, 21, 10, 0), ReservationStatus.COMPLETED, 0);
+        ReflectionTestUtils.setField(after, "createdAt", contacted.plusMinutes(1));
+        ReflectionTestUtils.setField(before, "createdAt", contacted.minusMinutes(1));
+        when(repository.findAllByVehicles(eq(3L), any())).thenReturn(List.of(active, after, before));
+
+        Set<Long> booked = service().findKeysBookedSince(3L,
+            Map.of(100L, contacted, 200L, contacted, 300L, contacted, 400L, contacted),
+            Map.of(100L, List.of(4L), 200L, List.of(8L), 300L, List.of(12L), 400L, List.of()));
+
+        assertThat(booked).containsExactlyInAnyOrder(100L, 200L);
     }
 }

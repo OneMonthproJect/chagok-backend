@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 import com.wanted.chagok.domain.customer.entity.Vehicle;
+import com.wanted.chagok.domain.customer.repository.CustomerConsentHistoryRepository;
 import com.wanted.chagok.domain.customer.repository.CustomerRepository;
 import com.wanted.chagok.domain.customer.repository.VehicleRepository;
 import com.wanted.chagok.domain.customer.service.CustomerService;
@@ -36,10 +37,13 @@ class CustomerWriterTest {
     @Mock
     private VehicleRepository vehicles;
 
+    @Mock
+    private CustomerConsentHistoryRepository consentHistories;
+
     private final Clock clock = Clock.fixed(Instant.parse("2026-11-25T03:00:00Z"), ZoneId.of("Asia/Seoul"));
 
     private CustomerService service() {
-        return new CustomerService(customers, vehicles, clock);
+        return new CustomerService(customers, vehicles, consentHistories, clock);
     }
 
     private Vehicle owned(Integer year, Integer mileage) {

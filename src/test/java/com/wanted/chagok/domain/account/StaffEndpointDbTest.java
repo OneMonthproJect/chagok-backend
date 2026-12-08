@@ -54,6 +54,8 @@ class StaffEndpointDbTest {
         ownerA = insertStaff(shopA, "ea_" + suffix, "박사장", "OWNER");
         mechanicA = insertStaff(shopA, "ma_" + suffix, "김정비", "MECHANIC");
         staffB = insertStaff(shopB, "mb_" + suffix, "타정비소사람", "MECHANIC");
+        com.wanted.chagok.global.auth.TestTermsAgreement.agreeAllOwners(jdbc);
+        com.wanted.chagok.global.auth.TestShopProfile.completeAll(jdbc);
     }
 
     private String token(long staffId, long shopId, String role) {

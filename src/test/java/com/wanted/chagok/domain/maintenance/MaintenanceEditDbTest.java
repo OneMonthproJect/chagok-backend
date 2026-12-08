@@ -59,6 +59,7 @@ class MaintenanceEditDbTest {
     private long mechanicA;
     private long mechanicA2;
     private long ownerB;
+    private long customerA;
     private long vehicleA;
     private long oil;
     private long filter;
@@ -73,7 +74,7 @@ class MaintenanceEditDbTest {
         mechanicA = insertStaff(shopA, "a-mech", "김정비", "MECHANIC");
         mechanicA2 = insertStaff(shopA, "a-mech2", "이정비", "MECHANIC");
         ownerB = insertStaff(shopB, "b-owner", "최사장", "OWNER");
-        long customerA = insertCustomer(shopA, "김민수", "010-0000-0001");
+        customerA = insertCustomer(shopA, "김민수", "010-0000-0001");
         vehicleA = insertVehicle(shopA, customerA, "12가0001", 2018, 50_000);
         oil = insertItem(shopA, "ENGINE_OIL", "엔진오일", 1);
         filter = insertItem(shopA, "AIR_CLEANER", "에어클리너", 2);
@@ -91,7 +92,7 @@ class MaintenanceEditDbTest {
     private long savedRecord() {
         service.saveVisit(shopA, mechanicA, vehicleA, new VisitSaveRequest(today.minusDays(1), 50_000, null, null,
             List.of(new RecordInput(oil, RecordType.REPLACE, null, null, null, null),
-                new RecordInput(filter, RecordType.INSPECT, null, null, null, null))));
+                new RecordInput(filter, RecordType.INSPECT, null, null, null, null)), null));
         em.flush();
         em.clear();
         return jdbc.queryForObject("SELECT id FROM maintenance_record WHERE vehicle_id = ? AND service_item_id = ?",
@@ -102,8 +103,78 @@ class MaintenanceEditDbTest {
         return new RecordEditRequest(version, null, null, null, null, null, memo, null, reason);
     }
 
+    /** 익명화 상태로 바꾼다(07 3.4 CHECK: status·anonymized_at을 함께). 49 경로 대신 행만 바꿔 K22 조건을 만든다 */
+    private void anonymizeCustomerA() {
+        jdbc.update("UPDATE customer SET status = 'ANONYMIZED', anonymized_at = NOW(), name = '(삭제된 고객)', phone = '', consent = FALSE WHERE id = ?", customerA);
+    }
+
+    private long revisionCount(long recordId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM maintenance_record_revision WHERE record_id = ?", Long.class, recordId);
+    }
+
     private int versionOf(long recordId) {
         return jdbc.queryForObject("SELECT version FROM maintenance_record WHERE id = ?", Integer.class, recordId);
+    }
+
+    @Test
+    @DisplayName("K22: 익명화한 고객 차량의 기록 수정은 409 INVALID_STATUS_TRANSITION, 기록·version·이력 그대로 (chagok-docs#305)")
+    void edit_anonymizedCustomer_rejected() {
+        long recordId = savedRecord();
+        anonymizeCustomerA();
+
+        assertThatThrownBy(() -> service.editRecord(owner(), recordId, memo(0, "되살림", null)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_STATUS_TRANSITION));
+        assertThat(versionOf(recordId)).isZero();
+        assertThat(revisionCount(recordId)).isZero();
+        assertThat(jdbc.queryForObject("SELECT memo FROM maintenance_record WHERE id = ?", String.class, recordId)).isNull();
+    }
+
+    @Test
+    @DisplayName("K22: 익명화 확인이 version·권한보다 먼저 — 낡은 version이어도, 담당 정비사여도 409 INVALID_STATUS_TRANSITION")
+    void edit_anonymizedCustomer_checkedBeforeVersionAndPermission() {
+        long recordId = savedRecord();
+        anonymizeCustomerA();
+
+        assertThatThrownBy(() -> service.editRecord(owner(), recordId, memo(7, "낡은 화면", null)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_STATUS_TRANSITION));
+        assertThatThrownBy(() -> service.editRecord(mechanic(), recordId, memo(0, "담당 정비사", null)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_STATUS_TRANSITION));
+        assertThat(revisionCount(recordId)).isZero();
+    }
+
+    @Test
+    @DisplayName("K22: 원래 403인 요청(담당이 아닌 정비사)도 익명화 뒤에는 409 — 익명화 확인이 권한보다 먼저. 다른 정비소 사장은 익명화 뒤에도 404(X14, 소유 확인이 먼저)")
+    void edit_anonymizedCustomer_checkedBeforePermission_ownershipFirst() {
+        long recordId = savedRecord();
+        LoginStaff notAssignee = new LoginStaff(mechanicA2, shopA, StaffRole.MECHANIC);
+        LoginStaff otherShopOwner = new LoginStaff(ownerB, shopB, StaffRole.OWNER);
+
+        // 익명화 전: 담당이 아닌 정비사는 403 (이 요청이 원래 권한에서 막힌다는 대조)
+        assertThatThrownBy(() -> service.editRecord(notAssignee, recordId, memo(0, "남의 기록", null)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.FORBIDDEN));
+
+        anonymizeCustomerA();
+        em.clear(); // 첫 호출이 영속성 컨텍스트에 올린 낡은 고객(ACTIVE)을 비운다 — 다음 잠금 읽기가 DB의 익명화 상태를 보게
+
+        assertThatThrownBy(() -> service.editRecord(notAssignee, recordId, memo(0, "남의 기록", null)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_STATUS_TRANSITION));
+        assertThatThrownBy(() -> service.editRecord(otherShopOwner, recordId, memo(0, "남의 정비소", null)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+        assertThat(versionOf(recordId)).isZero();
+        assertThat(revisionCount(recordId)).isZero();
+    }
+
+    @Test
+    @DisplayName("K22: 비활성 고객 차량의 기록은 그대로 고칠 수 있다(익명화만 막는다)")
+    void edit_inactiveCustomer_allowed() {
+        long recordId = savedRecord();
+        jdbc.update("UPDATE customer SET status = 'INACTIVE' WHERE id = ?", customerA);
+
+        RecordEditResponse res = service.editRecord(owner(), recordId, memo(0, "비활성 고객 메모", null));
+        em.flush();
+
+        assertThat(res.version()).isEqualTo(1);
+        assertThat(revisionCount(recordId)).isEqualTo(1L);
     }
 
     @Test

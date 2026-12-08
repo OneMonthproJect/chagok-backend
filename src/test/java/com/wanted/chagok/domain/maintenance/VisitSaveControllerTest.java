@@ -19,6 +19,7 @@ import com.wanted.chagok.domain.maintenance.service.MaintenanceService;
 import com.wanted.chagok.global.auth.TestJwts;
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.config.JacksonConfig;
+import com.wanted.chagok.global.auth.TestAccountStatusConfig;
 import com.wanted.chagok.global.config.SecurityConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
@@ -41,7 +42,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * 정비소 격리(X5)·저장 정합성은 {@code MaintenanceSaveDbTest}·{@code MaintenanceSaveRollbackDbTest}.
  */
 @WebMvcTest(VisitSaveController.class)
-@Import({SecurityConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, TestAccountStatusConfig.class, ClockConfig.class, JacksonConfig.class, GlobalExceptionHandler.class})
 @TestPropertySource(properties = "chagok.jwt.secret=" + VisitSaveControllerTest.SECRET)
 class VisitSaveControllerTest {
 
@@ -199,5 +200,28 @@ class VisitSaveControllerTest {
             .thenReturn(new VisitSaveResponse(4, "k", 2));
         save("4", VALID, token(7, 1, "OWNER")).andExpect(status().isOk());
         save("4", VALID, token(8, 1, "MECHANIC")).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("12 records는 20개까지, 21개는 400 INVALID_INPUT + fieldErrors records이고 service를 부르지 않음 (D-84, 08 0.1 입력 상한)")
+    void save_recordsCountLimit() throws Exception {
+        when(maintenanceService.saveVisit(anyLong(), anyLong(), anyLong(), any(VisitSaveRequest.class)))
+            .thenReturn(new VisitSaveResponse(4, "3f1c2b9e-0000-4000-8000-000000000012", 20));
+
+        save("4", visitWithRecords(20), token(7, 1, "OWNER")).andExpect(status().isOk());
+        save("4", visitWithRecords(21), token(7, 1, "OWNER"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error.code").value("INVALID_INPUT"))
+            .andExpect(jsonPath("$.error.fieldErrors[0].field").value("records"));
+
+        org.mockito.Mockito.verify(maintenanceService, org.mockito.Mockito.times(1))
+            .saveVisit(anyLong(), anyLong(), anyLong(), any(VisitSaveRequest.class));
+    }
+
+    private static String visitWithRecords(int count) {
+        String records = java.util.stream.IntStream.rangeClosed(1, count)
+            .mapToObj(i -> "{\"itemId\": " + i + ", \"type\": \"INSPECT\"}")
+            .collect(java.util.stream.Collectors.joining(","));
+        return "{\"visitDate\": \"2026-11-24\", \"mileage\": 55000, \"records\": [" + records + "]}";
     }
 }

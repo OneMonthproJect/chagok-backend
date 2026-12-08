@@ -31,6 +31,7 @@ import com.wanted.chagok.global.auth.StaffRole;
 import com.wanted.chagok.global.config.ClockConfig;
 import com.wanted.chagok.global.error.BusinessException;
 import com.wanted.chagok.global.error.ErrorCode;
+import com.wanted.chagok.domain.reservation.api.BusinessHoursForBooking;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -67,7 +68,7 @@ class ReservationReassignServiceTest {
     private final ReservationRevisionRepository revisions = mock(ReservationRevisionRepository.class);
     private final StaffReader staffReader = mock(StaffReader.class);
     private final ReservationService service = new ReservationService(repository, mock(ReservationItemRepository.class),
-        revisions, mock(CustomerReader.class), mock(CustomerWriter.class), mock(ItemReader.class), staffReader, clock);
+        revisions, mock(CustomerReader.class), mock(CustomerWriter.class), mock(ItemReader.class), staffReader, mock(BusinessHoursForBooking.class), null, clock);
 
     private Reservation existing(LocalDateTime at, ReservationStatus status) {
         Reservation r = Reservation.register(SHOP, VEHICLE, at, false, "기존 메모", OWNER_ID, OWNER_ID);
@@ -76,6 +77,10 @@ class ReservationReassignServiceTest {
         ReflectionTestUtils.setField(r, "version", 0);
         when(repository.findByIdAndShopId(RES_ID, SHOP)).thenReturn(Optional.of(r));
         when(staffReader.findAssignees(SHOP)).thenReturn(List.of(
+            new AssigneeRef(OWNER_ID, "박사장", StaffRole.OWNER, 0),
+            new AssigneeRef(MECHANIC_ID, "김정비", StaffRole.MECHANIC, 1),
+            new AssigneeRef(THIRD_ID, "이정비", StaffRole.MECHANIC, 2)));
+        when(staffReader.findAssigneesIncludingInactive(SHOP)).thenReturn(List.of(
             new AssigneeRef(OWNER_ID, "박사장", StaffRole.OWNER, 0),
             new AssigneeRef(MECHANIC_ID, "김정비", StaffRole.MECHANIC, 1),
             new AssigneeRef(THIRD_ID, "이정비", StaffRole.MECHANIC, 2)));
@@ -230,6 +235,79 @@ class ReservationReassignServiceTest {
         verify(revisions, never()).save(any());
     }
 
+    /** 담당 정비사가 비활성이 된 예약: 활성 후보 목록(36)에는 없고 전체 목록에는 있다 (chagok-backend#276) */
+    private Reservation assignedToInactiveMechanic(LocalDateTime at) {
+        Reservation r = existing(at, ReservationStatus.RESERVED);
+        ReflectionTestUtils.setField(r, "assigneeStaffId", MECHANIC_ID);
+        when(staffReader.findAssignees(SHOP)).thenReturn(List.of(
+            new AssigneeRef(OWNER_ID, "박사장", StaffRole.OWNER, 0),
+            new AssigneeRef(THIRD_ID, "이정비", StaffRole.MECHANIC, 2)));
+        return r;
+    }
+
+    @Test
+    @DisplayName("담당이 비활성이어도 같은 assigneeId에 메모 변경을 함께 보내면 재배정이 아니라서 메모만 바뀐다 (08 19, #276)")
+    void sameInactiveAssigneeWithMemoChange() {
+        Reservation r = assignedToInactiveMechanic(LocalDateTime.of(2026, 11, 25, 10, 0));
+        ReservationUpdateRequest request = new ReservationUpdateRequest(0, null,
+            new ReservationCreateRequest.Purpose(null, null, "새 메모"), MECHANIC_ID, null);
+
+        service.update(OWNER, RES_ID, request);
+
+        assertThat(r.getPurposeMemo()).isEqualTo("새 메모");
+        assertThat(r.getAssigneeStaffId()).isEqualTo(MECHANIC_ID);
+        verify(repository).saveAndFlush(r);
+        verify(revisions, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("담당이 비활성이고 같은 assigneeId만 보내면 400이 아니라 「바뀐 항목이 없습니다」(assigneeId, R14), 저장·이력 없음")
+    void sameInactiveAssigneeOnlyIsNothingToChange() {
+        Reservation r = assignedToInactiveMechanic(LocalDateTime.of(2026, 11, 25, 10, 0));
+
+        assertThatThrownBy(() -> service.update(OWNER, RES_ID, reassign(MECHANIC_ID, null)))
+            .isInstanceOfSatisfying(BusinessException.class, e -> {
+                assertThat(e.code()).isEqualTo(ErrorCode.INVALID_INPUT);
+                assertThat(e.fieldErrors()).extracting("field").containsExactly("assigneeId");
+                assertThat(e.fieldErrors()).extracting("reason").containsExactly("바뀐 항목이 없습니다. 지금 담당과 같습니다.");
+            });
+
+        assertNothingSaved(r, MECHANIC_ID);
+    }
+
+    @Test
+    @DisplayName("직원 id가 Long 캐시 범위(127)를 넘어도 같은 값은 같은 값이다 — 참조가 아니라 값으로 비교한다")
+    void sameAssigneeComparesByValueForLargeIds() {
+        long bigId = 5_000L;
+        Reservation r = existing(LocalDateTime.of(2026, 11, 25, 10, 0), ReservationStatus.RESERVED);
+        ReflectionTestUtils.setField(r, "assigneeStaffId", bigId);
+        // 담당(5000)이 비활성이라 활성 후보에 없다
+        when(staffReader.findAssignees(SHOP)).thenReturn(List.of(new AssigneeRef(OWNER_ID, "박사장", StaffRole.OWNER, 0)));
+        // 응답에 담당 이름을 싣는 전체 목록에는 있다
+        when(staffReader.findAssigneesIncludingInactive(SHOP)).thenReturn(List.of(
+            new AssigneeRef(OWNER_ID, "박사장", StaffRole.OWNER, 0), new AssigneeRef(bigId, "최정비", StaffRole.MECHANIC, 3)));
+        ReservationUpdateRequest request = new ReservationUpdateRequest(0, null,
+            new ReservationCreateRequest.Purpose(null, null, "새 메모"), Long.valueOf(bigId), null);
+
+        service.update(OWNER, RES_ID, request);
+
+        assertThat(r.getPurposeMemo()).isEqualTo("새 메모");
+        assertThat(r.getAssigneeStaffId()).isEqualTo(bigId);
+        verify(revisions, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("비활성 직원으로 재배정하면 지금 담당이 아니므로 여전히 400 assigneeId (X13)")
+    void reassignToAnotherInactiveStaffStillFails() {
+        Reservation r = assignedToInactiveMechanic(LocalDateTime.of(2026, 11, 25, 10, 0));
+        // 이정비도 비활성 — 전체 목록에는 있지만 활성 후보에는 없다
+        when(staffReader.findAssignees(SHOP)).thenReturn(List.of(new AssigneeRef(OWNER_ID, "박사장", StaffRole.OWNER, 0)));
+
+        assertInvalidInput(() -> service.update(OWNER, RES_ID, reassign(THIRD_ID, null)), "assigneeId");
+
+        assertNothingSaved(r, MECHANIC_ID);
+    }
+
     @Test
     @DisplayName("X13 이 정비소 직원이 아닌 assigneeId → 400 INVALID_INPUT(assigneeId), 마감·충돌 판정보다 먼저, 저장 없음")
     void assigneeOfAnotherShop() {
@@ -238,7 +316,7 @@ class ReservationReassignServiceTest {
         assertInvalidInput(() -> service.update(MECHANIC, RES_ID, reassign(OTHER_SHOP_STAFF, "사유")), "assigneeId");
 
         assertNothingSaved(r, OWNER_ID);
-        verify(repository, never()).findSlotConflicts(anyLong(), anyLong(), any(), any());
+        verify(repository, never()).findSlotCandidates(anyLong(), anyLong(), any(), any(), any());
     }
 
     @Test
@@ -247,7 +325,7 @@ class ReservationReassignServiceTest {
         Reservation r = tomorrow();
         Reservation busy = Reservation.register(SHOP, 6L, r.getReservedAt(), false, null, MECHANIC_ID, OWNER_ID);
         ReflectionTestUtils.setField(busy, "id", 77L);
-        when(repository.findSlotConflicts(eq(SHOP), eq(MECHANIC_ID), eq(r.getReservedAt()), any())).thenReturn(List.of(busy));
+        when(repository.findSlotCandidates(eq(SHOP), eq(MECHANIC_ID), eq(r.getReservedAt().minusMinutes(90)), eq(r.getReservedAt().plusMinutes(30)), any())).thenReturn(List.of(busy));
 
         assertThatThrownBy(() -> service.update(OWNER, RES_ID, reassign(MECHANIC_ID, null)))
             .isInstanceOfSatisfying(BusinessException.class, e -> {
@@ -266,7 +344,7 @@ class ReservationReassignServiceTest {
 
         service.update(OWNER, RES_ID, new ReservationUpdateRequest(0, newTime, null, THIRD_ID, null));
 
-        verify(repository).findSlotConflicts(eq(SHOP), eq(THIRD_ID), eq(newTime), any());
+        verify(repository).findSlotCandidates(eq(SHOP), eq(THIRD_ID), eq(newTime.minusMinutes(90)), eq(newTime.plusMinutes(30)), any());
     }
 
     @Test
@@ -279,6 +357,6 @@ class ReservationReassignServiceTest {
 
         verify(repository).saveAndFlush(r);
         verify(revisions, never()).save(any());
-        verify(repository, never()).findSlotConflicts(anyLong(), anyLong(), any(), any());
+        verify(repository, never()).findSlotCandidates(anyLong(), anyLong(), any(), any(), any());
     }
 }

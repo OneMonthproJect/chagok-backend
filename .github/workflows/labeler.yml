@@ -1,12 +1,17 @@
 name: labeler
+# PR에 경로·브랜치 라벨 자동 부착 (규칙은 .github/labeler.yml)
+# 2026-12-02부터 GitHub이 공개 레포의 pull_request_target을 기본 차단해 pull_request로 바꿨다.
+# 같은 레포 브랜치 PR은 아래 permissions대로 쓰기 토큰을 받는다. 포크 PR은 읽기 토큰뿐이라 건너뛰고,
+# 필요하면 권한자가 라벨을 손으로 붙인다. 코드 checkout·실행은 하지 않는다(D-97 S3 최소 권한).
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 permissions:
   contents: read
   pull-requests: write
 jobs:
   label:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/labeler@v5

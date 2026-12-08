@@ -58,13 +58,33 @@ class ApiResponseJsonTest {
     }
 
     @Test
-    @DisplayName("ErrorCode = 08 0.3 P0-핵심 11개 + P0-나머지 3개, HTTP 상태 1:1 (P1 코드는 아직 없다)")
+    @DisplayName("ErrorCode = 08 0.3 P0-핵심 11개 + P0-나머지 3개 + P1 7개(#142) + P2-E4 1개(chagok-docs#335) + D-97 1개(chagok-docs#319) + P2-E1 2개(chagok-docs#335), HTTP 상태 1:1")
     void errorCodesMatchSpec() {
         assertThat(ErrorCode.values()).extracting(c -> c.name() + ":" + c.status().value()).containsExactly(
             "AUTH_REQUIRED:401", "LOGIN_FAILED:401", "FORBIDDEN:403", "NOT_FOUND:404", "INVALID_INPUT:400",
             "RESERVATION_PAST_DATE:400", "RESERVATION_ACTIVE_EXISTS:409", "INVALID_STATUS_TRANSITION:409",
             "CONFLICT:409", "CONCURRENT_MODIFICATION:409", "INTERNAL_ERROR:500",
-            "MECHANIC_SLOT_CONFLICT:409", "ASSIGNEE_CHANGE_CLOSED:409", "EDIT_PERIOD_EXPIRED:403");
+            "MECHANIC_SLOT_CONFLICT:409", "ASSIGNEE_CHANGE_CLOSED:409", "EDIT_PERIOD_EXPIRED:403",
+            "SHOP_SUSPENDED:403", "PASSWORD_CHANGE_REQUIRED:403", "TERMS_AGREEMENT_REQUIRED:403",
+            "HAS_ACTIVE_RESERVATION:409", "HAS_HISTORY:409", "RETENTION_NOT_REACHED:409", "ACCOUNT_INACTIVE:403",
+            "INSUFFICIENT_STOCK:409", "LOGIN_TOO_MANY_ATTEMPTS:429", "SHOP_PROFILE_REQUIRED:403", "OUTSIDE_BUSINESS_HOURS:400");
+    }
+
+    @Test
+    @DisplayName("D-97 LOGIN_TOO_MANY_ATTEMPTS 문구는 계정 존재와 무관한 한 문장 (08 0.3, 09 S-01)")
+    void loginTooManyAttemptsMessage() {
+        assertThat(ErrorCode.LOGIN_TOO_MANY_ATTEMPTS.message()).isEqualTo("로그인 시도가 너무 많습니다. 잠시 뒤 다시 시도해 주세요.");
+    }
+
+    @Test
+    @DisplayName("P1 코드의 문구: ACCOUNT_INACTIVE는 09 S-01 문구, 나머지는 08에 문구가 없어 정한 안 (#142)")
+    void p1CodesMessage() {
+        assertThat(ErrorCode.ACCOUNT_INACTIVE.message()).isEqualTo("사용할 수 없는 계정입니다. 사장에게 문의해 주세요.");
+        assertThat(List.of(ErrorCode.SHOP_SUSPENDED, ErrorCode.PASSWORD_CHANGE_REQUIRED, ErrorCode.TERMS_AGREEMENT_REQUIRED,
+                ErrorCode.HAS_ACTIVE_RESERVATION, ErrorCode.HAS_HISTORY, ErrorCode.RETENTION_NOT_REACHED))
+            .allSatisfy(code -> assertThat(code.message()).isNotBlank().endsWith("."));
+        // HAS_HISTORY: 08 0.3의 이력(정비 기록·예약·연락 기록, chagok-docs#282)을 문구에도 모두 적는다. 화면(S-06)이 이 문구를 그대로 보인다
+        assertThat(ErrorCode.HAS_HISTORY.message()).isEqualTo("정비 기록·예약·연락 기록이 있어 삭제할 수 없습니다. 비활성화를 사용해 주세요.");
     }
 
     @Test

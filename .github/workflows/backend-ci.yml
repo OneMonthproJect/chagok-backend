@@ -5,6 +5,7 @@
 #  wrapper : Gradle Wrapper가 있고 공식 파일인지 (없으면 실패)
 #  build   : 컴파일 + DB 없이 도는 테스트(ArchitectureTest·단위 테스트)   ./gradlew build
 #  db-test : MySQL이 필요한 테스트(@Tag("db"): 앱 기동·Flyway·JPA validate)  ./gradlew dbTest
+#  dependency-audit : 운영 의존성(runtimeClasspath, 직접·전이) 취약점 — OSV 조회, HIGH·CRITICAL이면 실패 (D-97 S3)
 name: backend-ci
 on:
   pull_request:
@@ -14,6 +15,12 @@ on:
 
 permissions:
   contents: read
+
+# 같은 PR에 새 커밋이 오면 아직 도는 이전 실행을 취소한다 — 결과를 볼 일이 없는 실행이 러너 시간을 쓰지 않게 (#299).
+# develop·main push는 커밋마다 group이 달라(github.sha) 취소되지 않고, 대기 중인 실행이 새 실행으로 바뀌어 사라지는 일도 없다(frontend-ci와 같음)
+concurrency:
+  group: backend-ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   wrapper:
@@ -28,6 +35,27 @@ jobs:
       - name: Gradle Wrapper 검증 (공식 jar인지)
         uses: gradle/actions/wrapper-validation@v4
 
+  dependency-audit:
+    # 운영에 들어가는 의존성(직접·전이)을 실제 해석된 버전으로 뽑아 OSV(GitHub Advisory 포함, 키 불필요)에 조회한다.
+    # HIGH·CRITICAL → 실패, 그 밖은 경고. 받아들인 위험은 .github/osv-ignore.txt(사유·기한)에 적고 PR에서 리뷰한다.
+    # 기존 build·db-test와 따로 돈다(필수 검사를 바꾸지 않음). chagok-docs#318
+    needs: wrapper
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - run: chmod +x gradlew
+      - name: 검사 스크립트 자체 시험 (무시 목록 기한·다음 쪽 이어 받기, 네트워크 없음)
+        run: python3 -B .github/scripts/osv-audit.py --self-test
+      - name: 운영 의존성 목록 (runtimeClasspath)
+        run: ./gradlew dependencies --configuration runtimeClasspath -q --no-daemon > dependencies.txt
+      - name: 의존성 취약점 검사 (OSV, HIGH·CRITICAL 차단)
+        run: python3 .github/scripts/osv-audit.py dependencies.txt .github/osv-ignore.txt
+
   build:
     needs: wrapper
     runs-on: ubuntu-latest
@@ -39,11 +67,13 @@ jobs:
           java-version: "21"
           cache: gradle
       - run: chmod +x gradlew
-      - name: 빌드 + DB 없는 테스트
-        run: ./gradlew build --no-daemon
+      - name: 빌드 + DB 없는 테스트 + 커버리지 리포트
+        run: ./gradlew build coverageReport --no-daemon
       - name: 테스트 결과 요약
         if: always()
-        run: python3 .github/scripts/test-summary.py build/test-results/test "DB 없는 테스트 (test)" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          python3 .github/scripts/test-summary.py build/test-results/test "DB 없는 테스트 (test)" >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/coverage-summary.py build/reports/jacoco/coverageReport/coverageReport.xml "커버리지 (test)" >> "$GITHUB_STEP_SUMMARY"
       - name: 테스트 리포트 보관
         if: always()
         uses: actions/upload-artifact@v4
@@ -52,6 +82,7 @@ jobs:
           path: |
             build/reports/tests/test
             build/test-results/test
+            build/reports/jacoco/coverageReport
           if-no-files-found: warn
 
   db-test:
@@ -59,7 +90,9 @@ jobs:
     runs-on: ubuntu-latest
     services:
       mysql:
-        image: mysql:8.0
+        # 패치 버전까지 고정: 콜레이션 가중치 시험(AuthServiceDbTest)이 태그가 바뀌어 CI에서만 깨지지 않게(chagok-backend#215 PM 리뷰).
+        # 2026-12-03 기준 mysql:8.0 = 8.0.46(같은 digest). 올릴 때는 이 줄과 로컬 MySQL을 함께 맞춘다
+        image: mysql:8.0.46
         env:
           MYSQL_DATABASE: chagok
           MYSQL_USER: wanted
@@ -83,7 +116,7 @@ jobs:
           JWT_SECRET="$(openssl rand -base64 48)"
           echo "::add-mask::$JWT_SECRET"
           export JWT_SECRET
-          ./gradlew dbTest --no-daemon
+          ./gradlew dbTest coverageReport --no-daemon
         env:
           # CI 전용 일회용 DB 값 (실제 비밀값 아님). application.yaml의 환경변수 이름과 같다
           DB_URL: jdbc:mysql://localhost:3306/chagok?characterEncoding=UTF-8&serverTimezone=Asia/Seoul
@@ -91,7 +124,9 @@ jobs:
           DB_PASSWORD: wanted
       - name: 테스트 결과 요약
         if: always()
-        run: python3 .github/scripts/test-summary.py build/test-results/dbTest "DB 테스트 (dbTest)" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          python3 .github/scripts/test-summary.py build/test-results/dbTest "DB 테스트 (dbTest)" >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/coverage-summary.py build/reports/jacoco/coverageReport/coverageReport.xml "커버리지 (dbTest·tzTest)" >> "$GITHUB_STEP_SUMMARY"
       - name: 테스트 리포트 보관
         if: always()
         uses: actions/upload-artifact@v4
@@ -100,4 +135,5 @@ jobs:
           path: |
             build/reports/tests/dbTest
             build/test-results/dbTest
+            build/reports/jacoco/coverageReport
           if-no-files-found: warn
